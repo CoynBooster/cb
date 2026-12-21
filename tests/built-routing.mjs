@@ -5,6 +5,7 @@ import net from "node:net";
 
 // Run from repository root after the Node-preset frontend build. This catches
 // the legacy index.html shadowing SSR/API routes, which a build alone missed.
+// Check the current Supabase handler, with the old Clerk route still guarded.
 const socket = net.createServer();
 socket.listen(0, "127.0.0.1");
 await once(socket, "listening");
@@ -21,12 +22,24 @@ try {
     catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
   }
   assert.ok(ready, "Built frontend did not start");
-  for (const path of ["/api/cb/brokers", "/api/cb/client/state", "/api/__clerk/v1/environment"]) {
+  // Active /api/cb routes are now Supabase-authenticated website handlers,
+  // not the legacy separate backend proxy. Anonymous calls must be JSON 401.
+  for (const path of ["/api/cb/brokers", "/api/cb/client/state", "/api/cb/client/bot"]) {
     const response = await fetch(`${origin}${path}`);
-    assert.equal(response.status, 503, `${path} must reach guarded proxy, not an SPA or 404`);
-    assert.match((await response.json()).error, /backend/i);
-    console.log(`PASS ${path}: honest 503 without backend configuration`);
+    assert.equal(response.status, 401, `${path} must reach website auth, not an SPA or 404`);
+    assert.match((await response.json()).error, /sign in/i);
+    console.log(`PASS ${path}: authenticated JSON boundary`);
   }
+  const legacy = await fetch(`${origin}/api/__clerk/v1/environment`);
+  assert.equal(legacy.status, 503);
+  assert.match((await legacy.json()).error, /backend/i);
+  const heartbeat = await fetch(`${origin}/api/cb/bridge/heartbeat`, { method: "POST" });
+  assert.equal(heartbeat.status, 401);
+  assert.match((await heartbeat.json()).error, /token/i);
+  const oldAdmin = await fetch(`${origin}/admin`);
+  assert.equal(oldAdmin.status, 404);
+  const preview = await fetch(`${origin}/preview`);
+  assert.equal(preview.status, 404, "showcase must not be exposed in actual app mode");
   const logo = await fetch(`${origin}/coyn-booster-mark.svg`);
   assert.equal(logo.status, 200);
   assert.match(await logo.text(), /<svg/);

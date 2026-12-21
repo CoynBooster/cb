@@ -5,6 +5,9 @@ packages:
   - scripts
 
 allowBuilds:
+  # Prebuilt packages: decline optional postinstall scripts explicitly in CI.
+  '@firebase/util': false
+  protobufjs: false
   '@swc/core': true
   esbuild: true
   msw: true

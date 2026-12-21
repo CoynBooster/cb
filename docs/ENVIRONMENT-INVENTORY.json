@@ -1,0 +1,315 @@
+{
+  "AI_INTEGRATIONS_OPENAI_API_KEY": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "AI_INTEGRATIONS_OPENAI_BASE_URL": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "AI_KEYS_ENCRYPTION_SECRET": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "ANTHROPIC_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "APP_URL": [
+    "artifacts/api-server/src/app.ts",
+    "artifacts/coyn-booster/src/lib/app-origin.server.ts"
+  ],
+  "AWS_ACCESS_KEY_ID": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "AWS_BEDROCK_MODEL": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "AWS_REGION": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "AWS_SECRET_ACCESS_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "AWS_SESSION_TOKEN": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "AZURE_OPENAI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "BACKEND_API_URL": [
+    "artifacts/coyn-booster/src/lib/backend-proxy.server.ts",
+    "artifacts/coyn-booster/vite.config.ts"
+  ],
+  "BASE_PATH": [
+    "artifacts/coyn-booster/vite.config.ts",
+    "artifacts/mockup-sandbox/vite.config.ts"
+  ],
+  "BASE_URL": [
+    "artifacts/coyn-booster/src/components/cb/CBMemberPages.tsx",
+    "artifacts/coyn-booster/src/components/cb/CertificateShowcase.tsx",
+    "artifacts/coyn-booster/src/components/cb/ClerkAppProvider.tsx",
+    "artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx",
+    "artifacts/coyn-booster/src/components/cb/certificateExport.ts",
+    "artifacts/coyn-booster/src/components/cb/shared.tsx",
+    "artifacts/mockup-sandbox/src/App.tsx"
+  ],
+  "CB_BOT_WORKER_ENABLED": [
+    "artifacts/api-server/src/routes/cb-client.ts",
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "CB_PERSONAL_DEMO_ONLY": [
+    "artifacts/api-server/src/app.ts"
+  ],
+  "CB_PERSONAL_USER_ID": [
+    "artifacts/api-server/src/app.ts"
+  ],
+  "CB_PREVIEW_SHOWCASE": [
+    "artifacts/coyn-booster/src/server.ts"
+  ],
+  "CLAUDE_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "CLERK_PUBLISHABLE_KEY": [
+    "artifacts/api-server/src/app.ts"
+  ],
+  "CLERK_SECRET_KEY": [
+    "artifacts/api-server/src/lib/credential-vault.ts",
+    "artifacts/api-server/src/middlewares/clerkProxyMiddleware.ts"
+  ],
+  "CRON_SECRET": [
+    "artifacts/coyn-booster/src/routes/api/retention.ts"
+  ],
+  "DASHSCOPE_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "DATABASE_URL": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts",
+    "lib/db/drizzle.config.ts",
+    "lib/db/src/index.ts"
+  ],
+  "DEEPSEEK_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "DERIV_APP_ID": [
+    "artifacts/api-server/src/lib/deriv.ts"
+  ],
+  "DERIV_DEMO_API_TOKEN": [
+    "artifacts/api-server/src/lib/deriv.ts"
+  ],
+  "DERIV_OWNER_USER_ID": [
+    "artifacts/api-server/src/routes/cb-client.ts"
+  ],
+  "DERIV_REAL_API_TOKEN": [
+    "artifacts/api-server/src/lib/deriv.ts"
+  ],
+  "DEV": [
+    "artifacts/coyn-booster/src/components/error-boundary.tsx"
+  ],
+  "EDENAI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "EDEN_AI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "EXNESS_ACCOUNT_ID": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "EXNESS_API_KEY": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "EXNESS_GATEWAY_URL": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "EXNESS_PRIVATE_KEY": [
+    "artifacts/api-server/src/routes/cb.ts"
+  ],
+  "GEMINI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-gateway.server.ts",
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "GEMINI_MODEL": [
+    "artifacts/coyn-booster/src/lib/ai-gateway.server.ts",
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts",
+    "artifacts/coyn-booster/src/routes/api/admin-settings.ts"
+  ],
+  "GOOGLE_AI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "GOOGLE_GENERATIVE_AI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "GOOGLE_VERTEX_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "GROK_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "GROQ_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "HOST": [
+    "artifacts/api-server/src/index.ts",
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "LLAMA_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "LOCALAPPDATA": [
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "LOG_LEVEL": [
+    "artifacts/api-server/src/lib/logger.ts"
+  ],
+  "METAAPI_TOKEN": [
+    "artifacts/api-server/src/lib/metaapi.ts",
+    "artifacts/api-server/src/routes/cb-client.ts"
+  ],
+  "MISTRAL_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "MT5_SERVER_CATALOG_JSON": [
+    "artifacts/api-server/src/lib/broker-catalog.ts"
+  ],
+  "MT5_TERMINALS_JSON": [
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "MT5_VPS_BRIDGE_SECRET": [
+    "artifacts/api-server/src/routes/cb-client.ts"
+  ],
+  "MT5_VPS_BRIDGE_URL": [
+    "artifacts/api-server/src/routes/cb-client.ts",
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "MT5_WORKER_PORT": [
+    "workers/mt5-monitor/Start-Personal.ps1",
+    "workers/mt5-monitor/worker.py"
+  ],
+  "NODE_ENV": [
+    "artifacts/api-server/src/app.ts",
+    "artifacts/api-server/src/lib/logger.ts",
+    "artifacts/api-server/src/middlewares/clerkProxyMiddleware.ts",
+    "artifacts/api-server/src/routes/cb-client.ts",
+    "artifacts/coyn-booster/src/lib/app-origin.server.ts",
+    "artifacts/coyn-booster/src/lib/backend-proxy.server.ts",
+    "artifacts/mockup-sandbox/vite.config.ts",
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "OPENAI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "OPENAI_COMPATIBLE_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "OPENROUTER_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "OPENROUTER_MODEL": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "PAYSTACK_CURRENCY": [
+    "artifacts/coyn-booster/src/lib/paystack.server.ts"
+  ],
+  "PAYSTACK_SECRET_KEY": [
+    "artifacts/coyn-booster/src/lib/paystack.server.ts",
+    "artifacts/coyn-booster/src/routes/api/admin-settings.ts"
+  ],
+  "PAYSTACK_SECRET_KEY_TEST": [
+    "artifacts/coyn-booster/src/lib/paystack.server.ts",
+    "artifacts/coyn-booster/src/routes/api/admin-settings.ts"
+  ],
+  "PAYSTACK_WEBHOOK_SECRET": [
+    "artifacts/coyn-booster/src/lib/paystack.server.ts"
+  ],
+  "PERPLEXITY_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "POE_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "PORT": [
+    "artifacts/api-server/src/index.ts",
+    "artifacts/coyn-booster/vite.config.ts",
+    "artifacts/mockup-sandbox/vite.config.ts",
+    "workers/mt5-monitor/Start-Personal.ps1"
+  ],
+  "POSTGRES_URL": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "QWEN_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "REPLICATE_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "REPLICATE_API_TOKEN": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "REPL_ID": [
+    "artifacts/mockup-sandbox/vite.config.ts"
+  ],
+  "SUPABASE_PUBLISHABLE_KEY": [
+    "artifacts/coyn-booster/src/integrations/supabase/auth-middleware.ts",
+    "artifacts/coyn-booster/src/integrations/supabase/client.ts",
+    "artifacts/coyn-booster/src/lib/server-auth.server.ts",
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "SUPABASE_SECRET_KEY": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "SUPABASE_SERVICE_ROLE_KEY": [
+    "artifacts/coyn-booster/src/integrations/supabase/client.server.ts",
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "SUPABASE_URL": [
+    "artifacts/coyn-booster/src/integrations/supabase/auth-middleware.ts",
+    "artifacts/coyn-booster/src/integrations/supabase/client.server.ts",
+    "artifacts/coyn-booster/src/integrations/supabase/client.ts",
+    "artifacts/coyn-booster/src/lib/server-auth.server.ts",
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "TELEGRAM_ADMIN_GROUP_CHAT_ID": [
+    "artifacts/coyn-booster/src/lib/telegram.server.ts"
+  ],
+  "TELEGRAM_BOT_TOKEN": [
+    "artifacts/coyn-booster/src/lib/telegram.server.ts"
+  ],
+  "TELEGRAM_CHANNEL_CHAT_ID": [
+    "artifacts/coyn-booster/src/lib/telegram.server.ts"
+  ],
+  "TOGETHER_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "USD_TO_ZAR_RATE": [
+    "artifacts/coyn-booster/src/lib/paystack.server.ts"
+  ],
+  "VERCEL": [
+    "artifacts/coyn-booster/vite.config.ts"
+  ],
+  "VERCEL_ENV": [
+    "artifacts/coyn-booster/src/server.ts"
+  ],
+  "VERTEX_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ],
+  "VITE_CLERK_PROXY_URL": [
+    "artifacts/coyn-booster/src/components/cb/ClerkAppProvider.tsx"
+  ],
+  "VITE_CLERK_PUBLISHABLE_KEY": [
+    "artifacts/coyn-booster/src/components/cb/ClerkAppProvider.tsx"
+  ],
+  "VITE_PUBLIC_APP_URL": [
+    "artifacts/coyn-booster/src/lib/app-origin.server.ts"
+  ],
+  "VITE_SUPABASE_PUBLISHABLE_KEY": [
+    "artifacts/coyn-booster/src/components/AuthGate.tsx",
+    "artifacts/coyn-booster/src/integrations/supabase/client.ts",
+    "artifacts/coyn-booster/src/routes/__root.tsx",
+    "artifacts/coyn-booster/src/routes/_authenticated/route.tsx"
+  ],
+  "VITE_SUPABASE_URL": [
+    "artifacts/coyn-booster/src/components/AuthGate.tsx",
+    "artifacts/coyn-booster/src/integrations/supabase/client.ts",
+    "artifacts/coyn-booster/src/routes/__root.tsx",
+    "artifacts/coyn-booster/src/routes/_authenticated/route.tsx"
+  ],
+  "XAI_API_KEY": [
+    "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
+  ]
+}

@@ -1,0 +1,47 @@
+[
+  {
+    "removed": ".migration-backup/package.json",
+    "sha256": "27fc7d814bf88c2bef54cb555f82340e6e7094f75daa643aa4b95ef3d16e04e0",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/package-lock.json",
+    "sha256": "702fda8c2fab21952d46d99ac38532cd83ac08df9ce61aadd29a1e37f665fdf1",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/bun.lock",
+    "sha256": "0eb650be7151c5c9ef3c0d60d82e6a0e7b9adcf8311d9a6a92525fb41eecda0a",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/bunfig.toml",
+    "sha256": "75b13ff848b76b53f675733a0fdf84de0b4924e5f5c13f11bd06f35c36fad77b",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/docker-compose.base44.yml",
+    "sha256": "2f0e8f44cb830892d696e75f1fc373151d93a0ec236a5e4375c7de93441afc6d",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/render.yaml",
+    "sha256": "8af19b0c5729a2ce0e2afae9a75b89f9db90d63cba0974cc23c8e7ebf9792962",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/.replit",
+    "sha256": "1e8858336bed817aba0fea6dd4dfbd6cdb20f70c3d5f0e9e992ee2e999abef05",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/.base44/environment.json",
+    "sha256": "863eb744e49753534f6fd82e0e130f99dfa8fbccb1fd47a461a18f749935bffc",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  },
+  {
+    "removed": ".migration-backup/.scaffold-applied",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reason": "Historical deployment/lock/scaffold config. Archive is not a runnable package; active workspace configuration is authoritative."
+  }
+]

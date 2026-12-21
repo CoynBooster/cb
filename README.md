@@ -1,64 +1,41 @@
 # Coyn Booster
 
-**Next developer or AI: start with [START-HERE-NEXT-AGENT.md](START-HERE-NEXT-AGENT.md).** All source, setup instructions, implementation status and outstanding requirements are in this repository. No separate chat attachment is required to understand the project.
+**Open [START-HERE.md](START-HERE.md) first.** This repository contains the website, backend integrations, strategy research, exact monitoring MQ5 source, tests and all next-developer instructions. No chat attachment is required.
 
-## Correct repository and branch
+## Current state
 
-- Repository: **CoynBooster/cb**. `eazyxpro/cb` is the owner's OLD account.
-- The owner now wants **main to contain the complete project**, rather than keeping the work only on the backup branch.
-- Pull request **[#1](https://github.com/CoynBooster/cb/pull/1)** contains the complete source and these instructions. Until it is merged, the files remain on `replit-backup/2026-12-21-coyn-booster-latest`; main still has the initial README. The publication tools cannot merge PRs or delete remote branches.
-- After the merge is confirmed, the temporary backup branch can be deleted using GitHub's Delete branch button. Do not delete the sole source branch before merging. Branches are not duplicate folders within the application.
+Website/authentication and read-only MT5 reporting are implemented. **Automated execution, a connected trade-decision AI model and verified HFT performance are not finished.** No real-money activation is authorized. See [NEXT-STEPS.md](NEXT-STEPS.md) for implementation order and [verification](docs/CONSOLIDATION-VERIFICATION.md) for actual results.
 
-## Honest status
+## Authoritative guides
 
-| Component | Status |
-|---|---|
-| Website, Supabase authentication, private administration | Implemented/deployed; some authenticated acceptance tests remain |
-| MT5 chart EA -> website balance/position/history reporting | Implemented; accepted production heartbeats observed and owner reported visibility |
-| Website password-based MT5 login | Not implemented; chart EA uses the account already logged into desktop MT5 |
-| Website Start/Stop -> broker trades | **NOT connected**; active EA is monitoring-only |
-| AI model making live trading decisions | **None connected** |
-| Gold-scalping research and demo order-adapter modules | Source/tests included; not wired to installed EA or website |
-| HFT speed, profitability, accurate AI predictions | **Not established** |
-| Payments/subscriptions, actual AI usage reporting | Not activated; no invented totals |
+- [START-HERE.md](START-HERE.md) — source map and what the next AI does first.
+- [AGENTS.md](AGENTS.md) — architecture/development/testing rules.
+- [AI-TRADING-ENGINE.md](AI-TRADING-ENGINE.md) — actual model state, PDF learning, voting and fallback design.
+- [HFT-STRATEGY-REQUIREMENTS.md](HFT-STRATEGY-REQUIREMENTS.md) — requested M1/M5 strategies, risk and measured-performance gates.
+- [MT5-SETUP.md](MT5-SETUP.md) — exact [standalone MQ5](mt5/CB_MT5_Monitor.mq5), Windows/VPS connection and limitations.
+- [DATABASE-MIGRATION.md](DATABASE-MIGRATION.md) — schemas/auth/RLS, migrations and safe provider transfer.
+- [ENVIRONMENT-SETUP.md](ENVIRONMENT-SETUP.md) — names/placeholders/providers/deployment; no real secret values.
+- [NEXT-STEPS.md](NEXT-STEPS.md) — working/incomplete/fix/build/test checklist.
 
-Do not present tests, monitoring or a polished screen as a finished trading robot. No automated broker trade was verified. Real-money activation is not authorized.
+Detailed historical handoff: [START-HERE-NEXT-AGENT.md](START-HERE-NEXT-AGENT.md). Current root guides override old setup/branch/status claims in archived docs.
 
-## Where everything is
+## Requested single main branch
 
-| Path | Purpose |
-|---|---|
-| `START-HERE-NEXT-AGENT.md` | Full handoff: architecture, resources, failures, tests, incomplete work and migration warnings |
-| `docs/NEXT-STEPS-AND-REQUESTED-ROBOT.md` | Owner's desired automatic/scalping/AI behaviour and ordered implementation/acceptance checklist |
-| `docs/ENVIRONMENT-AND-ACCESS.md` | Exact active variable names, optional legacy keys, where access comes from and secret-handling rules |
-| `mt5/CB_MT5_Monitor.mq5` | Actual standalone chart EA source, blank token, monitoring-only |
-| `mt5/README.md` | EA installation, inputs, telemetry and execution limits |
-| `artifacts/coyn-booster/` | Active TanStack/React website, server routes, auth/admin, telemetry API |
-| `artifacts/api-server/` | Preserved separate backend/Exness integration; do not assume its legacy auth matches current Supabase |
-| `workers/mt5-monitor/` | Python monitoring/research/demo-execution prototypes and tests; not an installed integrated trading controller |
-| `lib/db/` | Additional backend schemas/migrations, not a database-data backup |
-| `tests/` | TypeScript safety/API/source tests; not broker acceptance evidence |
-| `docs/` | Operations, keys/auth, website, admin, connection and scalping documentation |
-| `.migration-backup/` | Preserved older source; not a second active app. Historical instructions do not override this README/AGENTS.md |
-| `BACKUP-COMMITS.txt` | Historical old-checkout commits incorporated into the snapshot |
+Correct repo: **CoynBooster/cb**, not the old eazyxpro account. [PR #1](https://github.com/CoynBooster/cb/pull/1) is prepared to consolidate all source into **main**. Until GitHub reports it merged, main still has the initial README. Available publisher cannot merge/mark ready/delete branches. Owner: **Ready for review → Merge pull request → Confirm merge**, verify main, then optionally **Delete branch**. Never delete the sole source branch before merge. A merge may trigger automatic production builds; verify those separately.
 
-The standalone MQ5 is generated from `artifacts/coyn-booster/src/lib/mt5-bridge-ea.ts`. A parity test prevents the shipped file from silently diverging. It uses the current exact gold symbol `XAUUSD` as an input default, not a promise of compatibility with every broker.
+## Reproducible development
 
-## Development
-
-Node **24.x**, pnpm **12.29.0**. Inspect package scripts before running them. Install with `pnpm install --frozen-lockfile` in the workspace root, then:
+Node 24.x / pnpm 12.29.0. Workspace root:
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm run test:safety
-pnpm run typecheck
 pnpm run build
-python -m unittest discover -s workers/mt5-monitor -v
+pnpm run test:built-routing
+node tests/interactive-preview.mjs
+python3 -m unittest discover -s workers/mt5-monitor -v
 ```
 
-Website deployment root: `artifacts/coyn-booster`, TanStack Start, Node 24. The production hostname is `https://www.coynbooster.site` (apex redirects to www). A merge to main may trigger automatic production builds on connected Vercel projects. Check build results; a successful Git merge is not a verified deployment.
+Active website root: `artifacts/coyn-booster`. Separate backend: `artifacts/api-server`. Research/worker candidates: `workers/mt5-monitor`. Database source/migrations: `lib/db`. Historical distinct source: `.migration-backup` (NOT deployable). Mockup harness is an isolated development package, not a second production site.
 
-## Credentials, users and moving hosts
-
-**This repository does not contain private runtime credentials, Supabase user/database rows or a VPS disk image.** Never commit those. Enter replacement secrets directly at the provider/host; previously pasted credentials must be rotated. The current website Supabase project belongs to the owner's Vercel team, not an AI account.
-
-See the migration section in START-HERE-NEXT-AGENT.md. You can keep existing Supabase users while changing frontend hosts. Transfer a Vercel-managed Supabase project before uninstalling its integration; uninstalling first can delete the project. DNS changes and registrar transfers are separate. Do not delete resources to 'start fresh'.
+**Git is a source backup, not a private database, credential vault or VPS image.** Do not delete Supabase/Vercel/domain resources until a verified migration exists. Preserve current users and monitoring token binding. Enter replacement secrets directly at the host/provider, never in source or AI prompts.

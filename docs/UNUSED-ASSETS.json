@@ -1,0 +1,32 @@
+[
+  {
+    "removed": "artifacts/coyn-booster/public/eazyxpro-icon.png",
+    "sha256": "4859062d582ba7a566582a743c78b919db77a4b27ab22babbe05b4f0d5e9b444",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  },
+  {
+    "removed": "artifacts/coyn-booster/public/eazyxpro-logo.png",
+    "sha256": "a538eee8991175e651e70914d9b38f23977643626fab40eeedb32a9a74f1e598",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  },
+  {
+    "removed": "artifacts/coyn-booster/public/weltrade-logo.png",
+    "sha256": "4acb643d408ca08005fd17f4684ee7d50c444f3d631b31bf38390e294beced4e",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  },
+  {
+    "removed": "artifacts/coyn-booster/public/xm-logo.jpg",
+    "sha256": "dd84d9a40a088a80708f9cd3e02f0d812c55c1afdcf1f5c35085fc8201586ad1",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  },
+  {
+    "removed": "artifacts/coyn-booster/public/favicon.svg",
+    "sha256": "8ffbde9092b1fa4de97c9481b76f518b131268c82e7c555041925225b1dab6e0",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  },
+  {
+    "removed": "artifacts/coyn-booster/src/assets/eazyxpro-logo.png.asset.json",
+    "sha256": "44e7a1f5f9b5c9b1020fbc201dc8ab520f72655d07c6280953fdaba70b4e1791",
+    "reason": "Unreferenced legacy/builder branding; no runtime import, public URL string or manifest consumer found. Approved Coyn Booster SVG, apple touch icon, favicon.ico and payment image preserved."
+  }
+]

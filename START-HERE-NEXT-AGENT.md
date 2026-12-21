@@ -1,4 +1,7 @@
-# Coyn Booster — next developer/AI handoff
+# Coyn Booster — detailed historical handoff
+
+**Current authoritative entry: START-HERE.md and the eight root guides.** This detailed history records earlier stages; use NEXT-STEPS.md and docs/CONSOLIDATION-VERIFICATION.md for consolidation/test status. Archive duplicates were audited and removed without changing active features.
+
 
 > **Current owner instruction — 2026-12-21 15:35 UTC:** Correct repository is **CoynBooster/cb**. The owner wants the complete project and handoff in **main**, not only in the backup branch. PR #1 contains the full snapshot and documentation; the available publisher can update the PR but cannot merge it or delete the branch. Until the owner merges it, main still contains the initial README. After merge, main is canonical. Read root README.md and docs/NEXT-STEPS-AND-REQUESTED-ROBOT.md first. `mt5/CB_MT5_Monitor.mq5` is the standalone monitoring source with blank token. This remains a SOURCE backup, not a Supabase data/secret backup or VPS image.
 
