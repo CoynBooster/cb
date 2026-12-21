@@ -59,13 +59,19 @@ export function MemberWorkspace({ state, preview = false, user, initialSection =
   const connected = !preview && account.connected && account.bridgeLive;
   const money = (value: number | null) => connected && value !== null && Number.isFinite(value)
     ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${account.currency ?? ""}` : "—";
-  const go = (next: WorkspaceSection) => { setSection(next); setMobileOpen(false); setNotice(""); window.scrollTo({ top: 0, behavior: "auto" }); };
+  const go = (next: WorkspaceSection) => { setSection(next); if (!preview) { try { sessionStorage.setItem(`cb-member-section:${user.id}`, next); } catch {} } setMobileOpen(false); setNotice(""); window.scrollTo({ top: 0, behavior: "auto" }); };
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileOpen(false); };
     if (mobileOpen) window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [mobileOpen]);
-  useEffect(() => { setSection(initialSection); }, [initialSection]);
+  useEffect(() => {
+    let next = initialSection;
+    if (!preview && initialSection === "dashboard") {
+      try { const saved = sessionStorage.getItem(`cb-member-section:${user.id}`); if (navigation.some((v) => v.id === saved)) next = saved as WorkspaceSection; } catch {}
+    }
+    setSection(next);
+  }, [initialSection, user.id, preview]);
   const [ownerAccess, setOwnerAccess] = useState(false);
   useEffect(() => {
     if (preview) return;

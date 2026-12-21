@@ -1,3 +1,4 @@
+import { savedAccountState } from "./saved-account-state";
 import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
@@ -286,22 +287,10 @@ export async function siteApi(request: Request): Promise<Response> {
   if (path === "/api/cb/brokers" && request.method === "GET") return json({ servers: [] });
   if (path === "/api/cb/client/state" && request.method === "GET") {
     const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
-    const row = monitor.rows[0], live = row?.snapshot;
-    if (row && live && freshMonitor(row.received_at)) return json({
-      connected: true, bridgeLive: true, bridgeMode: "chart-monitor", lastReportAt: row.received_at, bridgeNotice: "Account monitoring connected. Automated execution is not enabled.",
-      marketMode: "metals_crypto", activeSymbol: row.symbol, accountNumber: row.account_number, accountIdLastFour: row.account_number.slice(-4), server: row.server, isDemo: true,
-      botRunning: false, realTradingAllowed: false, liveQuote: null, analysis: null, lotSize: 0.01, stakeAmount: 1, takeProfitUsd: 5,
-      currency: live.currency, balance: live.balance, equity: live.equity, freeMargin: live.freeMargin, usedMargin: live.usedMargin, floatingProfit: live.floatingProfit,
-      positions: live.positions, history: live.history, leverage: live.leverage ?? null, session: null, sessionHistory: [],
-      stats: { wins: live.wins, losses: live.losses, winRate: live.wins + live.losses > 0 ? live.wins / (live.wins + live.losses) * 100 : null, netClosedProfit: live.netClosedProfit }, lastCommandResult: null,
-    });
-    return json({ connected: false, bridgeLive: false, bridgeMode: "bridge-pending", bridgeNotice: "Website account is active. MT5 connection and automated execution are not available yet.",
-      monitoringConfigured: Boolean(row), lastReportAt: row?.received_at ?? null,
-      marketMode: "metals_crypto", activeSymbol: row?.symbol ?? "XAUUSD", accountNumber: row?.account_number ?? null, accountIdLastFour: null, server: null, isDemo: null,
-      botRunning: false, realTradingAllowed: false, liveQuote: null, analysis: null, lotSize: 0.01, stakeAmount: 1, takeProfitUsd: 5,
-      currency: null, balance: null, equity: null, freeMargin: null, usedMargin: null, floatingProfit: null,
-      positions: [], history: [], session: null, sessionHistory: [], stats: { wins: 0, losses: 0, winRate: null, netClosedProfit: 0 }, lastCommandResult: null });
+    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [owner]);
+    return json(savedAccountState(monitor.rows[0], worker.rows[0]));
   }
+
   if (path === "/api/cb/support/tickets") {
     try {
       await ensureWebsiteSchema();
