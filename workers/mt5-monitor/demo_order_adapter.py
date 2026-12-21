@@ -137,6 +137,22 @@ class DemoOrderAdapter:
             self.db.execute("UPDATE intents SET status='NOT_SUBMITTED_EXPIRED' WHERE id=?", (intent_id,))
             self.db.commit()
             raise ValueError("Demo permit expired before submission; no order sent.")
+        latest_account, latest_terminal = m.account_info(), m.terminal_info()
+        latest_tick = m.symbol_info_tick(self.symbol)
+        latest_positions, latest_orders = m.positions_get(), m.orders_get()
+        final_now = self.clock()
+        identity_safe = (latest_account is not None and latest_terminal is not None and latest_terminal.connected
+            and latest_account.trade_mode == m.ACCOUNT_TRADE_MODE_DEMO and str(latest_account.login) == self.login
+            and latest_account.server == self.server and latest_account.trade_allowed and latest_account.trade_expert and latest_terminal.trade_allowed)
+        exposure_safe = latest_positions is not None and latest_orders is not None and not len(latest_positions) and not len(latest_orders)
+        quote_safe = (latest_tick is not None and isinstance(latest_tick.time_msc, (int, float))
+            and final_now >= latest_tick.time_msc and final_now - latest_tick.time_msc <= 2000
+            and math.isfinite(latest_tick.bid) and math.isfinite(latest_tick.ask) and 0 < latest_tick.bid <= latest_tick.ask
+            and abs((latest_tick.ask if plan["side"] == "BUY" else latest_tick.bid) - price) <= 5 * spec.point + 1e-9)
+        if not identity_safe or not exposure_safe or not quote_safe or not submit_now <= final_now < expiry:
+            self.db.execute("UPDATE intents SET status='NOT_SUBMITTED_CHANGED' WHERE id=?", (intent_id,))
+            self.db.commit()
+            raise ValueError("Terminal identity, exposure, quote or permit changed before submission; no order sent.")
         try:
             response = m.order_send(request)
         except Exception:

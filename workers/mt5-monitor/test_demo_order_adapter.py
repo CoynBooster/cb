@@ -79,6 +79,24 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.broker.sent,[])
         self.assertEqual(self.adapter.db.execute("SELECT status FROM intents").fetchone()[0],"NOT_SUBMITTED_EXPIRED")
 
+    def test_terminal_switch_during_precheck_cannot_trade_other_account(self):
+        def switch_account(_request):
+            self.broker.account.login=999
+            return NS(retcode=0)
+        self.broker.order_check=switch_account
+        with self.assertRaisesRegex(ValueError,"Terminal identity"):
+            self.adapter.submit(plan(),allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":NOW+1000})
+        self.assertEqual(self.broker.sent,[])
+
+    def test_new_manual_exposure_during_precheck_blocks_order(self):
+        def manual_position(_request):
+            self.broker.positions=(NS(ticket=99),)
+            return NS(retcode=0)
+        self.broker.order_check=manual_position
+        with self.assertRaisesRegex(ValueError,"Terminal identity"):
+            self.adapter.submit(plan(),allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":NOW+1000})
+        self.assertEqual(self.broker.sent,[])
+
     def test_unknown_commission_cannot_be_assumed_free(self):
         self.adapter.commission = None
         with self.assertRaises(ValueError): self.adapter.submit(plan())
