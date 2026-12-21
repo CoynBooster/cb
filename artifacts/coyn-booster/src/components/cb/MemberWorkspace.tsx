@@ -1,3 +1,5 @@
+import { AccountActions } from "./AccountActions";
+import { AccountConnection } from "./AccountConnection";
 import { memberFetch } from "./SiteAuth";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ArrowRight, Award, Bot, Check, ChevronRight, CircleHelp, Download, LayoutDashboard, Link2, LogOut, Menu, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
@@ -65,17 +67,12 @@ export function MemberWorkspace({ state, preview = false, user, initialSection =
   }, [mobileOpen]);
   useEffect(() => { setSection(initialSection); }, [initialSection]);
   const [ownerAccess, setOwnerAccess] = useState(false);
-  const [ownerTickets, setOwnerTickets] = useState<{ id: string; subject: string; message: string; status: string }[]>([]);
   useEffect(() => {
     if (preview) return;
     let active = true;
     memberFetch(api("/account/access")).then((r) => r.json()).then((value) => { if (active) setOwnerAccess(["owner", "admin"].includes(value.role)); }).catch(() => {});
     return () => { active = false; };
   }, [preview, user.id]);
-  async function loadOwnerTickets() {
-    try { const res = await memberFetch(api("/owner/tickets")); const value = await res.json(); if (!res.ok) throw new Error(value.error); setOwnerTickets(value.tickets); setNotice(`Loaded ${value.tickets.length} support tickets.`); }
-    catch (err) { setNotice(err instanceof Error ? err.message : "Owner tools unavailable."); }
-  }
   const current = navigation.find((item) => item.id === section)!;
   const sessionRecords = [...(account.sessionHistory ?? []), ...(account.session?.status === "completed" ? [account.session] : [])]
     .filter((session, index, list) => list.findIndex((s) => s.sessionId === session.sessionId) === index);
@@ -94,15 +91,14 @@ export function MemberWorkspace({ state, preview = false, user, initialSection =
       <p className="cw-nav-label">WORKSPACE</p>
       <nav aria-label="Main navigation">{navigation.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => go(id)} className={section === id ? "cw-nav-active" : ""}><Icon size={18} /><span>{label}</span>{id === "bot" && <i className="cw-nav-dot" />}</button>)}{ownerAccess && <a href="/cb-control-10111-no-access" className="cw-secondary" style={{ marginTop: 12 }}>Administration</a>}</nav>
       <div className="cw-sidebar-bottom"><div className="cw-preview-card"><ShieldCheck size={18} /><strong>{preview ? "Safe preview" : "Safety first"}</strong><p>{preview ? "Explore every section. No real account data or trading actions." : "Real-money automation is disabled. Verify on demo first."}</p></div>
-        <button className="cw-account" onClick={() => go("settings")}><span className="cw-avatar">{(user.displayName || "CB").slice(0, 2).toUpperCase()}</span><span><strong>{user.displayName || "Your profile"}</strong><small>{preview ? "Preview workspace" : "Member workspace"}</small></span><ChevronRight size={16} /></button>
+        <button className="cw-account" onClick={() => go("settings")}><span className="cw-avatar">{(user.displayName || "CB").slice(0, 2).toUpperCase()}</span><span><strong>{user.displayName || "Your profile"}</strong><small>{preview ? "Preview workspace" : user.email || "Member workspace"}</small></span><ChevronRight size={16} /></button>
       </div>
     </aside>
     {mobileOpen && <button className="cw-scrim" aria-label="Close navigation overlay" onClick={() => setMobileOpen(false)} />}
     <div className="cw-main">
-      <header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22} /></button><span>Workspace</span><ChevronRight size={14} /><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-status"><i />{connected ? "Account verified" : "Not connected"}</span><button className="cw-icon-button" aria-label={preview ? "About preview account" : "Log out"} onClick={() => preview ? setNotice("This is a signed-out preview; no member session exists.") : onSignOut?.()}><LogOut size={17} /></button></div></header>
+      <header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22} /></button><span>Workspace</span><ChevronRight size={14} /><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-status"><i />{connected ? "Account verified" : "Not connected"}</span><AccountActions preview={preview} /></div></header>
       <main className="cw-content" id="workspace-content">
         {preview && <div className="cw-banner"><ShieldCheck size={16} /><p><strong>Development preview</strong> — working navigation and local configuration only. Account login, broker orders and ticket submission are disabled. Never enter real credentials here.</p></div>}
-        {!preview && ownerAccess && account.bridgeNotice && <div className="cw-banner cw-banner-neutral"><ShieldCheck size={16} /><p>{account.bridgeNotice}</p></div>}
         {notice && <div className="cw-notice" role="status">{notice}</div>}
         <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / EXNESS MT5</p><h1>{section === "dashboard" ? "Your trading, at a glance." : current.label}</h1><p>{section === "dashboard" ? "A clear view of your account, activity and trading controls." : descriptions[section]}</p></div>{section === "dashboard" && <button className="cw-primary" onClick={() => go("connection")}>{connected ? "Manage connection" : "Connect Exness"}<ArrowRight size={16} /></button>}</div>
         {section === "dashboard" && <>
@@ -112,17 +108,15 @@ export function MemberWorkspace({ state, preview = false, user, initialSection =
             <div className="cw-panel-footer"><span>Closed P&L</span><strong>{money(account.stats.netClosedProfit)}</strong></div>
           </Panel><Panel title="Trading bot" description="Your strategy control centre" action={<span className="cw-tag cw-tag-amber">INACTIVE</span>}><div className="cw-bot-emblem"><Bot size={34} /></div><h3 className="cw-centered-title">Ready when verified.</h3><p className="cw-centered-copy">{connected ? "Account monitoring is available. MT5 automated execution has not passed its demo release gates." : "Connect and verify an Exness account before requesting any trading activation."}</p><button className="cw-secondary cw-full" onClick={() => go("bot")}>Open bot controls<ChevronRight size={16} /></button></Panel></div>
           <div className="cw-grid-equal"><Panel title="Recent activity" description="Only verified execution records appear here">{connected && account.history.length ? <div className="cw-table-scroll"><table><thead><tr><th>Instrument</th><th>Deal side</th><th>Closed P&L</th></tr></thead><tbody>{account.history.slice(0, 5).map((trade) => <tr key={trade.ticket}><td>{trade.symbol}</td><td>{trade.type}</td><td>{money(trade.profit)}</td></tr>)}</tbody></table></div> : <Empty title="No verified trades yet">Your recent trades will appear here.</Empty>}</Panel>
-            <Panel title="Getting started" description="Simple account setup"><ol className="cw-checklist"><li><span>01</span><div><strong>Connect your broker</strong><p>Select Demo and copy your exact Exness server.</p></div><button aria-label="Go to broker connection" onClick={() => go("connection")}><ArrowRight size={17} /></button></li><li><span>02</span><div><strong>Choose your lot size</strong><p>Requested size remains subject to account risk limits.</p></div><button aria-label="Review trading risk controls" onClick={() => go("bot")}><ArrowRight size={17} /></button></li><li><span>03</span><div><strong>Start when available</strong><p>Automatic execution is not enabled yet.</p></div><span className="cw-tag">PENDING</span></li></ol></Panel></div>
+            <Panel title="Getting started" description="Simple account setup"><ol className="cw-checklist"><li><span>01</span><div><strong>Connect your broker</strong><p>View your account reports and current connection status.</p></div><button aria-label="Go to broker connection" onClick={() => go("connection")}><ArrowRight size={17} /></button></li><li><span>02</span><div><strong>Choose your lot size</strong><p>Requested size remains subject to account risk limits.</p></div><button aria-label="Review trading risk controls" onClick={() => go("bot")}><ArrowRight size={17} /></button></li><li><span>03</span><div><strong>Start when available</strong><p>Automatic execution is not enabled yet.</p></div><span className="cw-tag">PENDING</span></li></ol></Panel></div>
         </>}
-        {section === "connection" && <><div className="cw-banner cw-banner-neutral"><Link2 size={18} /><p><strong>Exness MT5</strong> · {connected ? `Verified · ${account.server} · ••••${account.accountIdLastFour}` : "Not connected"}.</p><button className="cw-secondary" onClick={() => void disconnect()} disabled={!connected && !preview}>Disconnect</button></div><Panel title={connected ? "Your account is reporting" : "Account connection"} description="Read-only MT5 monitoring"><p className="cw-help">{connected ? "Your chart EA is already sending account updates. You do not need to enter your broker password again." : "Password-based broker login is not available in this website yet. Your administrator can configure the chart connection; do not submit your password here."}</p>{ownerAccess && <a href="/cb-control-10111-no-access" className="cw-primary mt-4">Open administration</a>}<button className="cw-secondary mt-4" onClick={() => go("dashboard")}>View account dashboard</button></Panel></>}
-        {section === "bot" && <SimpleBotControls connected={connected} />}
+        {section === "connection" && <AccountConnection connected={connected} account={account} preview={preview} admin={ownerAccess} onStateUpdated={onStateUpdated} onBot={() => go("bot")} />}
+        {section === "bot" && <SimpleBotControls connected={connected} onConnection={() => go("connection")} />}
         {section === "certificates" && <Panel title="Session certificates" description="Your own completed, ledger-verified trading sessions"><div className="cw-banner cw-banner-neutral"><ShieldCheck size={17} /><p>Certificates are application session records, not audited profit guarantees. Public sharing requires separate consent. Incomplete or simulated sessions cannot be certified.</p></div>{sessionRecords.length ? <div className="cw-certificate-list">{sessionRecords.map((session) => <article key={session.sessionId}><span className="cw-tag">{session.accountMode.toUpperCase()}</span><h3>{session.sessionId}</h3><p>{session.startedAt.slice(0, 10)} · {session.symbol}</p><div className="cw-actions"><button className="cw-secondary" onClick={() => void downloadCertificatePng({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>PNG</button><button className="cw-secondary" onClick={() => void printCertificatePdf({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>Download PDF</button></div>{!preview && <CertificateConsent sessionId={session.sessionId} holderName={user.displayName} />}</article>)}</div> : <Empty title="Your next verified milestone" icon={Award}>Complete a validated trading session to unlock a certificate. Nothing is published without your permission.</Empty>}</Panel>}
         {section === "settings" && ownerAccess && <Panel title="Administration" description="Private access for your verified account"><a href="/cb-control-10111-no-access" className="cw-primary">Open control dashboard</a></Panel>}
         {section === "settings" && <ProfileSettings preview={preview} user={user} onSaveName={onSaveName} onManageAccount={onManageAccount} />}
         {section === "support" && <SupportSection preview={preview} />}
-        {section === "support" && ownerAccess && <Panel title="Owner support management" description="Server-verified owner access. Member accounts cannot call these endpoints."><button className="cw-secondary" onClick={() => void loadOwnerTickets()}>Load all support tickets</button><div className="cw-ticket-list">{ownerTickets.map((ticket) => <article key={ticket.id}><h3>{ticket.subject}</h3><p>{ticket.message}</p><label className="cw-field"><span>Ticket status</span><select value={ticket.status} onChange={async (event) => {
-          try { const res = await memberFetch(api(`/owner/tickets/${ticket.id}`), { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: event.target.value }) }); if (!res.ok) throw new Error("Ticket update failed."); await loadOwnerTickets(); } catch { setNotice("Ticket update failed; no success confirmed."); }
-        }}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label></article>)}</div></Panel>}
+
 
         <footer className="cw-footer"><span>© 2026 Coyn Booster</span><span>Trading involves risk. No guaranteed returns. Real automation disabled.</span></footer>
       </main>
@@ -137,16 +131,17 @@ const descriptions: Record<Exclude<WorkspaceSection, "dashboard">, string> = {
   support: "Get help with setup and account issues. Never send secrets in a ticket.",
 };
 
-function SimpleBotControls({ connected }: { connected: boolean }) {
+function SimpleBotControls({ connected, onConnection }: { connected: boolean; onConnection: () => void }) {
   const [lot, setLot] = useState("0.01");
   const requested = Number(lot);
   const valid = Number.isFinite(requested) && requested >= 0.01 && requested <= 1;
-  return <Panel title="Coyn Booster" description="Automatic trading controls" action={<span className="cw-tag cw-tag-amber">INACTIVE</span>}>
+  const [feedback, setFeedback] = useState("");
+  return <Panel title="Trading bot" description="Your account, lot size and trading controls" action={<span className="cw-tag cw-tag-amber">INACTIVE</span>}>
     <div className="cw-engine-summary"><span className="cw-engine-icon"><Bot size={32} /></span><div><h3>{connected ? "Connected · Bot inactive" : "Connect your account to begin"}</h3><p>Automatic execution is not available yet. No trade will be placed.</p></div></div>
     <label className="cw-field" style={{ maxWidth: 280 }}><span>Lot size</span><input type="number" min="0.01" max="1" step="0.01" value={lot} onChange={(event) => setLot(event.target.value)} /></label>
     {!valid && <p role="alert" className="cw-form-status">Enter a lot size between 0.01 and 1.</p>}
     <p className="cw-help">Requested size only. Available balance, free margin and broker limits must permit the trade.</p>
-    <div className="cw-actions"><button className="cw-primary" disabled>Start · unavailable</button><button className="cw-secondary" disabled>Stop · inactive</button></div>
+    <div className="cw-actions"><button className="cw-primary" disabled aria-describedby="bot-availability">Start bot</button><button className="cw-secondary" disabled aria-describedby="bot-availability">Stop bot</button><button className="cw-secondary" onClick={onConnection}>Check account connection</button></div><p id="bot-availability" className="cw-help">Start and Stop are unavailable: the installed EA monitors accounts only. No automated trade is running through this connection.</p><button className="cw-secondary" onClick={() => setFeedback("Account monitoring works separately from order execution. The missing execution bridge must be implemented and demo-tested before Start can place trades. Changing your password or token will not enable it.")}>Why can’t I start yet?</button>{feedback && <p className="cw-notice" role="status">{feedback}</p>}
   </Panel>;
 }
 

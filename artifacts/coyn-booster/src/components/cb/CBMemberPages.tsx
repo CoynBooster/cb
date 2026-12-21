@@ -2,7 +2,7 @@ import { MemberWorkspace } from "./MemberWorkspace";
 import { CertificateConsent } from "./CertificateShowcase";
 import { useGetCBAdminSummary } from "@workspace/api-client-react";
 import type { CBAdminSummary } from "@workspace/api-client-react";
-import { useSiteAuth, memberFetch, siteLandingPath } from "./SiteAuth";
+import { useSiteAuth, memberFetch } from "./SiteAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -271,13 +271,6 @@ function readCachedState(userId: string): ClientBotState | null {
 export function CBMemberPage({ screen: _screen }: { screen: MemberScreen }) {
   const { isLoaded, isSignedIn, user, onSignOut } = useMemberSession();
   const { refresh: refreshProfile } = useSiteAuth();
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn || typeof window === "undefined") return;
-    const key = `cb-admin-landing:${user.id}`;
-    if (sessionStorage.getItem(key) === "done") return;
-    sessionStorage.setItem(key, "done");
-    void siteLandingPath().then((to) => { if (to !== "/home") void navigate({ to, replace: true }); });
-  }, [isLoaded, isSignedIn, user.id]);
   const navigate = useNavigate();
   const currentMemberId = useRef(user.id);
   currentMemberId.current = user.id;
