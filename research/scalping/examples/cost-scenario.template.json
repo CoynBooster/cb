@@ -1,0 +1,30 @@
+{
+  "notice": "TEMPLATE ONLY. Null fields must be confirmed; no guessed BTC or historic gold specifications.",
+  "contract": {
+    "symbol": "XAUUSD",
+    "currency": "USD",
+    "usd_per_price_per_lot": null,
+    "price_tick_size": null,
+    "volume_min": null,
+    "volume_max": null,
+    "volume_step": null,
+    "minimum_stop_distance": null,
+    "margin_per_lot": null,
+    "commission_round_trip_per_lot": 7,
+    "source_note": "Owner reports current USD Raw Spread XAUUSD commission 3.50 per side; not verified for 2015-2026 or BTC. Replace/confirm historical scenarios."
+  },
+  "policy": {
+    "initial_equity": 500,
+    "risk_fraction": 0.005,
+    "max_spread": null,
+    "slippage": null,
+    "delay_ms": null,
+    "max_hold_ms": null,
+    "max_gap_ms": null,
+    "daily_loss_fraction": 0.02,
+    "max_loss_streak": 3,
+    "cooldown_ms": null
+  },
+  "swap_by_utc_date": {},
+  "swap_note": "Every crossed rollover needs explicit signed USD-per-lot BUY/SELL costs, converted to UTC dates including DST/triple days; empty schedule fails if any overnight position exists."
+}

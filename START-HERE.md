@@ -1,5 +1,9 @@
 # Start here — Coyn Booster
 
+## Latest scope — staged deterministic scalping research
+
+The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. Stage 1 historical data/results are not yet available; synthetic engineering tests are not strategy proof. No live trading.
+
 Coyn Booster is a website for controlling an intended automated gold-scalping system through a Windows-hosted MetaTrader 5 terminal. **Today the website and read-only MT5 account monitoring exist; automated trading is not complete. No AI model is currently taking trades.**
 
 ## Latest implementation status

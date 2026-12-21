@@ -1,5 +1,9 @@
 # AI trading engine — actual state and required design
 
+## Latest scope — staged deterministic scalping research
+
+The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. Stage 1 historical data/results are not yet available; synthetic engineering tests are not strategy proof. No live trading.
+
 ## Latest contextual-analysis interface (not trade activation)
 
 `trading-ai.server.ts` now supports operator-selected exact OpenAI/Gemini model IDs via CB_TRADING_AI_PROVIDER/MODEL with one explicit fallback, strict fresh-candle input and response validation. Owner-only status/context APIs and admin model panel added. New cb_site_ai_requests ledger reserves ten contextual requests/hour before inference. No actual provider/model keys are configured in current project names, no real request was made, and no result authorizes orders. Local PDF registry exists in workers/mt5-monitor/strategy_registry.py; it extracts pages and evaluates approved constrained comparisons but is not a website PDF/AI/live engine. See docs/INTEGRATION-IMPLEMENTATION-STATUS.md for exact calls, evidence and limits.
