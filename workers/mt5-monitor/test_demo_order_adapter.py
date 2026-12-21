@@ -60,6 +60,25 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.adapter.submit(plan(), allow_order_send=True)
         self.assertEqual(self.broker.sent, [])
 
+    def test_slow_broker_precheck_cannot_extend_demo_permission(self):
+        clock=[NOW]
+        self.adapter.clock=lambda:clock[0]
+        def slow_check(_request):
+            clock[0]+=1500
+            return NS(retcode=0)
+        self.broker.order_check=slow_check
+        with self.assertRaisesRegex(ValueError,"expired"):
+            self.adapter.submit(plan(),allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":NOW+1000})
+        self.assertEqual(self.broker.sent,[])
+
+    def test_final_clock_expiry_never_calls_order_send(self):
+        times=iter([NOW,NOW,NOW+2000])
+        self.adapter.clock=lambda:next(times)
+        with self.assertRaisesRegex(ValueError,"expired"):
+            self.adapter.submit(plan(),allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":NOW+1000})
+        self.assertEqual(self.broker.sent,[])
+        self.assertEqual(self.adapter.db.execute("SELECT status FROM intents").fetchone()[0],"NOT_SUBMITTED_EXPIRED")
+
     def test_unknown_commission_cannot_be_assumed_free(self):
         self.adapter.commission = None
         with self.assertRaises(ValueError): self.adapter.submit(plan())

@@ -1,3 +1,4 @@
+import { vpsReportFresh } from "../../lib/vps-health";
 import { useEffect, useState } from "react";
 import { memberFetch } from "./SiteAuth";
 
@@ -8,13 +9,15 @@ export function VpsConnection({ preview = false }: { preview?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null), [feedback, setFeedback] = useState("");
   const [login, setLogin] = useState(""), [server, setServer] = useState(""), [symbol, setSymbol] = useState("XAUUSD");
   const [credential, setCredential] = useState(""), [busy, setBusy] = useState(false), [reviewed, setReviewed] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   async function refresh(explicit = false) {
     if (preview) { if (explicit) setFeedback("Layout preview only: no VPS or account checked."); return; }
     try {
       const response = await memberFetch("/api/cb/owner/vps", { signal: AbortSignal.timeout(10000) }); const value = await response.json();
       if (!response.ok) throw new Error(value.error || "VPS status unavailable."); setStatus(value);
       if (explicit) setFeedback(value.online ? "Worker heartbeat is fresh. Inspect MT5 and market status below; this is not an order acknowledgement." : "No fresh worker report. Existing chart monitoring is a separate connection.");
-    } catch { if (explicit) setFeedback("VPS check failed. No credential or order changed."); }
+    } catch { setStatus((previous) => previous ? { ...previous, online: false } : null); if (explicit) setFeedback("VPS check failed. No credential or order changed."); }
   }
   useEffect(() => { void refresh(); if (preview) return; const timer = window.setInterval(() => void refresh(), 5000); return () => clearInterval(timer); }, [preview]);
   async function action(path: string, body: unknown) {
@@ -29,7 +32,7 @@ export function VpsConnection({ preview = false }: { preview?: boolean }) {
     } catch (error) { setFeedback(error instanceof Error ? error.message : "Worker action failed."); }
     finally { setBusy(false); setReviewed(false); }
   }
-  const w = status?.worker, report = w?.report, online = status?.online === true, mt5 = online && report?.mt5Connected === true;
+  const w = status?.worker, report = w?.report, online = status?.online === true && vpsReportFresh(w?.received_at, now), mt5 = online && report?.mt5Connected === true;
   return <section className="cw-panel"><header className="cw-panel-heading"><div><h2>Windows VPS connection</h2><p>Outbound HTTPS · personal Exness demo only · separate from your chart token</p></div><span className="cw-tag">{online ? "WORKER ONLINE" : "NO FRESH WORKER"}</span></header>
     <dl className="cw-ai-status"><dt>VPS reachable</dt><dd>{online ? "Outbound heartbeat received" : "Not recently observed"}</dd><dt>Worker</dt><dd>{online ? "Connected" : "Disconnected or not installed"}</dd><dt>MT5 terminal</dt><dd>{mt5 ? "Matching demo account reported" : "Not verified online"}</dd><dt>Broker / account type</dt><dd>Exness · Demo only</dd><dt>Account / server</dt><dd>{w ? `••••${w.account_number.slice(-4)} · ${w.server}` : "Not configured"}</dd><dt>Balance / equity</dt><dd>{mt5 && report?.snapshot ? `${report.snapshot.balance} / ${report.snapshot.equity} ${report.snapshot.currency}` : "—"}</dd><dt>Last heartbeat</dt><dd>{w?.received_at ? new Date(w.received_at).toLocaleString() : "None"}</dd><dt>Last worker error</dt><dd>{report?.error || "No report received"}</dd><dt>Last communication error</dt><dd>{report?.communicationError || "No report received"}</dd><dt>Worker observed Stop</dt><dd>{online ? report?.observedStopped ? "Stopped dispatch observed" : "Not stopped / awaiting next report" : "No fresh acknowledgement"}</dd><dt>Local demo execution</dt><dd>{online && report?.localOrdersEnabled ? "Locally enabled for one-shot commands" : "Disarmed"}</dd><dt>Latest quote</dt><dd>{mt5 && report?.market ? `${w?.symbol} · bid ${report.market.bid} / ask ${report.market.ask} · ${new Date(report.market.timeMs).toLocaleString()}` : "No quote received"}</dd></dl>
     <div className="cw-actions"><button className="cw-secondary" onClick={() => void refresh(true)}>Check VPS connection</button><button className="cw-secondary" disabled={busy || !online} onClick={() => void action("command", { kind: "PROBE", confirmDemo: true, sessionAndNewsReviewed: false })}>Send read-only test</button><button className="cw-danger" disabled={busy || !status?.configured} onClick={() => void action("stop", {})}>Stop new instructions</button></div>

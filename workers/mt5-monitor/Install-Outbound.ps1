@@ -26,7 +26,7 @@ $token = Read-Host 'Paste DEDICATED cbvps_ worker credential from website Admini
 $token | Export-Clixml -LiteralPath (Join-Path $root 'worker-secret.xml')
 $app = Join-Path $root 'app'
 New-Item -ItemType Directory -Path $app -Force | Out-Null
-foreach ($name in @('outbound_worker.py','demo_scalper.py','demo_order_adapter.py','worker.py','requirements.txt','Start-Outbound.ps1')) {
+foreach ($name in @('outbound_worker.py','demo_scalper.py','demo_order_adapter.py','worker.py','requirements.txt','check_connector.py','Start-Outbound.ps1')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $app $name) -Force
 }
 & $python -m venv (Join-Path $root 'venv')
@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Python environment creation failed.' }
 $workerPython = Join-Path $root 'venv\Scripts\python.exe'
 & $workerPython -m pip install -r (Join-Path $app 'requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Official MT5 package installation failed. Check Python wheel compatibility/network; do not use unofficial packages.' }
-& $workerPython -c 'import MetaTrader5; print("MT5 connector import succeeded")'
+& $workerPython (Join-Path $app 'check_connector.py')
 if ($LASTEXITCODE -ne 0) { throw 'MT5 connector cannot load.' }
 $config = @{
   APP_URL = 'https://www.coynbooster.site'; LOGIN = $login; SERVER = $server; SYMBOL = $symbol

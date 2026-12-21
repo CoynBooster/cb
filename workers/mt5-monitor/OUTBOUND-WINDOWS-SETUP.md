@@ -105,3 +105,7 @@ Automated tests use a fake MT5 terminal, mocked database/transport and existing 
 **Requires your participation:** deploy/merge worker PR, create dedicated credential, run installer on VPS, compare actual account data, send PROBE and return result. Actual Windows/MetaEditor/VPS desktop/broker access unavailable to agent. No claim an order or connection succeeded before your terminal and backend acknowledge it.
 
 Still unfinished beyond this package: continuous automatic AI trading, multi-user/other-broker execution, authenticated remote close/modify/flatten, reliable live calendar, complete restart reconciliation/unlock tooling, broker rejection/slippage/latency measurements, strategy profitability/HFT proof. The installed MQ5 remains EXACT monitoring version. No real-money execution is enabled.
+
+### Package integrity and pre-release review fixes
+
+ZIP generation uses scripts/package-outbound-worker.py with an explicit source allowlist and SHA256SUMS.json, never local config/secret/state. Installer's connector import check is a Python FILE, not a fragile Windows PowerShell -c string. Adapter rechecks short-lived permit after broker precheck and immediately before sending after durable intent commit; delay-expired permits do not send. UI cached online status expires independently and failed refreshes clear online. No actual Windows execution is claimed from these fixes/tests.

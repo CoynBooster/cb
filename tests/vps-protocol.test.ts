@@ -1,3 +1,4 @@
+import { vpsReportFresh } from "../artifacts/coyn-booster/src/lib/vps-health";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -56,4 +57,8 @@ test("VPS schema is server-only, migration matches, and chart source is preserve
   const sql=readFileSync(new URL("../lib/db/migrations/20261221_outbound_vps.sql",import.meta.url),"utf8");assert.equal(sql.split("BEGIN;\n")[1].split("\nCOMMIT;")[0],VPS_DDL);
   for(const table of ["cb_vps_workers","cb_vps_commands"]){assert.ok(sql.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`));assert.ok(sql.includes(`REVOKE ALL ON public.${table} FROM anon,authenticated`));}
   const worker=readFileSync(new URL("../workers/mt5-monitor/outbound_worker.py",import.meta.url),"utf8");assert.ok(!worker.includes("HTTPServer"));assert.ok(!worker.includes("password="));
+});
+
+test("browser status expires cached online data without a successful refresh",()=>{
+  const at=new Date(1000).toISOString();assert.equal(vpsReportFresh(at,2000),true);assert.equal(vpsReportFresh(at,46000),false);assert.equal(vpsReportFresh(at,999),false);assert.equal(vpsReportFresh(undefined,2000),false);
 });
