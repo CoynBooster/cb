@@ -68,3 +68,7 @@ __pycache__/
 *.sqlite-shm
 demo-diagnostic*.json
 signal-replay*.json
+
+# Offline research inputs/results remain local; never commit private MT5 exports
+/research-data/
+/research-results/

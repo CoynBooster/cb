@@ -1,5 +1,9 @@
 # Next steps — actual status and development order
 
+## Latest scope — staged deterministic scalping research
+
+The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. A completed recorded-gold January2023 sample and negative/zero-trade results are in [the actual backtest report](docs/research/recorded-gold-sample/REPORT.md); the multi-year/BTC study remains incomplete. Synthetic unit tests are not profitability evidence. No live trading.
+
 ## Latest verification
 
 [docs/RESUMED-VERIFICATION-REPORT.md](docs/RESUMED-VERIFICATION-REPORT.md) records resumed verification of implementation 585c04c: exact remote-source match, both build checks and Security Review PASS, isolated mobile/desktop browser checks and paper workflow rerun. No live/provider/VPS/broker acceptance or main merge is implied. All remaining work is explicitly grouped there.
