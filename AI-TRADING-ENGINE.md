@@ -1,5 +1,9 @@
 # AI trading engine — actual state and required design
 
+## Latest contextual-analysis interface (not trade activation)
+
+`trading-ai.server.ts` now supports operator-selected exact OpenAI/Gemini model IDs via CB_TRADING_AI_PROVIDER/MODEL with one explicit fallback, strict fresh-candle input and response validation. Owner-only status/context APIs and admin model panel added. New cb_site_ai_requests ledger reserves ten contextual requests/hour before inference. No actual provider/model keys are configured in current project names, no real request was made, and no result authorizes orders. Local PDF registry exists in workers/mt5-monitor/strategy_registry.py; it extracts pages and evaluates approved constrained comparisons but is not a website PDF/AI/live engine. See docs/INTEGRATION-IMPLEMENTATION-STATUS.md for exact calls, evidence and limits.
+
 ## Actual provider/model identification
 
 **Active trade-decision provider: NONE. Active trading model ID: NONE.** No connected model currently evaluates the live MT5 feed and places orders. Do not describe historical provider adapters as a working AI robot.

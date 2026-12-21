@@ -1,0 +1,155 @@
+{
+  "mode": "paper-only",
+  "accountProfile": "synthetic-gold",
+  "realOrdersSubmitted": 0,
+  "account": [
+    {
+      "armed": 0,
+      "stopped": 1,
+      "balance": 1002.4407526999374,
+      "peak": 1002.4407526999374,
+      "streak": 0
+    }
+  ],
+  "positions": [
+    {
+      "id": "paper:SYNTHETIC:SYNTHETIC_GOLD:m1-breakout-v1:1799999940:BUY",
+      "side": "BUY",
+      "entry": 2011.5096236500312,
+      "sl": 2010.66,
+      "tp": 2012.79,
+      "volume": 0.02,
+      "opened_ms": 1800000000000,
+      "status": "CLOSED",
+      "closed_ms": 1800000001000,
+      "exit": 2012.8,
+      "pnl": 2.4407526999374203,
+      "reason": "TP"
+    }
+  ],
+  "journal": [
+    {
+      "id": 1,
+      "at_ms": 1800000000000,
+      "kind": "PAPER_EVALUATION",
+      "payload": "{\"mode\": \"paper-only\", \"strategy\": \"m1-breakout-v1+m5-trend\", \"analysis\": {\"signal\": \"BUY\", \"reason\": \"Closed M1 breakout with EMA alignment and RSI filter.\", \"atr\": 0.5653007367133763, \"ema9\": 2010.696165900384, \"ema21\": 2010.232854628925, \"rsi14\": 57.72600621567541, \"barTime\": 1799999940}, \"plan\": {\"accepted\": false, \"reason\": \"Manual activation required and emergency stop must be clear.\"}, \"aiProvider\": null, \"aiModel\": null, \"brokerExecutionLatencyMs\": null, \"realOrdersSubmitted\": 0, \"analysisAndPaperValidationMs\": 1.076}"
+    },
+    {
+      "id": 2,
+      "at_ms": 1800000000000,
+      "kind": "MANUAL_PAPER_START",
+      "payload": "{\"mode\": \"paper-only\"}"
+    },
+    {
+      "id": 3,
+      "at_ms": 1800000000000,
+      "kind": "PAPER_EVALUATION",
+      "payload": "{\"mode\": \"paper-only\", \"strategy\": \"m1-breakout-v1+m5-trend\", \"analysis\": {\"signal\": \"BUY\", \"reason\": \"Closed M1 breakout with EMA alignment and RSI filter.\", \"atr\": 0.5653007367133763, \"ema9\": 2010.696165900384, \"ema21\": 2010.232854628925, \"rsi14\": 57.72600621567541, \"barTime\": 1799999940}, \"plan\": {\"accepted\": true, \"side\": \"BUY\", \"entry\": 2011.5096236500312, \"sl\": 2010.66, \"tp\": 2012.79, \"volume\": 0.02, \"budget\": 2.5, \"modeledLoss\": 1.839247300062325, \"modeledRoundTripCost\": 0.3399999999998181, \"signalId\": \"m1-breakout-v1:1799999940:BUY\", \"reason\": \"Closed M1 breakout with EMA alignment and RSI filter.\", \"executionEnabled\": false}, \"aiProvider\": null, \"aiModel\": null, \"brokerExecutionLatencyMs\": null, \"realOrdersSubmitted\": 0, \"paperExecution\": {\"status\": \"ACKNOWLEDGED\", \"submitted\": true, \"intentId\": \"paper:SYNTHETIC:SYNTHETIC_GOLD:m1-breakout-v1:1799999940:BUY\", \"brokerOrder\": \"1\", \"brokerDeal\": \"1\"}, \"analysisAndPaperValidationMs\": 1.834}"
+    },
+    {
+      "id": 4,
+      "at_ms": 1800000000000,
+      "kind": "PAPER_EVALUATION",
+      "payload": "{\"mode\": \"paper-only\", \"strategy\": \"m1-breakout-v1+m5-trend\", \"analysis\": {\"signal\": \"BUY\", \"reason\": \"Closed M1 breakout with EMA alignment and RSI filter.\", \"atr\": 0.5653007367133763, \"ema9\": 2010.696165900384, \"ema21\": 2010.232854628925, \"rsi14\": 57.72600621567541, \"barTime\": 1799999940}, \"plan\": {\"accepted\": false, \"reason\": \"One-position cap: existing exposure blocks entry.\"}, \"aiProvider\": null, \"aiModel\": null, \"brokerExecutionLatencyMs\": null, \"realOrdersSubmitted\": 0, \"analysisAndPaperValidationMs\": 0.895}"
+    },
+    {
+      "id": 5,
+      "at_ms": 1800000001000,
+      "kind": "PAPER_CLOSE",
+      "payload": "{\"id\": \"paper:SYNTHETIC:SYNTHETIC_GOLD:m1-breakout-v1:1799999940:BUY\", \"reason\": \"TP\", \"exit\": 2012.8, \"netPnl\": 2.4407526999374203, \"synthetic\": true}"
+    },
+    {
+      "id": 6,
+      "at_ms": 1800000001000,
+      "kind": "PAPER_STOP",
+      "payload": "{\"newEntries\": false, \"existingPositions\": \"protective SL/TP still monitored by explicit mark() calls; no automatic flatten\"}"
+    }
+  ],
+  "warning": "All accounts, contract data, fills, balance and P&L here are synthetic. Local CPU time is not broker latency. No AI provider was called.",
+  "demonstration": {
+    "disarmed": {
+      "mode": "paper-only",
+      "strategy": "m1-breakout-v1+m5-trend",
+      "analysis": {
+        "signal": "BUY",
+        "reason": "Closed M1 breakout with EMA alignment and RSI filter.",
+        "atr": 0.5653007367133763,
+        "ema9": 2010.696165900384,
+        "ema21": 2010.232854628925,
+        "rsi14": 57.72600621567541,
+        "barTime": 1799999940
+      },
+      "plan": {
+        "accepted": false,
+        "reason": "Manual activation required and emergency stop must be clear."
+      },
+      "aiProvider": null,
+      "aiModel": null,
+      "brokerExecutionLatencyMs": null,
+      "realOrdersSubmitted": 0,
+      "analysisAndPaperValidationMs": 1.076
+    },
+    "activatedSignal": {
+      "mode": "paper-only",
+      "strategy": "m1-breakout-v1+m5-trend",
+      "analysis": {
+        "signal": "BUY",
+        "reason": "Closed M1 breakout with EMA alignment and RSI filter.",
+        "atr": 0.5653007367133763,
+        "ema9": 2010.696165900384,
+        "ema21": 2010.232854628925,
+        "rsi14": 57.72600621567541,
+        "barTime": 1799999940
+      },
+      "plan": {
+        "accepted": true,
+        "side": "BUY",
+        "entry": 2011.5096236500312,
+        "sl": 2010.66,
+        "tp": 2012.79,
+        "volume": 0.02,
+        "budget": 2.5,
+        "modeledLoss": 1.839247300062325,
+        "modeledRoundTripCost": 0.3399999999998181,
+        "signalId": "m1-breakout-v1:1799999940:BUY",
+        "reason": "Closed M1 breakout with EMA alignment and RSI filter.",
+        "executionEnabled": false
+      },
+      "aiProvider": null,
+      "aiModel": null,
+      "brokerExecutionLatencyMs": null,
+      "realOrdersSubmitted": 0,
+      "paperExecution": {
+        "status": "ACKNOWLEDGED",
+        "submitted": true,
+        "intentId": "paper:SYNTHETIC:SYNTHETIC_GOLD:m1-breakout-v1:1799999940:BUY",
+        "brokerOrder": "1",
+        "brokerDeal": "1"
+      },
+      "analysisAndPaperValidationMs": 1.834
+    },
+    "repeatBlocked": {
+      "mode": "paper-only",
+      "strategy": "m1-breakout-v1+m5-trend",
+      "analysis": {
+        "signal": "BUY",
+        "reason": "Closed M1 breakout with EMA alignment and RSI filter.",
+        "atr": 0.5653007367133763,
+        "ema9": 2010.696165900384,
+        "ema21": 2010.232854628925,
+        "rsi14": 57.72600621567541,
+        "barTime": 1799999940
+      },
+      "plan": {
+        "accepted": false,
+        "reason": "One-position cap: existing exposure blocks entry."
+      },
+      "aiProvider": null,
+      "aiModel": null,
+      "brokerExecutionLatencyMs": null,
+      "realOrdersSubmitted": 0,
+      "analysisAndPaperValidationMs": 0.895
+    },
+    "generatedExit": "Synthetic bid deliberately moved above TP; NOT a real trade or a performance backtest."
+  }
+}

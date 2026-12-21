@@ -1,3 +1,5 @@
+import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
+import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
 import { isVerifiedSiteOwner } from "./site-owners";
 import { supabaseProductionCa } from "./supabase-ca.server";
@@ -42,7 +44,14 @@ async function ensureWebsiteSchema() {
         token_hash text NOT NULL UNIQUE, snapshot jsonb, received_at timestamptz,
         created_at timestamptz NOT NULL DEFAULT now());
       ALTER TABLE public.cb_site_chart_monitors ENABLE ROW LEVEL SECURITY;
-      REVOKE ALL ON public.cb_site_chart_monitors FROM anon,authenticated;`);
+      REVOKE ALL ON public.cb_site_chart_monitors FROM anon,authenticated;
+      CREATE TABLE IF NOT EXISTS public.cb_site_ai_requests (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(), status text NOT NULL DEFAULT 'reserved',
+        result jsonb);
+      ALTER TABLE public.cb_site_ai_requests ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_ai_requests FROM anon,authenticated;
+      CREATE INDEX IF NOT EXISTS cb_site_ai_owner_time ON public.cb_site_ai_requests(user_id, created_at);`);
   })().catch((error) => { schemaReady = undefined; throw error; });
   await schemaReady;
 }
@@ -129,6 +138,38 @@ export async function siteApi(request: Request): Promise<Response> {
         if (request.method === "DELETE") { await database().query("DELETE FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]); return json({ revoked: true }); }
         return json({ error: "Method not allowed." }, 405);
       }
+      if (path === "/api/cb/owner/trading-ai" && request.method === "GET") {
+        const recent = await database().query("SELECT id,created_at,status,result FROM public.cb_site_ai_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 10", [owner]);
+        return json({ ...tradingAiStatus(process.env), recentRequests: recent.rows });
+      }
+      if (path === "/api/cb/owner/trading-ai/context" && request.method === "POST") {
+        if (!tradingAiStatus(process.env).configured) return json({ error: "Trading AI provider/exact model is not configured. No inference was sent." }, 503);
+        const raw = await request.text();
+        if (new TextEncoder().encode(raw).length > 65536) return json({ error: "Context too large." }, 413);
+        let input: ReturnType<typeof validateContext>;
+        try { input = validateContext(JSON.parse(raw), Date.now()); }
+        catch { return json({ error: "Supply 30–120 fresh complete aligned M1 or M5 candles, symbol and strategy ID. No analysis sent." }, 400); }
+        const conn = await database().connect();
+        let id: string;
+        try {
+          await conn.query("BEGIN");
+          await conn.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`ai-context:${owner}`]);
+          const count = await conn.query("SELECT count(*)::int AS n FROM public.cb_site_ai_requests WHERE user_id=$1 AND created_at>now()-interval '1 hour'", [owner]);
+          if (count.rows[0].n >= 10) { await conn.query("ROLLBACK"); return json({ error: "Context budget reached: ten reserved requests per hour. No inference sent." }, 429); }
+          const row = await conn.query("INSERT INTO public.cb_site_ai_requests(user_id) VALUES($1) RETURNING id", [owner]);
+          id = row.rows[0].id; await conn.query("COMMIT");
+        } catch { await conn.query("ROLLBACK"); return json({ error: "AI usage reservation unavailable. No inference sent." }, 503); }
+        finally { conn.release(); }
+        // Reservations are not refunded on timeouts/unknown outcomes: provider billing may have occurred.
+        try {
+          const result = await analyzeTradingContext(input, process.env);
+          await database().query("UPDATE public.cb_site_ai_requests SET status='completed',result=$1::jsonb WHERE id=$2 AND user_id=$3", [JSON.stringify(result), id, owner]);
+          return json({ requestId: id, ...result });
+        } catch {
+          await database().query("UPDATE public.cb_site_ai_requests SET status='failed' WHERE id=$1 AND user_id=$2", [id, owner]);
+          return json({ error: "Context analysis failed. Trading remains blocked; usage reservation retained." }, 503);
+        }
+      }
       const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
       const admin = serviceKey ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
       if (path === "/api/cb/owner/maintenance") {
@@ -206,6 +247,34 @@ export async function siteApi(request: Request): Promise<Response> {
     const result = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
     if (result.rows[0]?.maintenance && !siteOwner) return json({ error: "Coyn Booster is temporarily paused for maintenance.", maintenance: true }, 503);
   } catch { return json({ error: "Workspace availability could not be verified." }, 503); }
+  if (path === "/api/cb/client/connection-options" && request.method === "GET") {
+    return json({ passwordVerificationConfigured: siteOwner && Boolean(brokerWorkerConfiguration(process.env)),
+      personalDemoOnly: true, monitoringTokenPreserved: true, executionEnabled: false });
+  }
+  if (path === "/api/cb/client/connect" && request.method === "POST") {
+    if (!siteOwner) return json({ error: "Personal demo rollout requires verified administrator access." }, 403);
+    const configuration = brokerWorkerConfiguration(process.env);
+    if (!configuration) return json({ error: "The Windows password-verification service is not configured. The existing chart token still works." }, 503);
+    const declared = Number(request.headers.get("content-length") || 0);
+    if (declared > 8192) return json({ error: "Request too large." }, 413);
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > 8192) return json({ error: "Request too large." }, 413);
+    let value: unknown; try { value = JSON.parse(raw); } catch { return json({ error: "Invalid connection request." }, 400); }
+    const input = brokerLoginSchema.safeParse(value);
+    if (!input.success) return json({ error: "Enter the bound demo login, password, exact server and symbol. Real trading is disabled." }, 400);
+    const db = await database().connect();
+    try {
+      // NOWAIT avoids concurrent password attempts or queuing secrets behind another verification.
+      await db.query("BEGIN");
+      const binding = await db.query("SELECT account_number,server,symbol FROM public.cb_site_chart_monitors WHERE user_id=$1 FOR UPDATE NOWAIT", [owner]);
+      if (!binding.rows[0]) { await db.query("ROLLBACK"); return json({ error: "Complete private account binding first. No token has been changed." }, 409); }
+      const verified = await verifyBoundBrokerAccount(input.data, owner, binding.rows[0], configuration);
+      await db.query("COMMIT"); return json(verified);
+    } catch {
+      await db.query("ROLLBACK");
+      return json({ error: "Verification was not confirmed. Check worker installation, exact bound demo account/server/symbol and password privately. Your token is unchanged." }, 422);
+    } finally { db.release(); }
+  }
   if (path === "/api/cb/brokers" && request.method === "GET") return json({ servers: [] });
   if (path === "/api/cb/client/state" && request.method === "GET") {
     const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);

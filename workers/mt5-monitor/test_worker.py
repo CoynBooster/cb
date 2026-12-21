@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace as NS
-from worker import snapshot, load_terminal_paths, MonitorService, validate_personal_binding
+from worker import snapshot, load_terminal_paths, MonitorService, validate_personal_binding, verify_terminal_snapshot
 
 
 class FakeMT5:
@@ -95,6 +95,39 @@ class PersonalDemoTests(unittest.TestCase):
         for change in [{"accountMode": "real"}, {"accountId": "999"}, {"server": "Other"}, {"userId": "other"}]:
             with self.assertRaises(ValueError): service.connect({**base, **change})
         self.assertEqual(service.processes, {})
+
+
+class PasswordVerificationTests(unittest.TestCase):
+    def terminal(self):
+        mt5=FakeMT5()
+        mt5.account.trade_allowed=True;mt5.account.trade_expert=True
+        mt5.symbol_info=lambda symbol:NS(point=.01,trade_tick_size=.01,trade_tick_value_loss=1,volume_min=.01,volume_max=10,volume_step=.01,trade_stops_level=10,trade_freeze_level=0)
+        mt5.symbol_info_tick=lambda symbol:NS(bid=2000,ask=2000.1)
+        mt5.symbols_get=lambda:[NS(name="GOLD.test"),NS(name="EURUSD.test")]
+        return mt5
+
+    def test_report_uses_broker_data_and_no_password_or_token(self):
+        value=verify_terminal_snapshot(self.terminal(),{"accountId":"123456","server":"FixtureServer","activeSymbol":"GOLD.test"})
+        self.assertEqual(value["specifications"]["leverage"],2000)
+        self.assertEqual(value["specifications"]["volumeStep"],.01)
+        self.assertIn("GOLD.test",value["specifications"]["symbols"])
+        self.assertNotIn("password",value)
+        self.assertNotIn("bridgeToken",value)
+
+    def test_real_and_wrong_identity_rejected(self):
+        mt5=self.terminal();mt5.account.trade_mode=2
+        with self.assertRaises(ValueError):verify_terminal_snapshot(mt5,{"accountId":"123456","server":"FixtureServer","activeSymbol":"GOLD.test"})
+        with self.assertRaises(ValueError):verify_terminal_snapshot(self.terminal(),{"accountId":"999","server":"FixtureServer","activeSymbol":"GOLD.test"})
+
+    def test_verification_cannot_reuse_monitor_terminal_directory(self):
+        with self.assertRaises(ValueError):MonitorService({"u":"terminal.exe"},"https://app.invalid",verification_paths={"u":"terminal.exe"})
+
+    def test_verify_requires_personal_binding_before_spawning(self):
+        service=MonitorService({"u":"terminal.exe"},"https://app.invalid")
+        with self.assertRaises(ValueError):service.verify({"userId":"u"})
+        service.binding={"userId":"u","accountId":"123","server":"ExactDemo"}
+        for payload in [{"userId":"other"},{"userId":"u","accountId":"123","server":"ExactDemo","accountMode":"real"}]:
+            with self.assertRaises(ValueError):service.verify(payload)
 
 
 if __name__ == "__main__": unittest.main()

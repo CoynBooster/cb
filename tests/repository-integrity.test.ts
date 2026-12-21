@@ -36,7 +36,7 @@ test("website SQL baseline preserves the runtime schema exactly", () => {
   const runtime = "CREATE TABLE IF NOT EXISTS public.cb_site_support (" + source.split(prefix)[1].split("`);")[0];
   const baseline = read("lib/db/migrations/20261221_website_schema.sql").split("BEGIN;\n")[1].split("\nCOMMIT;")[0];
   assert.equal(baseline, runtime);
-  for (const table of ["cb_site_support", "cb_site_settings", "cb_site_admins", "cb_site_chart_monitors"]) {
+  for (const table of ["cb_site_support", "cb_site_settings", "cb_site_admins", "cb_site_chart_monitors", "cb_site_ai_requests"]) {
     assert.ok(baseline.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`));
     assert.match(baseline, new RegExp(`REVOKE ALL ON public\\.${table} FROM anon,\\s*authenticated`));
   }

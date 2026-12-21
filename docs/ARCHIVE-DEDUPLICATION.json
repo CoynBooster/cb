@@ -691,8 +691,8 @@
     "removed": ".migration-backup/src/routes/api/paystack-webhook.ts",
     "authoritative": "artifacts/coyn-booster/src/routes/api/paystack-webhook.ts",
     "sha256": "9ae957fa2795536be6446dd1d35ed1740b1cab924240a02352892ceec2035ccb",
-    "authoritativeSha256": "bfa8518bda25c91fa27a7ce4c48faca4e961dc19ae0312a023bf0a518be2203b",
-    "authoritativeUpdate": "Security-review repair after initial exact deduplication. sha256 retains ORIGINAL removed copy hash; authoritativeSha256 records reviewed current source."
+    "authoritativeSha256": "3e93e2048521382375581a7ecc1d377cc592a72dde51cb16c0cbd3bed0a47d06",
+    "authoritativeUpdate": "Reviewed post-consolidation connection/runtime enhancement; sha256 retains the original exact removed copy."
   },
   {
     "removed": ".migration-backup/src/routes/api/retention.ts",

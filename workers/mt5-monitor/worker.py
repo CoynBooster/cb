@@ -5,6 +5,7 @@ loopback behind an HTTPS reverse proxy; never expose this HTTP port publicly.
 """
 import hmac
 import json
+import math
 import multiprocessing as mp
 import os
 import queue
@@ -93,6 +94,49 @@ def terminal_process(path, payload, result, stop, heartbeat_url):
         mt5.shutdown()
 
 
+def verify_terminal_snapshot(mt5, payload):
+    """Read actual account/specs after initialize; never infer demo mode from server name."""
+    data = snapshot(mt5, payload["accountId"], payload["server"])
+    if data["isDemo"] is not True:
+        raise ValueError("Only demo verification is enabled.")
+    symbol = payload["activeSymbol"]
+    spec, tick, account = mt5.symbol_info(symbol), mt5.symbol_info_tick(symbol), mt5.account_info()
+    symbols = mt5.symbols_get()
+    if spec is None or tick is None or account is None or symbols is None or spec.point <= 0:
+        raise ValueError("Missing broker contract information.")
+    values = (spec.point, spec.trade_tick_size, spec.trade_tick_value_loss, spec.volume_min,
+              spec.volume_max, spec.volume_step, spec.trade_stops_level, spec.trade_freeze_level,
+              tick.bid, tick.ask, account.leverage)
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values) or tick.bid <= 0 or tick.ask < tick.bid:
+        raise ValueError("Invalid broker contract information.")
+    names = [row.name for row in symbols if isinstance(row.name, str) and 0 < len(row.name) <= 128]
+    # Include selected symbol first even on accounts with more than 2000 instruments.
+    names = list(dict.fromkeys([symbol] + names))[:2000]
+    return {"snapshot": data, "specifications": {
+        "symbol": symbol, "currency": account.currency, "leverage": account.leverage,
+        "tradeAllowed": bool(account.trade_allowed), "expertAllowed": bool(account.trade_expert),
+        "point": spec.point, "tickSize": spec.trade_tick_size, "tickValueLoss": spec.trade_tick_value_loss,
+        "volumeMin": spec.volume_min, "volumeMax": spec.volume_max, "volumeStep": spec.volume_step,
+        "stopsLevelPoints": spec.trade_stops_level, "freezeLevelPoints": spec.trade_freeze_level,
+        "spreadPoints": (tick.ask - tick.bid) / spec.point, "symbols": names}}
+
+
+def verify_terminal_process(path, payload, result):
+    """Separate process keeps the MT5 library's global account state isolated."""
+    import MetaTrader5 as mt5
+    try:
+        password = payload.pop("password")
+        if not mt5.initialize(path, login=int(payload["accountId"]), password=password,
+                              server=payload["server"], timeout=10000, portable=True):
+            raise ValueError("Login failed")
+        del password
+        result.put({"data": verify_terminal_snapshot(mt5, payload)})
+    except Exception:
+        result.put({"error": "Demo verification failed. Check private terminal configuration and credentials."})
+    finally:
+        mt5.shutdown()
+
+
 def load_terminal_paths(raw):
     paths = json.loads(raw)
     if not isinstance(paths, dict) or not paths:
@@ -116,9 +160,14 @@ def validate_personal_binding(paths, env):
 
 
 class MonitorService:
-    def __init__(self, paths, heartbeat_url, binding=None):
+    def __init__(self, paths, heartbeat_url, binding=None, verification_paths=None):
         self.paths, self.heartbeat_url = paths, heartbeat_url
         self.binding = binding
+        self.verification_paths = verification_paths or {}
+        active = {str(Path(value).resolve()).casefold() for value in paths.values()}
+        checking = {str(Path(value).resolve()).casefold() for value in self.verification_paths.values()}
+        if active.intersection(checking) or len(checking) != len(self.verification_paths):
+            raise ValueError("Password verification requires separate unique portable terminals, never the active monitor directory.")
         self.processes = {}
         self.lock = threading.Lock()
 
@@ -153,6 +202,38 @@ class MonitorService:
             self.processes[user] = (proc, stop)
             return reply["data"]
 
+    def verify(self, payload):
+        # Initial rollout is restricted to the explicitly provisioned personal demo binding.
+        if not isinstance(payload, dict) or self.binding is None or payload.get("accountMode") != "demo":
+            raise ValueError("A provisioned personal demo binding is required.")
+        if any(payload.get(key) != value for key, value in self.binding.items()):
+            raise ValueError("Verification cannot switch the provisioned account/server.")
+        user = payload.get("userId")
+        if user not in self.verification_paths or not isinstance(payload.get("password"), str) or not 1 <= len(payload["password"]) <= 128:
+            raise ValueError("Invalid demo credentials or terminal mapping.")
+        symbol = payload.get("activeSymbol")
+        if not isinstance(symbol, str) or not 1 <= len(symbol) <= 32:
+            raise ValueError("An exact symbol is required.")
+        with self.lock:
+            if user in self.processes:
+                raise ValueError("A Python monitor is active. Do not run competing account controllers.")
+            result = mp.Queue()
+            proc = mp.Process(target=verify_terminal_process, args=(self.verification_paths[user], dict(payload), result), daemon=True)
+            proc.start()
+            try:
+                reply = result.get(timeout=15)
+                if "error" in reply:
+                    raise ValueError("Demo verification failed.")
+                return reply["data"]
+            except queue.Empty:
+                raise ValueError("Demo verification timed out.") from None
+            finally:
+                proc.join(timeout=1)
+                if proc.is_alive():
+                    proc.terminate()
+                    proc.join(timeout=1)
+                result.close()
+
     def disconnect(self, user):
         entry = self.processes.pop(user, None)
         if entry:
@@ -168,7 +249,8 @@ def main():
     heartbeat_url = os.environ["APP_URL"].rstrip("/") + "/api/cb/bridge/heartbeat"
     if not heartbeat_url.startswith("https://"): raise ValueError("APP_URL must use HTTPS.")
     paths = load_terminal_paths(os.environ["MT5_TERMINALS_JSON"])
-    service = MonitorService(paths, heartbeat_url, validate_personal_binding(paths, os.environ))
+    verification_paths = load_terminal_paths(os.environ["MT5_VERIFICATION_TERMINALS_JSON"]) if os.environ.get("MT5_VERIFICATION_TERMINALS_JSON") else {}
+    service = MonitorService(paths, heartbeat_url, validate_personal_binding(paths, os.environ), verification_paths)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args): pass  # Never log credentials or request bodies.
@@ -180,7 +262,8 @@ def main():
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 8192: raise ValueError("Invalid request size.")
                 payload = json.loads(self.rfile.read(length))
-                if self.path == "/connect": self.reply(200, service.connect(payload))
+                if self.path == "/verify": self.reply(200, service.verify(payload))
+                elif self.path == "/connect": self.reply(200, service.connect(payload))
                 elif self.path == "/disconnect":
                     with service.lock: service.disconnect(payload.get("userId"))
                     self.reply(200, {"ok": True})

@@ -22,4 +22,11 @@ CREATE TABLE IF NOT EXISTS public.cb_site_support (
         created_at timestamptz NOT NULL DEFAULT now());
       ALTER TABLE public.cb_site_chart_monitors ENABLE ROW LEVEL SECURITY;
       REVOKE ALL ON public.cb_site_chart_monitors FROM anon,authenticated;
+      CREATE TABLE IF NOT EXISTS public.cb_site_ai_requests (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(), status text NOT NULL DEFAULT 'reserved',
+        result jsonb);
+      ALTER TABLE public.cb_site_ai_requests ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_ai_requests FROM anon,authenticated;
+      CREATE INDEX IF NOT EXISTS cb_site_ai_owner_time ON public.cb_site_ai_requests(user_id, created_at);
 COMMIT;

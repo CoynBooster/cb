@@ -18,7 +18,7 @@ Schema authority remains `ensureWebsiteSchema()` in `artifacts/coyn-booster/src/
 | cb_site_admins | UUID user_id primary key | Delegated roles; logical auth.users reference without FK. Top owners verified independently via matching Google identity/email_verified |
 | cb_site_chart_monitors | UUID user_id primary key; account_number/server/symbol; unique token_hash; snapshot JSONB; received_at/created_at | One per website user. Incoming heartbeat joins auth.users to reject missing/banned users. No broker password or raw token stored |
 
-All four public website tables enable RLS and revoke ALL from `anon` and `authenticated`; **no direct-client policies/grants** are added. Access occurs through the privileged server DB role AFTER session/owner checks. RLS alone does not protect a privileged server connection; API authorization and parameterized UUID scoping are essential. No automatic foreign-key cascade deletes current records. Orphan cleanup needs separate reviewed migration.
+All four original public website tables enable RLS and revoke ALL from `anon` and `authenticated`; **no direct-client policies/grants** are added. Access occurs through the privileged server DB role AFTER session/owner checks. RLS alone does not protect a privileged server connection; API authorization and parameterized UUID scoping are essential. No automatic foreign-key cascade deletes current records. Orphan cleanup needs separate reviewed migration.
 
 Top-owner addresses are configured in `site-owners.ts`; simply submitting an address or turning off mandatory confirmation must not grant privilege. Delegation requires a verified top owner. Maintenance gates website membership, not an external MT5 kill switch. Keep provider recovery/redirect settings and Google identity verification intact.
 
@@ -72,3 +72,7 @@ Expected current design: RLS true for four tables, no client policies/grants. Al
 ## Legacy testimonial privacy follow-up
 
 Review-only migration `lib/db/migrations/20261221_legacy_testimonial_privacy.sql` revokes table/client and existing column SELECT grants before granting only safe public testimonial display columns; reaction identities remain server-only. It skips absent tables and deletes no data. Historical full-schema SQL is also corrected. This migration was NOT applied to hosted Supabase; a source repair is not a claim of external grant revocation. Check actual schema first. Current four website tables/bindings are unchanged.
+
+## New contextual AI request ledger
+
+`cb_site_ai_requests`: UUID id, user_id UUID logical auth owner, created_at, status, JSON result. RLS enabled, anon/authenticated grants revoked, index on user/time. Owner-only contextual-analysis endpoint reserves under transaction/advisory lock before provider call, ten/hour including failures/unknowns; optional fallback can spend a second provider call. No operator-supplied candles/keys/passwords persisted. This is not a broker/complete provider-billing ledger. SQL baseline/runtime updated together and parity-tested; no manual hosted migration was run. A deployed call can lazily initialize schema. Schema-only verification now expects this fifth table in addition to the original four.

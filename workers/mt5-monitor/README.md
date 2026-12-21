@@ -1,3 +1,7 @@
+# Latest status — read before historical worker setup
+
+This folder now includes a separate demo password-verification operation and local paper/strategy-registry tools. **Read ../../docs/INTEGRATION-IMPLEMENTATION-STATUS.md first.** Current website uses Supabase UUIDs, not the older Clerk identity references below. /verify requires an explicit personal demo binding and distinct MT5_VERIFICATION_TERMINALS_JSON terminals, never active chart monitor directory. Existing /connect remains a legacy monitor path and is not wired as current website multi-account execution. No real trades or universal provisioning implemented. Optional PDF dependencies are in requirements-research.txt; these are not required for the already-running chart EA.
+
 # Windows MT5 monitor — not an execution robot
 
 This worker can authenticate and monitor MT5 accounts once installed on a compatible Windows VPS. It does **not** send orders, implement strategy execution, close positions, or claim to be HFT. The Python tests use a fake terminal; no broker/VPS test has been run.

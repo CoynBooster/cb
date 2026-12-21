@@ -170,6 +170,9 @@
   "MT5_TERMINALS_JSON": [
     "workers/mt5-monitor/Start-Personal.ps1"
   ],
+  "MT5_VERIFICATION_TERMINALS_JSON": [
+    "workers/mt5-monitor/worker.py"
+  ],
   "MT5_VPS_BRIDGE_SECRET": [
     "artifacts/api-server/src/routes/cb-client.ts"
   ],

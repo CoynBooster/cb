@@ -2,6 +2,10 @@
 
 Coyn Booster is a website for controlling an intended automated gold-scalping system through a Windows-hosted MetaTrader 5 terminal. **Today the website and read-only MT5 account monitoring exist; automated trading is not complete. No AI model is currently taking trades.**
 
+## Latest implementation status
+
+Read [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md) first for the new bound-demo password verification service, exact-provider contextual AI interface, local PDF rule registry and actually executed synthetic paper workflow. These are partial increments, NOT finished broker execution or a completed universal platform. The working chart monitor/token is unchanged.
+
 ## Current Git destination
 
 **CoynBooster/cb → main** is the owner's requested single final branch. All consolidation is prepared in existing PR [#1](https://github.com/CoynBooster/cb/pull/1). Until GitHub reports that PR merged, main is NOT consolidated. The connected publisher cannot merge PRs, mark drafts ready or delete remote branches. The owner must choose Ready for review → Merge pull request → Confirm merge, then verify main and optionally Delete branch. Do not delete the only full source branch before merging. Main currently contains only the initial README; do not overwrite unseen changes if that changes.

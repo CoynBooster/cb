@@ -1,5 +1,9 @@
 # Next steps — actual status and development order
 
+## Current implementation increment
+
+See [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md). Added bound-demo Windows password verification path (unconfigured/unverified externally, preserves existing token), configurable exact-provider contextual AI API (no real model credentials/calls), local PDF extraction/draft/approval/evaluation registry, and connected paper runtime (actually run on synthetic data). Earlier statements that no verification code/context ledger/registry exists are historical; universal broker provisioning, website uploads, authenticated real execution and actual VPS/demo/model testing STILL remain unfinished. Do not turn on Start from paper success.
+
 ## 1. Repository consolidation first
 
 Correct destination: **CoynBooster/cb → main**. The complete project and these root guides are in existing PR #1; no additional permanent branch is requested. Remote main last checked still contains the initial README. Available publisher can update the PR, but cannot mark it ready, merge or delete branches. Owner action: Ready for review → Merge pull request → Confirm merge; verify main's file list/commit, then optionally Delete branch. A successful push to the PR branch is NOT a merge. Do not overwrite changes if main has moved.
