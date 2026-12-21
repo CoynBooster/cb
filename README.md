@@ -1,10 +1,12 @@
 # Coyn Booster
 
+**Latest owner-requested handoff:** [FINISH-COYN-BOOSTER.md](FINISH-COYN-BOOSTER.md). Read it first for verified connection evidence, current offline/version-mismatch blocker, exact missing work, negative recorded-price results and next-developer instructions. Where older status text conflicts, use its dated evidence carefully and verify the current installed/deployed versions. This is a documentation handoff, not a completed robot.
+
 **Open [START-HERE.md](START-HERE.md) first.** This repository contains the website, backend integrations, strategy research, exact monitoring MQ5 source, tests and all next-developer instructions. No chat attachment is required.
 
 ## Current state
 
-Website/authentication and read-only MT5 reporting are implemented. **Automated execution, a connected trade-decision AI model and verified HFT performance are not finished.** No real-money activation is authorized. See [NEXT-STEPS.md](NEXT-STEPS.md) for implementation order and [verification](docs/CONSOLIDATION-VERIFICATION.md) for actual results.
+Website/authentication and read-only MT5 reporting are implemented. **Full automated execution and verified scalping/HFT performance are not finished. The latest mandate uses deterministic trade decisions, not an external AI API.** No real-money activation is authorized. See [NEXT-STEPS.md](NEXT-STEPS.md) for implementation order and [verification](docs/CONSOLIDATION-VERIFICATION.md) for actual results.
 
 ## Authoritative guides
 
@@ -19,9 +21,9 @@ Website/authentication and read-only MT5 reporting are implemented. **Automated 
 
 Detailed historical handoff: [START-HERE-NEXT-AGENT.md](START-HERE-NEXT-AGENT.md). Current root guides override old setup/branch/status claims in archived docs.
 
-## Requested single main branch
+## Canonical repository and branch
 
-Correct repo: **CoynBooster/cb**, not the old eazyxpro account. [PR #1](https://github.com/CoynBooster/cb/pull/1) is prepared to consolidate all source into **main**. Until GitHub reports it merged, main still has the initial README. Available publisher cannot merge/mark ready/delete branches. Owner: **Ready for review → Merge pull request → Confirm merge**, verify main, then optionally **Delete branch**. Never delete the sole source branch before merge. A merge may trigger automatic production builds; verify those separately.
+Correct repo: **CoynBooster/cb → main**, not the old eazyxpro account. Main now contains merged PRs1–5; last verified base for the final handoff is `5ade8e7edb252bdac7f88ef9884010d41a7baded`. Do not follow historical instructions saying main contains only an initial README. New work can be proposed in a review branch, but a pushed PR is not a merged main or deployed Render/Windows update. Keep source, hosting and installed-worker versions distinct.
 
 ## Reproducible development
 
