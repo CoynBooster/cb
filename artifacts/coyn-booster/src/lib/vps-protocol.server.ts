@@ -14,10 +14,12 @@ export const resultSchema = z.object({ commandId: z.string().uuid(),
   reason: z.enum(["READ_ONLY_OK", "NO_SIGNAL", "RISK_REJECTED", "LOCAL_DISARMED", "EXPIRED", "DUPLICATE_OR_UNCERTAIN", "CHECKED_NO_ORDER", "BROKER_ACK", "UNCERTAIN", "FAILED", "STOPPED"]),
   order: z.string().regex(/^[0-9]{0,30}$/).default(""), deal: z.string().regex(/^[0-9]{0,30}$/).default(""),
   side: z.enum(["BUY", "SELL"]).optional(), volume: finite.positive().optional(), sl: finite.positive().optional(), tp: finite.positive().optional(),
-  analysisMs: finite.nonnegative().optional(), submissionMs: finite.nonnegative().optional(),
+  analysisMs: finite.nonnegative().optional(),
+  detail: z.enum(["NO_BREAKOUT", "TREND_OR_RSI_FILTER", "MISSING_COST", "RISK_OR_BROKER_RULE", "ENTRY_VALIDATED"]).optional(), submissionMs: finite.nonnegative().optional(),
 }).strict();
 const bar = z.object({ time: z.number().int().positive(), open: finite.positive(), high: finite.positive(), low: finite.positive(), close: finite.positive() }).strict();
 export const vpsPollSchema = z.object({ version: z.literal(1), ...vpsBindingSchema.shape,
+  bootId: z.string().uuid().optional(), capabilities: z.array(z.enum(["bounded-scan-v1"])).max(1).optional(),
   mt5Connected: z.boolean(), localOrdersEnabled: z.boolean(), observedStopped: z.boolean().default(true),
   communicationError: z.enum(["NONE", "NETWORK_OR_TERMINAL", "HTTP_REJECTED"]).default("NONE"),
   error: z.enum(["NONE", "TERMINAL_UNAVAILABLE", "ACCOUNT_MISMATCH", "REAL_ACCOUNT_BLOCKED", "MARKET_DATA_UNAVAILABLE", "LOCAL_CONFIGURATION", "RECONCILIATION_REQUIRED"]),

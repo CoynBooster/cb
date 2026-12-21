@@ -1,3 +1,4 @@
+import { ScalpingControls } from "./ScalpingControls";
 import { AccountActions } from "./AccountActions";
 import { AccountConnection } from "./AccountConnection";
 import { memberFetch } from "./SiteAuth";
@@ -117,7 +118,7 @@ export function MemberWorkspace({ state, preview = false, user, initialSection =
             <Panel title="Getting started" description="Simple account setup"><ol className="cw-checklist"><li><span>01</span><div><strong>Connect your broker</strong><p>View your account reports and current connection status.</p></div><button aria-label="Go to broker connection" onClick={() => go("connection")}><ArrowRight size={17} /></button></li><li><span>02</span><div><strong>Choose your lot size</strong><p>Requested size remains subject to account risk limits.</p></div><button aria-label="Review trading risk controls" onClick={() => go("bot")}><ArrowRight size={17} /></button></li><li><span>03</span><div><strong>Start when available</strong><p>Automatic execution is not enabled yet.</p></div><span className="cw-tag">PENDING</span></li></ol></Panel></div>
         </>}
         {section === "connection" && <AccountConnection connected={connected} account={account} preview={preview} admin={ownerAccess} onStateUpdated={onStateUpdated} onBot={() => go("bot")} />}
-        {section === "bot" && <SimpleBotControls connected={connected} onConnection={() => go("connection")} />}
+        {section === "bot" && <ScalpingControls preview={preview} />}
         {section === "certificates" && <Panel title="Session certificates" description="Your own completed, ledger-verified trading sessions"><div className="cw-banner cw-banner-neutral"><ShieldCheck size={17} /><p>Certificates are application session records, not audited profit guarantees. Public sharing requires separate consent. Incomplete or simulated sessions cannot be certified.</p></div>{sessionRecords.length ? <div className="cw-certificate-list">{sessionRecords.map((session) => <article key={session.sessionId}><span className="cw-tag">{session.accountMode.toUpperCase()}</span><h3>{session.sessionId}</h3><p>{session.startedAt.slice(0, 10)} · {session.symbol}</p><div className="cw-actions"><button className="cw-secondary" onClick={() => void downloadCertificatePng({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>PNG</button><button className="cw-secondary" onClick={() => void printCertificatePdf({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>Download PDF</button></div>{!preview && <CertificateConsent sessionId={session.sessionId} holderName={user.displayName} />}</article>)}</div> : <Empty title="Your next verified milestone" icon={Award}>Complete a validated trading session to unlock a certificate. Nothing is published without your permission.</Empty>}</Panel>}
         {section === "settings" && ownerAccess && <Panel title="Administration" description="Private access for your verified account"><a href="/cb-control-10111-no-access" className="cw-primary">Open control dashboard</a></Panel>}
         {section === "settings" && <ProfileSettings preview={preview} user={user} onSaveName={onSaveName} onManageAccount={onManageAccount} />}
@@ -137,19 +138,6 @@ const descriptions: Record<Exclude<WorkspaceSection, "dashboard">, string> = {
   support: "Get help with setup and account issues. Never send secrets in a ticket.",
 };
 
-function SimpleBotControls({ connected, onConnection }: { connected: boolean; onConnection: () => void }) {
-  const [lot, setLot] = useState("0.01");
-  const requested = Number(lot);
-  const valid = Number.isFinite(requested) && requested >= 0.01 && requested <= 1;
-  const [feedback, setFeedback] = useState("");
-  return <Panel title="Trading bot" description="Your account, lot size and trading controls" action={<span className="cw-tag cw-tag-amber">INACTIVE</span>}>
-    <div className="cw-engine-summary"><span className="cw-engine-icon"><Bot size={32} /></span><div><h3>{connected ? "Connected · Bot inactive" : "Connect your account to begin"}</h3><p>Automatic execution is not available yet. No trade will be placed.</p></div></div>
-    <label className="cw-field" style={{ maxWidth: 280 }}><span>Lot size</span><input type="number" min="0.01" max="1" step="0.01" value={lot} onChange={(event) => setLot(event.target.value)} /></label>
-    {!valid && <p role="alert" className="cw-form-status">Enter a lot size between 0.01 and 1.</p>}
-    <p className="cw-help">Requested size only. Available balance, free margin and broker limits must permit the trade.</p>
-    <div className="cw-actions"><button className="cw-primary" disabled aria-describedby="bot-availability">Start bot</button><button className="cw-secondary" disabled aria-describedby="bot-availability">Stop bot</button><button className="cw-secondary" onClick={onConnection}>Check account connection</button></div><p id="bot-availability" className="cw-help">Start and Stop are unavailable: the installed EA monitors accounts only. No automated trade is running through this connection.</p><button className="cw-secondary" onClick={() => setFeedback("Account monitoring works separately from order execution. The missing execution bridge must be implemented and demo-tested before Start can place trades. Changing your password or token will not enable it.")}>Why can’t I start yet?</button>{feedback && <p className="cw-notice" role="status">{feedback}</p>}
-  </Panel>;
-}
 
 function BotControls({ connected, preview, userId }: { connected: boolean; preview: boolean; userId: string }) {
   const [draft, setDraft] = useState<RiskPolicy>({ ...defaultRiskPolicy });

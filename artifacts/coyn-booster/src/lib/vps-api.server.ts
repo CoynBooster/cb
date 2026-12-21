@@ -1,3 +1,4 @@
+import { sessionTransition, startSessionSchema } from "./scalping-session.server";
 import type pg from "pg";
 import { newVpsCredential, resultSchema, vpsBindingSchema, vpsCommandSchema, vpsPollSchema, vpsTokenHash, workerFresh } from "./vps-protocol.server";
 
@@ -48,17 +49,41 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
       await db.query("UPDATE public.cb_vps_commands SET state='finished',result=$1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
     }
     const pause = await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    const stopped = w.stopped || pause.rows[0]?.maintenance === true;
+    let stopped = w.stopped || pause.rows[0]?.maintenance === true;
     await db.query("UPDATE public.cb_vps_workers SET report=$1::jsonb,received_at=now() WHERE user_id=$2", [JSON.stringify(input), w.user_id]);
     // Uncertain/delivered execution locks survive timeouts, server restarts and secret rotation.
     await db.query("UPDATE public.cb_vps_commands SET state='expired' WHERE user_id=$1 AND state='queued' AND expires_at<now()", [w.user_id]);
+    const sessions = await db.query("SELECT * FROM public.cb_vps_scan_sessions WHERE user_id=$1 FOR UPDATE", [w.user_id]);
+    const session = sessions.rows[0];
+    if (session?.state === "scanning") {
+      let next = sessionTransition({ state: session.state, expiresAt: session.expires_at, generation: session.generation, workerBootId: session.worker_boot_id },
+        { generation: w.generation, bootId: input.bootId, stopped, connected: input.mt5Connected });
+      if (!workerFresh(w.received_at)) next="connection_lost";
+      const prior = await db.query("SELECT state,result FROM public.cb_vps_commands WHERE user_id=$1 AND created_at >= $2 ORDER BY created_at DESC LIMIT 1", [w.user_id,session.started_at]);
+      const previous = prior.rows[0];
+      if (previous?.state === "finished" && previous.result?.status !== "WAIT") next = previous.result?.status === "ACKNOWLEDGED" ? "entry_acknowledged" : "blocked";
+      if (previous?.state === "delivered" && !input.result && Date.now()-new Date(w.received_at || 0).getTime()>45000) next="connection_lost";
+      if (next !== "scanning") {
+        stopped=true;
+        await db.query("UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1",[w.user_id]);
+        await db.query("UPDATE public.cb_vps_scan_sessions SET state=$1,last_reason=$2 WHERE user_id=$3", [next,previous?.result?.reason ?? next,w.user_id]);
+        await db.query("UPDATE public.cb_vps_commands SET state='cancelled' WHERE user_id=$1 AND state='queued'",[w.user_id]);
+      } else {
+        const active = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status'='UNKNOWN') LIMIT 1",[w.user_id]);
+        const bar=input.market?.m1.at(-1)?.time;
+        if (!active.rows.length && bar && bar!==Number(session.last_bar) && bar*1000+60000<=Date.now() && Date.now()-(bar*1000+60000)<90000) {
+          await db.query("INSERT INTO public.cb_vps_commands(user_id,generation,kind,reviewed,expires_at) VALUES($1,$2,'DEMO_ENTRY',true,least($3::timestamptz,now()+interval '20 seconds'))",[w.user_id,w.generation,session.expires_at]);
+          await db.query("UPDATE public.cb_vps_scan_sessions SET last_bar=$1,last_reason='Evaluating closed M1 candle' WHERE user_id=$2",[bar,w.user_id]);
+        }
+      }
+    }
     let command = null;
     if (input.mt5Connected && !stopped) {
       const pending = await db.query(`SELECT * FROM public.cb_vps_commands WHERE user_id=$1 AND generation=$2 AND state IN ('delivered','queued') ORDER BY created_at LIMIT 1 FOR UPDATE`, [w.user_id, w.generation]);
       const cmd = pending.rows[0];
       if (cmd && new Date(cmd.expires_at).getTime() > Date.now()) {
         await db.query("UPDATE public.cb_vps_commands SET state='delivered',delivered_at=coalesce(delivered_at,now()) WHERE id=$1", [cmd.id]);
-        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed };
+        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(session?.state === "scanning" ? { requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
       }
     }
     await db.query("COMMIT");
@@ -74,17 +99,32 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
     const worker = await pool.query("SELECT account_number,server,symbol,stopped,generation,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [user]);
     const w = worker.rows[0];
     const commands = await pool.query("SELECT id,kind,state,expires_at,created_at,result FROM public.cb_vps_commands WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20", [user]);
-    return json({ configured: Boolean(w), online: workerFresh(w?.received_at), worker: w ?? null, commands: commands.rows, realTradingEnabled: false });
+    const scan = await pool.query("SELECT id,state,expires_at,requested_lots,last_reason FROM public.cb_vps_scan_sessions WHERE user_id=$1",[user]);
+    return json({ scanSession: scan.rows[0] ?? null, configured: Boolean(w), online: workerFresh(w?.received_at), worker: w ?? null, commands: commands.rows, realTradingEnabled: false });
   }
   let raw; try { raw = await body(request, 4096); } catch { return json({ error: "Invalid request." }, 400); }
   const db = await pool.connect();
   try {
     await db.query("BEGIN"); await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`vps:${user}`]);
     const found = await db.query("SELECT * FROM public.cb_vps_workers WHERE user_id=$1 FOR UPDATE", [user]); const w = found.rows[0];
+    if (path.endsWith("/session") && request.method === "POST") {
+      const input=startSessionSchema.safeParse(raw);
+      if (!input.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.localOrdersEnabled || !w.report?.capabilities?.includes("bounded-scan-v1") || !w.report?.bootId) {
+        await db.query("ROLLBACK"); return json({error:"Updated connected worker with local execution authorization and current session/news review required. Existing connection is unchanged."},409);
+      }
+      const unresolved=await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status' IN ('UNKNOWN','ACKNOWLEDGED')) LIMIT 1",[user]);
+      const maintenance=await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
+      if (unresolved.rows.length || maintenance.rows[0]?.maintenance) {await db.query("ROLLBACK");return json({error:"Existing execution requires reconciliation, or maintenance is active."},409);}
+      await db.query(`INSERT INTO public.cb_vps_scan_sessions(user_id,generation,worker_boot_id,requested_lots,expires_at) VALUES($1,$2,$3,$4,now()+interval '10 minutes')
+        ON CONFLICT(user_id) DO UPDATE SET id=gen_random_uuid(),generation=excluded.generation,worker_boot_id=excluded.worker_boot_id,requested_lots=excluded.requested_lots,state='scanning',started_at=now(),expires_at=excluded.expires_at,last_bar=NULL,last_reason=NULL`,[user,w.generation,w.report.bootId,input.data.requestedLots]);
+      await db.query("UPDATE public.cb_vps_workers SET stopped=false WHERE user_id=$1",[user]);
+      await db.query("COMMIT");return json({started:true,notice:"Scanning each closed M1 candle for up to ten minutes, stopping at the first entry or rejection. No trade is guaranteed."},202);
+    }
     if (path.endsWith("/credential") && request.method === "POST") {
       const parsed = vpsBindingSchema.safeParse(raw); if (!parsed.success) { await db.query("ROLLBACK"); return json({ error: "Enter your exact personal Exness demo binding." }, 400); }
       const unresolved = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state='delivered' OR result->>'status'='UNKNOWN') LIMIT 1", [user]);
       if (unresolved.rows.length) { await db.query("ROLLBACK"); return json({ error: "Unresolved instruction requires reconciliation before changing credentials/binding." }, 409); }
+      await db.query("UPDATE public.cb_vps_scan_sessions SET state='stopped' WHERE user_id=$1",[user]);
       const fresh = newVpsCredential();
       await db.query(`INSERT INTO public.cb_vps_workers(user_id,account_number,server,symbol,token_hash) VALUES($1,$2,$3,$4,$5)
         ON CONFLICT(user_id) DO UPDATE SET account_number=excluded.account_number,server=excluded.server,symbol=excluded.symbol,token_hash=excluded.token_hash,generation=cb_vps_workers.generation+1,stopped=true,report=NULL,received_at=NULL`, [user, parsed.data.accountNumber, parsed.data.server, parsed.data.symbol, fresh.hash]);
@@ -93,16 +133,20 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
     }
     if (!w) { await db.query("ROLLBACK"); return json({ error: "Configure the worker once first." }, 409); }
     if (path.endsWith("/revoke") && request.method === "POST") {
+      await db.query("UPDATE public.cb_vps_scan_sessions SET state='stopped' WHERE user_id=$1",[user]);
       await db.query("UPDATE public.cb_vps_workers SET stopped=true,token_hash=$1 WHERE user_id=$2", [newVpsCredential().hash, user]);
       await db.query("UPDATE public.cb_vps_commands SET state='cancelled' WHERE user_id=$1 AND state='queued'", [user]);
       await db.query("COMMIT"); return json({ revoked: true, chartTokenChanged: false, notice: "Future polls rejected. Already-delivered work may complete; manage positions directly in MT5." });
     }
     if (path.endsWith("/stop") && request.method === "POST") {
+      await db.query("UPDATE public.cb_vps_scan_sessions SET state='stopped' WHERE user_id=$1",[user]);
       await db.query("UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1", [user]);
       await db.query("UPDATE public.cb_vps_commands SET state='cancelled' WHERE user_id=$1 AND state='queued'", [user]);
       await db.query("COMMIT"); return json({ stopped: true, notice: "Stops future dispatch. An already-delivered order may finish; this does not flatten positions or acknowledge terminal stop until a worker report arrives." });
     }
     if (path.endsWith("/command") && request.method === "POST") {
+      const running=await db.query("SELECT 1 FROM public.cb_vps_scan_sessions WHERE user_id=$1 AND state='scanning' AND expires_at>now()",[user]);
+      if (running.rows.length) {await db.query("ROLLBACK");return json({error:"Stop the scanning session before queuing a separate instruction."},409);}
       const parsed = vpsCommandSchema.safeParse(raw);
       if (!parsed.success || !workerFresh(w.received_at) || w.report?.mt5Connected !== true) { await db.query("ROLLBACK"); return json({ error: "A fresh matching demo worker and valid manual instruction are required." }, 409); }
       if (parsed.data.kind === "DEMO_ENTRY" && !w.report?.localOrdersEnabled) { await db.query("ROLLBACK"); return json({ error: "VPS local demo execution is disarmed." }, 409); }

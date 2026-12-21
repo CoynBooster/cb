@@ -76,6 +76,20 @@ class OutboundTests(unittest.TestCase):
         self.assertEqual(result['reason'],'RISK_REJECTED');self.assertEqual(self.terminal.sent,[])
     def test_identity_state_directory_cannot_be_reused_for_other_account(self):
         with self.assertRaises(ValueError):OutboundWorker(self.terminal,{**self.config,'LOGIN':'999'},clock=lambda:NOW)
+    def test_bounded_session_command_requires_current_worker_boot_and_volume_ceiling(self):
+        command={**self.command('EVALUATE'),'workerBootId':self.worker.boot_id,'requestedLots':.01}
+        self.assertTrue(command_valid(command,self.config,NOW,self.worker.boot_id))
+        result=self.worker.handle(command,stopped=False)
+        self.assertEqual(result['status'],'DRY_RUN');self.assertLessEqual(result['volume'],.01)
+        self.assertFalse(command_valid(command,self.config,NOW,'another-worker-start'))
+        command['requestedLots']=100
+        self.assertFalse(command_valid(command,self.config,NOW,self.worker.boot_id))
+
+    def test_wait_reason_is_explicit_without_loosening_entry_rules(self):
+        self.terminal.bars=[{**b,'open':2000,'close':2000,'high':2001,'low':1999} for b in self.terminal.bars]
+        result=self.worker.handle(self.command('EVALUATE'),stopped=False)
+        self.assertEqual(result['status'],'WAIT');self.assertEqual(result['detail'],'NO_BREAKOUT');self.assertEqual(self.terminal.sent,[])
+
     def test_bad_transport_config_rejected(self):
         for url in ['http://app.invalid','https://x:y@app.invalid','https://app.invalid/path','https://app.invalid/?x=y']:
             with self.assertRaises(ValueError):validate_config({**self.config,'APP_URL':url})
