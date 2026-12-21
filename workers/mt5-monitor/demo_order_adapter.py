@@ -102,6 +102,11 @@ class DemoOrderAdapter:
             return {"status": "DRY_RUN", "submitted": False, "request": request}
         if allow_order_send is not True:
             raise ValueError("Submission requires the explicit Boolean True, not a truthy value.")
+        # Broker order_check can block; a precheck-start timestamp must not
+        # extend the caller's short-lived activation permission.
+        now = self.clock()
+        if signal_time > now or now - signal_time > 90000 or tick.time_msc > now or now - tick.time_msc > 2000:
+            raise ValueError("Signal or quote expired during broker precheck.")
         if not isinstance(permit, dict) or any(permit.get(key) is not value for key, value in
                 {"armed": True, "stop": False, "sessionAllowed": True, "newsSafe": True}.items()):
             raise ValueError("An explicit manual demo activation and safe-session permit is required.")
@@ -125,6 +130,29 @@ class DemoOrderAdapter:
         except Exception:
             self.db.rollback()
             raise
+        # A DB lock/fsync may also consume the remaining permit. Recheck at
+        # the LAST local boundary before any order submission, never after.
+        submit_now = self.clock()
+        if not now <= submit_now < expiry or submit_now - signal_time > 90000 or submit_now - tick.time_msc > 2000:
+            self.db.execute("UPDATE intents SET status='NOT_SUBMITTED_EXPIRED' WHERE id=?", (intent_id,))
+            self.db.commit()
+            raise ValueError("Demo permit expired before submission; no order sent.")
+        latest_account, latest_terminal = m.account_info(), m.terminal_info()
+        latest_tick = m.symbol_info_tick(self.symbol)
+        latest_positions, latest_orders = m.positions_get(), m.orders_get()
+        final_now = self.clock()
+        identity_safe = (latest_account is not None and latest_terminal is not None and latest_terminal.connected
+            and latest_account.trade_mode == m.ACCOUNT_TRADE_MODE_DEMO and str(latest_account.login) == self.login
+            and latest_account.server == self.server and latest_account.trade_allowed and latest_account.trade_expert and latest_terminal.trade_allowed)
+        exposure_safe = latest_positions is not None and latest_orders is not None and not len(latest_positions) and not len(latest_orders)
+        quote_safe = (latest_tick is not None and isinstance(latest_tick.time_msc, (int, float))
+            and final_now >= latest_tick.time_msc and final_now - latest_tick.time_msc <= 2000
+            and math.isfinite(latest_tick.bid) and math.isfinite(latest_tick.ask) and 0 < latest_tick.bid <= latest_tick.ask
+            and abs((latest_tick.ask if plan["side"] == "BUY" else latest_tick.bid) - price) <= 5 * spec.point + 1e-9)
+        if not identity_safe or not exposure_safe or not quote_safe or not submit_now <= final_now < expiry:
+            self.db.execute("UPDATE intents SET status='NOT_SUBMITTED_CHANGED' WHERE id=?", (intent_id,))
+            self.db.commit()
+            raise ValueError("Terminal identity, exposure, quote or permit changed before submission; no order sent.")
         try:
             response = m.order_send(request)
         except Exception:

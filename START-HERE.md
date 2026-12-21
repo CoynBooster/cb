@@ -8,7 +8,7 @@ Read [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION
 
 ## Current Git destination
 
-**CoynBooster/cb → main** is the owner's requested single final branch. All consolidation is prepared in existing PR [#1](https://github.com/CoynBooster/cb/pull/1). Until GitHub reports that PR merged, main is NOT consolidated. The connected publisher cannot merge PRs, mark drafts ready or delete remote branches. The owner must choose Ready for review → Merge pull request → Confirm merge, then verify main and optionally Delete branch. Do not delete the only full source branch before merging. Main currently contains only the initial README; do not overwrite unseen changes if that changes.
+**CoynBooster/cb → main** was consolidated in merged PR #1, commit `f30f3b0b8462fefebde92ba54fa1540114923fd7`. Production cb-yfyn deployed that commit. New outbound-worker work is a focused follow-up PR from that actual main, not a replacement website. Read `workers/mt5-monitor/OUTBOUND-WINDOWS-SETUP.md` for exact install, worker endpoints, read-only/default and optional one-shot demo limits. It has NOT been installed or broker-tested by the agent; current installed chart monitor remains unchanged.
 
 A merge can trigger production builds on both linked Vercel projects. The authoritative website project is **cb-yfyn**, app root `artifacts/coyn-booster`, Node 24, TanStack Start. Project `cb` has different old build settings and is not a second authoritative application. Check build results instead of calling a successful merge a working deployment.
 

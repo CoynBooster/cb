@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
-Sitemap: https://eazyxpro.com/sitemap.xml
+Sitemap: https://www.coynbooster.site/sitemap.xml
 # If you add a custom domain, update the Sitemap URL above.

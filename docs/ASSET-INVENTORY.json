@@ -1,8 +1,8 @@
 [
   {
     "path": "artifacts/coyn-booster/public/apple-touch-icon.png",
-    "bytes": 25060,
-    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3"
+    "bytes": 20619,
+    "sha256": "b4c09f124d24255fc111c635743452d0dfbf935cded5b74170ee7cc5b311b5fd"
   },
   {
     "path": "artifacts/coyn-booster/public/coyn-booster-mark.svg",
@@ -10,9 +10,14 @@
     "sha256": "f24b96278b6a3d2502c2b9ad9eeed4378a9ee094b51885368baac116a3f44a02"
   },
   {
+    "path": "artifacts/coyn-booster/public/coyn-booster-social-v1.png",
+    "bytes": 84789,
+    "sha256": "233048addd4669e290566c0a865b9593e09f5a39f2bd26e1c85ab484ed4d912f"
+  },
+  {
     "path": "artifacts/coyn-booster/public/favicon.ico",
-    "bytes": 13301,
-    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa"
+    "bytes": 12817,
+    "sha256": "d5c6d01023b5e86ebe2c0732c8ef44ac95586a7ce04ec67ff99b2d23c5424cee"
   },
   {
     "path": "artifacts/coyn-booster/public/paystack.webp",
