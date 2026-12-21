@@ -9,7 +9,7 @@ Owner's latest requested stage order supersedes earlier AI decision requirements
 4. Demo bot, FAST/STRICT comparison; no fabricated sub-60-second entry guarantee.
 5. PERSONAL/PROP settings and rule enforcement.
 
-**Stop after Stage 1**. No AI API key for decisions; no live trading until separately authorized. This change does not edit/deploy website, MQ5, worker, credentials or strategy thresholds. The previously merged bounded scan remains independent and is NOT backtest-qualified by these unit tests.
+Full future-stage requirements are preserved in [docs/SCALPING-ACCEPTANCE-SPEC.md](../../docs/SCALPING-ACCEPTANCE-SPEC.md), including all requested strategy families, FAST/STRICT and prop rules. **Stop after Stage 1**. No AI API key for decisions; no live trading until separately authorized. This change does not edit/deploy website, MQ5, worker, credentials or strategy thresholds. The previously merged bounded scan remains independent and is NOT backtest-qualified by these unit tests.
 
 ## Real data, never invented
 

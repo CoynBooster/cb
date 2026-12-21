@@ -2,7 +2,7 @@
 
 ## Latest owner mandate
 
-XAUUSD from 2015 and BTCUSD from 2017, M1/M5, deterministic rules (NO AI API key for trade decisions). Stages must run in order: data/backtester, strategies, independent confluence, demo bot, prop section; show results and wait for OK at every stage. Current work is **Stage1 only**, not 200 strategies or complete robot. Full instructions: [research/scalping/README.md](../research/scalping/README.md).
+XAUUSD from 2015 and BTCUSD from 2017, M1/M5, deterministic rules (NO AI API key for trade decisions). Stages must run in order: data/backtester, strategies, independent confluence, demo bot, prop section; show results and wait for OK at every stage. Current work is **Stage1 only**, not 200 strategies or complete robot. Full requested future scope: [SCALPING-ACCEPTANCE-SPEC.md](SCALPING-ACCEPTANCE-SPEC.md). Full instructions: [research/scalping/README.md](../research/scalping/README.md).
 
 ## Implemented and exercised
 
