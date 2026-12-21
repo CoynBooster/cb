@@ -47,6 +47,10 @@ try {
   const checkout = await fetch(`${origin}/api/paystack-checkout`, { method: "POST" });
   assert.equal(checkout.status, 503, "Coming soon payments must not charge");
   console.log("PASS legacy scans require authentication and checkout stays unavailable");
+  const vps = await fetch(`${origin}/api/cb/vps/poll`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.equal(vps.status, 401);
+  assert.match((await vps.json()).error, /credential/i);
+  console.log("PASS outbound VPS endpoint rejects missing credentials before storage");
   const logo = await fetch(`${origin}/coyn-booster-mark.svg`);
   assert.equal(logo.status, 200);
   assert.match(await logo.text(), /<svg/);

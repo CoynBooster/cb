@@ -1,3 +1,4 @@
+import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
@@ -52,6 +53,7 @@ async function ensureWebsiteSchema() {
       ALTER TABLE public.cb_site_ai_requests ENABLE ROW LEVEL SECURITY;
       REVOKE ALL ON public.cb_site_ai_requests FROM anon,authenticated;
       CREATE INDEX IF NOT EXISTS cb_site_ai_owner_time ON public.cb_site_ai_requests(user_id, created_at);`);
+    await database().query(VPS_DDL);
   })().catch((error) => { schemaReady = undefined; throw error; });
   await schemaReady;
 }
@@ -81,6 +83,11 @@ export async function siteApi(request: Request): Promise<Response> {
   if (path === "/api/cb/site/availability" && request.method === "GET") {
     try { await ensureWebsiteSchema(); const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"); return json({ maintenance: r.rows[0]?.maintenance === true }); }
     catch { return json({ maintenance: false, unavailable: true }, 503); }
+  }
+  if (path === "/api/cb/vps/poll") {
+    if (!/^cbvps_[a-f0-9]{64}$/.test(request.headers.get("x-cb-worker-token") || "")) return json({ error: "Invalid worker credential." }, 401);
+    try { await ensureWebsiteSchema(); return await vpsPoll(request, database()); }
+    catch { return json({ error: "Worker storage unavailable." }, 503); }
   }
   if (path === "/api/cb/bridge/heartbeat" && request.method === "POST") {
     const token = request.headers.get("x-cb-bridge-token") || "";
@@ -122,6 +129,7 @@ export async function siteApi(request: Request): Promise<Response> {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
       await ensureWebsiteSchema();
+      if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner);
       if (path === "/api/cb/owner/monitor") {
         if (request.method === "GET") {
           const r = await database().query("SELECT account_number,server,symbol,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);

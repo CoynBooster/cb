@@ -1,5 +1,9 @@
 # MT5, exact MQ5 source and Windows VPS
 
+## New outbound-only Windows worker (separate from the installed MQ5)
+
+See [workers/mt5-monitor/OUTBOUND-WINDOWS-SETUP.md](workers/mt5-monitor/OUTBOUND-WINDOWS-SETUP.md) for the complete new package. It polls final HTTPS /api/cb/vps/poll with a dedicated account-bound cbvps_ credential, no inbound listener, and uses the logged-in terminal via official Python connector. Default read-only PROBE/EVALUATE; a locally and website-authorized one-shot DEMO_ENTRY may execute ONLY if original strategy/risk/broker checks pass. No real accounts or automatic live activation. Persistent uncertain results fail closed. Separate optional startup is read-only. This is source-tested, not actual Windows/VPS/Exness acceptance. Existing cbmon_ chart token and exact MQ5 are preserved. No remote close/modify/trailing/flatten in this increment.
+
 ## Preserved source and roles
 
 **`mt5/CB_MT5_Monitor.mq5` is preserved byte-for-byte from the previously committed export** (baseline Git revision `43aa3d9`). No invented trading commands or simplified replacement were added during consolidation. Token is deliberately blank. Its generator is `artifacts/coyn-booster/src/lib/mt5-bridge-ea.ts`; parity test `tests/shipped-mq5.test.ts` verifies the export, including its XAUUSD default. See `mt5/README.md` for full function-by-function operating notes.

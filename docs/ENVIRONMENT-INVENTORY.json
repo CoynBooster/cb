@@ -63,6 +63,10 @@
   "CB_PREVIEW_SHOWCASE": [
     "artifacts/coyn-booster/src/server.ts"
   ],
+  "CB_VPS_WORKER_TOKEN": [
+    "workers/mt5-monitor/Start-Outbound.ps1",
+    "workers/mt5-monitor/outbound_worker.py"
+  ],
   "CLAUDE_API_KEY": [
     "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
   ],
@@ -152,6 +156,9 @@
     "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
   ],
   "LOCALAPPDATA": [
+    "workers/mt5-monitor/Install-Outbound.ps1",
+    "workers/mt5-monitor/Register-OutboundStartup.ps1",
+    "workers/mt5-monitor/Start-Outbound.ps1",
     "workers/mt5-monitor/Start-Personal.ps1"
   ],
   "LOG_LEVEL": [

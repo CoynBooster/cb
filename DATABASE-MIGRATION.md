@@ -76,3 +76,7 @@ Review-only migration `lib/db/migrations/20261221_legacy_testimonial_privacy.sql
 ## New contextual AI request ledger
 
 `cb_site_ai_requests`: UUID id, user_id UUID logical auth owner, created_at, status, JSON result. RLS enabled, anon/authenticated grants revoked, index on user/time. Owner-only contextual-analysis endpoint reserves under transaction/advisory lock before provider call, ten/hour including failures/unknowns; optional fallback can spend a second provider call. No operator-supplied candles/keys/passwords persisted. This is not a broker/complete provider-billing ledger. SQL baseline/runtime updated together and parity-tested; no manual hosted migration was run. A deployed call can lazily initialize schema. Schema-only verification now expects this fifth table in addition to the original four.
+
+## Outbound worker follow-up
+
+New `VPS_DDL` in vps-api.server.ts (separate parity-tested baseline lib/db/migrations/20261221_outbound_vps.sql) creates cb_vps_workers (UUID owner, exact terminal binding, hashed dedicated credential, generation, disarm/status/report) and cb_vps_commands (UUID id, owner FK, generation, expiring kind/state/review/result). Both enable RLS/revoke client grants. Current chart token table is unchanged. Server lazily initializes these after deployment; no hosted credentials/rows migrated or deleted by this source change. Queued/delivered/unknown results require conservative reconciliation; no user-editable broker instructions or external database access. Worker credential cannot access website owner endpoints.
