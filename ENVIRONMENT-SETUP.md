@@ -64,3 +64,7 @@ Authoritative Vercel project `cb-yfyn`: root artifacts/coyn-booster, TanStack St
 Git builds previously failed with ERR_PNPM_IGNORED_BUILDS for @firebase/util/protobufjs. pnpm-workspace.yaml now explicitly declines their optional postinstall scripts while retaining approved native build policy. Clean frozen install and build must pass; do not globally allow all dependency scripts to hide a CI error. Model/framework skill-approval notices are not missing app keys.
 
 Git merge may trigger production builds. Verify the complete-head build, homepage/auth/status and private routes; do not promote a showcase/error deployment or use an unrelated READY project as proof. Existing deployments do not pick up saved environment changes automatically. No private env file/data dump is part of Git backup; migrate those privately with the owner.
+
+## Security-review follow-up
+
+Legacy member scanner and payments now fail closed until atomic durable accounting/fulfillment is implemented; do not add provider/payment keys to bypass this. Provider keys may only go to built-in exact endpoints; custom host overrides are unavailable without a separately reviewed origin-bound credential design. Unused cb project's settings were corrected to artifacts/coyn-booster/TanStack/Node24 to fix its build check, but no auth/DB environment values were copied to it. cb-yfyn remains canonical. See docs/SECURITY-REVIEW-REPAIR.md.

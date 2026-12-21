@@ -27,10 +27,6 @@ function makeSupabaseFetch(key: string): typeof fetch {
 }
 
 export async function authenticate(request: Request): Promise<AuthedRequest> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Response("Server misconfigured", { status: 500 });
-
   const authHeader = request.headers.get("authorization");
   if (!authHeader?.startsWith("Bearer ")) {
     throw new Response("Unauthorized", { status: 401 });
@@ -39,6 +35,11 @@ export async function authenticate(request: Request): Promise<AuthedRequest> {
   if (!token || token.split(".").length !== 3) {
     throw new Response("Unauthorized", { status: 401 });
   }
+
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Response("Server misconfigured", { status: 500 });
+
 
   const supabase = createClient<Database>(url, key, {
     global: {
@@ -50,6 +51,16 @@ export async function authenticate(request: Request): Promise<AuthedRequest> {
 
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data?.user?.id) throw new Response("Unauthorized", { status: 401 });
+  if (data.user.banned_until && Date.parse(data.user.banned_until) > Date.now()) {
+    throw new Response("Account suspended", { status: 403 });
+  }
+  // Legacy profile status and current Auth bans are separate: enforce BOTH.
+  // Missing/unmigrated legacy schema fails closed, never grants paid access.
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: profile, error: profileError } = await supabaseAdmin
+    .from("profiles").select("status").eq("id", data.user.id).maybeSingle();
+  if (profileError) throw new Response("Legacy account access unavailable", { status: 503 });
+  if (!profile || profile.status !== "approved") throw new Response("Account approval required", { status: 403 });
 
   return { userId: data.user.id as string, supabase };
 }

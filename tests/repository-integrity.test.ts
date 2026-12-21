@@ -26,7 +26,7 @@ test("archive deduplication is auditable and surviving authoritative files match
     assert.ok(row.removed.startsWith(".migration-backup/"));
     assert.ok(!existsSync(new URL(row.removed, root)), row.removed);
     if (row.retiredUnusedAsset) assert.ok(retired.has(row.authoritative));
-    else assert.equal(sha(row.authoritative), row.sha256, row.authoritative);
+    else assert.equal(sha(row.authoritative), row.authoritativeSha256 ?? row.sha256, row.authoritative);
   }
 });
 

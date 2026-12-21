@@ -40,6 +40,13 @@ try {
   assert.equal(oldAdmin.status, 404);
   const preview = await fetch(`${origin}/preview`);
   assert.equal(preview.status, 404, "showcase must not be exposed in actual app mode");
+  for (const headers of [{}, { "x-rfg-pin": "ignored-legacy-pin" }]) {
+    const response = await fetch(`${origin}/api/analyze`, { method: "POST", headers });
+    assert.equal(response.status, 401, "legacy scan must not accept a guest/PIN bypass");
+  }
+  const checkout = await fetch(`${origin}/api/paystack-checkout`, { method: "POST" });
+  assert.equal(checkout.status, 503, "Coming soon payments must not charge");
+  console.log("PASS legacy scans require authentication and checkout stays unavailable");
   const logo = await fetch(`${origin}/coyn-booster-mark.svg`);
   assert.equal(logo.status, 200);
   assert.match(await logo.text(), /<svg/);

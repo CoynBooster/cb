@@ -1,3 +1,4 @@
+import { providerDestination, providerBoundFetch } from "./provider-destination";
 /**
  * Coyn Booster AI provider engine.
  *
@@ -677,9 +678,7 @@ export function resolveProvider(
     id === "bedrock"
       ? settings.baseURL?.trim() || envValue("AWS_REGION", "AWS_DEFAULT_REGION") || "us-east-1"
       : undefined;
-  const configuredBase = settings.baseURL?.trim() || def.baseURL;
-  const baseURL =
-    id === "bedrock" ? def.baseURL.replace("{region}", region ?? "us-east-1") : configuredBase;
+  const baseURL = providerDestination(id, def.baseURL, settings.baseURL?.trim(), region);
   if (!baseURL) return null;
 
   // Intelligent selection: a task-specific model wins, otherwise the admin's pick.
@@ -792,6 +791,7 @@ async function callOpenAiCompatible(provider: ResolvedProvider, options: RunAiOp
     name: "eazyxpro-ai",
     apiKey: provider.apiKey,
     baseURL: provider.baseURL,
+    fetch: providerBoundFetch(provider.baseURL),
     supportsStructuredOutputs: false,
   });
   return generateText({
@@ -968,7 +968,7 @@ export async function getAiHealth() {
 }
 
 async function providerFetch(provider: ResolvedProvider, path: string) {
-  return fetch(`${provider.baseURL.replace(/\/$/, "")}${path}`, {
+  return providerBoundFetch(provider.baseURL)(`${provider.baseURL.replace(/\/$/, "")}${path}`, {
     headers: { Authorization: `Bearer ${provider.apiKey}`, Accept: "application/json" },
     signal: AbortSignal.timeout(10_000),
   });

@@ -312,7 +312,11 @@ CREATE TABLE IF NOT EXISTS public.testimonials (
   reviewed_by uuid,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-GRANT SELECT ON public.testimonials TO anon, authenticated;
+-- Public API computes derived fields with a server role. Never grant all columns:
+-- email, user_id and moderation identities are private even on approved rows.
+REVOKE ALL ON public.testimonials FROM anon, authenticated;
+GRANT SELECT (id, display_name, plan_label, comment, image_urls, country_code,
+  country_name, country_flag, rating, created_at) ON public.testimonials TO anon, authenticated;
 GRANT ALL ON public.testimonials TO service_role;
 ALTER TABLE public.testimonials ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "anyone reads approved testimonials" ON public.testimonials;
@@ -325,7 +329,8 @@ CREATE TABLE IF NOT EXISTS public.testimonial_reactions (
   user_id uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-GRANT SELECT ON public.testimonial_reactions TO anon, authenticated;
+-- Reaction identities stay server-only; public route returns aggregate counts.
+REVOKE ALL ON public.testimonial_reactions FROM anon, authenticated;
 GRANT ALL ON public.testimonial_reactions TO service_role;
 ALTER TABLE public.testimonial_reactions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "anyone reads reactions" ON public.testimonial_reactions;

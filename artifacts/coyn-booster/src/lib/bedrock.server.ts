@@ -165,6 +165,7 @@ export async function callBedrockConverse(
 
   const response = await fetch(`https://${host}${path}`, {
     method: "POST",
+    redirect: "error",
     headers: { ...headers, authorization },
     body,
   });

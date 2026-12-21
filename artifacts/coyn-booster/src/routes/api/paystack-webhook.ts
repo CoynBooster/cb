@@ -33,11 +33,12 @@ export const Route = createFileRoute("/api/paystack-webhook")({
         }
 
         try {
-          await activateSubscriptionFromReference(event.data.reference);
+          const result = await activateSubscriptionFromReference(event.data.reference);
+          if (!result.ok) return new Response("Payment fulfillment unavailable", { status: 503 });
         } catch (e) {
-          // Log-worthy, but still ack — Paystack isn't the place to surface
-          // this, and repeated retries won't fix a code-level failure.
-          console.error("[paystack-webhook] activation failed:", (e as Error).message);
+          // Do not acknowledge an unfulfilled successful charge as completed.
+          console.error("[paystack-webhook] activation failed");
+          return new Response("Payment fulfillment unavailable", { status: 503 });
         }
 
         return new Response("ok", { status: 200 });

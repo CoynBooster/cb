@@ -68,3 +68,7 @@ WHERE table_schema='public' AND table_name LIKE 'cb_site_%'
 ```
 
 Expected current design: RLS true for four tables, no client policies/grants. Also test API isolation with two controlled accounts; schema checks alone cannot prove authorization. Database migration/restore and end-to-end signup/recovery remain unverified in this consolidation. This Git backup contains no database export.
+
+## Legacy testimonial privacy follow-up
+
+Review-only migration `lib/db/migrations/20261221_legacy_testimonial_privacy.sql` revokes table/client and existing column SELECT grants before granting only safe public testimonial display columns; reaction identities remain server-only. It skips absent tables and deletes no data. Historical full-schema SQL is also corrected. This migration was NOT applied to hosted Supabase; a source repair is not a claim of external grant revocation. Check actual schema first. Current four website tables/bindings are unchanged.
