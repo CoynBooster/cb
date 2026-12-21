@@ -1,3 +1,4 @@
+import { SESSION_DDL } from "./scalping-session.server";
 import { savedAccountState } from "./saved-account-state";
 import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
@@ -55,6 +56,7 @@ async function ensureWebsiteSchema() {
       REVOKE ALL ON public.cb_site_ai_requests FROM anon,authenticated;
       CREATE INDEX IF NOT EXISTS cb_site_ai_owner_time ON public.cb_site_ai_requests(user_id, created_at);`);
     await database().query(VPS_DDL);
+    await database().query(SESSION_DDL);
   })().catch((error) => { schemaReady = undefined; throw error; });
   await schemaReady;
 }

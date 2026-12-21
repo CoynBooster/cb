@@ -13,6 +13,7 @@ import random
 import re
 import sqlite3
 import time
+import uuid
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -37,8 +38,9 @@ def validate_config(config):
     return config
 
 
-def command_valid(command, config, now):
-    return (isinstance(command, dict) and set(command) == {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}
+def command_valid(command, config, now, boot_id=None):
+    return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"})
+        and ("workerBootId" not in command or command["workerBootId"] == boot_id and type(command.get("requestedLots")) in (int,float) and math.isfinite(command["requestedLots"]) and .01 <= command["requestedLots"] <= 1)
         and isinstance(command["id"], str) and re.fullmatch(r"[0-9a-fA-F-]{36}", command["id"]) is not None
         and command["kind"] in {"PROBE", "EVALUATE", "DEMO_ENTRY"}
         and type(command["expiresAtMs"]) in (int, float) and math.isfinite(command["expiresAtMs"])
@@ -53,6 +55,7 @@ class OutboundWorker:
         self.mt5 = mt5
         self.clock = clock or (lambda: int(time.time() * 1000))
         self.allow = allow_demo_orders is True
+        self.boot_id = str(uuid.uuid4())
         directory = Path(config["STATE_DIRECTORY"]); directory.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(directory / "outbound.sqlite", timeout=5)
         self.db.executescript("""
@@ -77,7 +80,7 @@ class OutboundWorker:
 
     def collect(self):
         report = {"version": 1, "accountNumber": str(self.config["LOGIN"]), "server": self.config["SERVER"], "symbol": self.config["SYMBOL"], "broker": "Exness",
-                  "mt5Connected": False, "localOrdersEnabled": self.allow, "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
+                  "mt5Connected": False, "localOrdersEnabled": self.allow, "bootId":self.boot_id,"capabilities":["bounded-scan-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
         m = self.mt5
         try:
             account, terminal = m.account_info(), m.terminal_info()
@@ -124,7 +127,7 @@ class OutboundWorker:
 
     def handle(self, command, *, stopped):
         now = self.clock()
-        if not command_valid(command, self.config, now): return None
+        if not command_valid(command, self.config, now, self.boot_id): return None
         identity = command["id"]
         try:
             self.db.execute("BEGIN IMMEDIATE")
@@ -151,9 +154,12 @@ class OutboundWorker:
     def _evaluate(self, command, report):
         began=time.perf_counter();m=self.mt5;now=self.clock();market=report["market"];account=m.account_info();symbol=self.config["SYMBOL"];spec=m.symbol_info(symbol)
         commission=self.config["COMMISSION_PER_LOT"]
-        if commission is None:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
+        if commission is None:return {"status":"BLOCKED","reason":"RISK_REJECTED","detail":"MISSING_COST"}
         analysis=analyze_m1(market["m1"],now)
-        if analysis["signal"]=="WAIT":return {"status":"WAIT","reason":"NO_SIGNAL","analysisMs":round((time.perf_counter()-began)*1000,3)}
+        if analysis["signal"]=="WAIT":
+            bars=market["m1"]
+            breakout=len(bars)>=11 and (bars[-1]["close"]>max(b["high"] for b in bars[-11:-1]) or bars[-1]["close"]<min(b["low"] for b in bars[-11:-1]))
+            return {"status":"WAIT","reason":"NO_SIGNAL","detail":"TREND_OR_RSI_FILTER" if breakout else "NO_BREAKOUT","analysisMs":round((time.perf_counter()-began)*1000,3)}
         positions,orders=m.positions_get(),m.orders_get()
         if positions is None or orders is None:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
         daily,weekly,drawdown=self._risk(account.equity)
@@ -166,6 +172,10 @@ class OutboundWorker:
         plan=plan_demo_order(policy=ScalpingPolicy(),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
             account={"demo":True,"connected":True,"equity":account.equity},controls=controls,now_ms=now)
         if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
+        if "requestedLots" in command:
+            capped=math.floor((min(plan["volume"],command["requestedLots"])+1e-12)/spec.volume_step)*spec.volume_step
+            if capped < spec.volume_min:return {"status":"BLOCKED","reason":"RISK_REJECTED","detail":"RISK_OR_BROKER_RULE"}
+            plan["volume"]=round(capped,8)
         output={"side":plan["side"],"volume":plan["volume"],"sl":plan["sl"],"tp":plan["tp"],"analysisMs":round((time.perf_counter()-began)*1000,3)}
         if command["kind"]=="DEMO_ENTRY" and not self.allow:return {**output,"status":"BLOCKED","reason":"LOCAL_DISARMED"}
         send=command["kind"]=="DEMO_ENTRY" and self.allow
@@ -237,7 +247,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--config",required=True);p.add_argument("--allow-demo-orders",action="store_true")
     a=p.parse_args()
     if os.name!="nt":raise SystemExit("Windows MT5 host required. Use unit-test fakes only on other platforms.")
-    if a.allow_demo_orders and input("Type AUTHORIZE ONE-SHOT DEMO COMMANDS to enable locally: ")!="AUTHORIZE ONE-SHOT DEMO COMMANDS":raise SystemExit("Not activated.")
+    if a.allow_demo_orders and input("Type YES to authorize locally bounded demo commands (website Start still required): ")!="YES":raise SystemExit("Not activated.")
     # Prevent duplicate worker processes on this Windows account/profile.
     import msvcrt
     cfg=validate_config(json.loads(Path(a.config).read_text(encoding="utf-8-sig")))
