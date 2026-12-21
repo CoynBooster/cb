@@ -1,0 +1,37 @@
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import net from "node:net";
+
+// Run from repository root after the Node-preset frontend build. This catches
+// the legacy index.html shadowing SSR/API routes, which a build alone missed.
+const socket = net.createServer();
+socket.listen(0, "127.0.0.1");
+await once(socket, "listening");
+const port = socket.address().port;
+await new Promise((resolve) => socket.close(resolve));
+const env = { ...process.env, PORT: String(port), HOST: "127.0.0.1" };
+delete env.BACKEND_API_URL;
+const child = spawn(process.execPath, ["artifacts/coyn-booster/.output/server/index.mjs"], { env, stdio: ["ignore", "ignore", "ignore"] });
+const origin = `http://127.0.0.1:${port}`;
+try {
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    try { await fetch(`${origin}/coyn-booster-mark.svg`); ready = true; break; }
+    catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
+  }
+  assert.ok(ready, "Built frontend did not start");
+  for (const path of ["/api/cb/brokers", "/api/cb/client/state", "/api/__clerk/v1/environment"]) {
+    const response = await fetch(`${origin}${path}`);
+    assert.equal(response.status, 503, `${path} must reach guarded proxy, not an SPA or 404`);
+    assert.match((await response.json()).error, /backend/i);
+    console.log(`PASS ${path}: honest 503 without backend configuration`);
+  }
+  const logo = await fetch(`${origin}/coyn-booster-mark.svg`);
+  assert.equal(logo.status, 200);
+  assert.match(await logo.text(), /<svg/);
+  console.log("PASS built brand asset: 200 SVG");
+} finally {
+  child.kill();
+  await once(child, "exit");
+}

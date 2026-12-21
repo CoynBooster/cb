@@ -1,0 +1,11 @@
+{
+  "CB_PERSONAL_DEMO_ONLY": "true",
+  "CB_PERSONAL_USER_ID": "REPLACE_WITH_YOUR_CLERK_USER_ID",
+  "CB_DEMO_LOGIN": "REPLACE_WITH_YOUR_DEMO_LOGIN",
+  "CB_DEMO_SERVER": "REPLACE_WITH_EXACT_EXNESS_DEMO_SERVER",
+  "MT5_TERMINAL_PATH": "C:\\CoynBooster\\MT5-Demo\\terminal64.exe",
+  "REPOSITORY_PATH": "C:\\CoynBooster\\source",
+  "PYTHON_PATH": "C:\\CoynBooster\\source\\.venv-mt5\\Scripts\\python.exe",
+  "NODE_PATH": "C:\\Program Files\\nodejs\\node.exe",
+  "APP_URL": "https://coynbooster.site"
+}
