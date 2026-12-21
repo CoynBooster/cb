@@ -1,5 +1,8 @@
 # Outbound VPS worker implementation and acceptance status
 
+**Release evidence:** see [OUTBOUND-RELEASE-VERIFICATION.md](OUTBOUND-RELEASE-VERIFICATION.md) for the exact deployed source, completed checks, package delivery and remaining Windows/operator acceptance. Production release is not a claim that the worker is installed on the VPS.
+
+
 Base: verified merged main f30f3b0b8462fefebde92ba54fa1540114923fd7. Active website/backend origin https://www.coynbooster.site (apex redirects). cb-yfyn TanStack Start server is the active /api/cb API and uses existing Supabase/Postgres configuration. Exact current values were NOT read/exported. Exness Open API remains separate/unchanged. No website rebuild/redesign beyond one private connection-status panel.
 
 ## New files and integration points
