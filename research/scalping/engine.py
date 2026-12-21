@@ -146,8 +146,12 @@ def simulate(ticks, decide, contract, policy, swap_by_utc_date, *, start_ms=0, e
         if pos:
             sign=1 if pos['side']=='BUY' else -1; q=t.bid if sign==1 else t.ask
             unrealized=(q-pos['entry'])*sign*pos['volume']*contract.usd_per_price_per_lot
-            # Drawdown includes current liquidation estimate BEFORE stops/close.
-            path.append(cash+unrealized-pos['volume']*contract.commission_round_trip_per_lot/2)
+            # TP fills are conservatively capped. Never create an unrealizable
+            # equity high above that cap before booking the same tick's exit.
+            mark=q
+            if not gap and (q-pos['tp'])*sign>=0: mark=pos['tp']
+            mark_pnl=(mark-pos['entry'])*sign*pos['volume']*contract.usd_per_price_per_lot
+            path.append(cash+mark_pnl-pos['volume']*contract.commission_round_trip_per_lot/2)
             if gap: close(t,q,'data_gap')
             elif (q-pos['sl'])*sign<=0: close(t,q,'stop_loss')
             elif (q-pos['tp'])*sign>=0: close(t,pos['tp'],'take_profit')
@@ -172,7 +176,12 @@ def simulate(ticks, decide, contract, policy, swap_by_utc_date, *, start_ms=0, e
                 budget=max(0,cash)*policy.risk_fraction
                 raw=min(contract.volume_max,budget/loss_per_lot,max(0,cash)/contract.margin_per_lot)
                 volume=math.floor(raw/contract.volume_step)*contract.volume_step
-                if volume<contract.volume_min or volume*loss_per_lot>budget+1e-8: reject('risk_or_margin')
+                # Broker protection is measured from executable liquidation
+                # quote, not entry-side ask/bid. An SL inside spread is invalid.
+                quote=t.bid if sign==1 else t.ask
+                if ((quote-sl)*sign < contract.minimum_stop_distance or (tp-quote)*sign < contract.minimum_stop_distance
+                    or (quote-sl)*sign <= 0 or (tp-quote)*sign <= 0): reject('invalid_stops_at_fill')
+                elif volume<contract.volume_min or volume*loss_per_lot>budget+1e-8: reject('risk_or_margin')
                 elif min(sl,tp,entry)<=0: reject('protective_price')
                 else:
                     fee=volume*contract.commission_round_trip_per_lot

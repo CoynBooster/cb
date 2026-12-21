@@ -81,6 +81,14 @@ class FillTests(unittest.TestCase):
         self.assertAlmostEqual(t['net_profit'],.8)
         self.assertAlmostEqual(r['ending_equity'],P.initial_equity+t['net_profit'])
         self.assertEqual(r['orders_submitted'],0)
+    def test_stop_inside_spread_is_rejected_before_entry(self):
+        r=self.run_case(ticks(100,100,100),once(stop=.1,target=2))
+        self.assertEqual(r['metrics']['trades'],0)
+        self.assertEqual(r['rejections']['invalid_stops_at_fill'],1)
+    def test_gap_above_tp_does_not_invent_an_equity_peak(self):
+        r=self.run_case(ticks(100,100,1000))
+        self.assertLess(r['metrics']['max_drawdown_percent'],.01)
+        self.assertAlmostEqual(r['trades'][0]['exit'],102.2)
     def test_delay_waits_next_eligible_quote(self):
         r=self.run_case(ticks(100,100,100,100,104),p=replace(P,delay_ms=2500))
         self.assertEqual(r['trades'][0]['entry_ms'],3000)

@@ -1,4 +1,6 @@
-# Stage 1 result — data/backtester foundation, historical performance pending
+# Stage 1 foundation report — historical snapshot
+
+**Update:** a recorded gold January2023 sample has now run. See [actual results](research/recorded-gold-sample/REPORT.md), including zero trades for$10 and losses for$500. Earlier no-data statements below describe the initial foundation status, not the newest run. Multi-year/BTC acceptance remains incomplete.
 
 ## Latest owner mandate
 

@@ -1,6 +1,6 @@
 # Stage 1 — offline tick data and backtester
 
-**Status: engineering foundation implemented. Historical datasets and multi-year performance NOT obtained/tested. No strategy selected. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
+**Status: engineering foundation implemented; a real recorded-gold January2023 sample now completed ([results](../../docs/research/recorded-gold-sample/REPORT.md)). Multi-year/BTC performance incomplete. No strategy selected. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
 
 Owner's latest requested stage order supersedes earlier AI decision requirements:
 1. Data and backtester → show results, wait for OK.
@@ -79,3 +79,7 @@ python -m unittest discover -s research/scalping/tests -v
 All fixtures are synthetic and identified as such. Existing worker tests and website tests/build are separate regressions, NOT historical profitability evidence. This change requires no deployment, database migration, VPS reinstall, token rotation or AI provider.
 
 Stage 1 is **not empirically complete** until actual datasets and historical cost assumptions are supplied/validated. Report that blocker and wait for owner approval before Stage2. Do not silently launch the merged scanning bot as a substitute for research.
+
+## Completed recorded-price sample
+
+`run_recorded_sample.py` reuses the unchanged existing candidate on four pinned January2023 source weeks, all four fixed deposit/slippage cases reported. See linked report/JSON/ledger. Prices are historical recorded quotes; fills are simulated, not actual Exness demo orders. $10 no affordable entry; $500 reference loses. Engine SL-inside-spread and TP-overshoot drawdown fixes are regression-tested before all reported final replays. No tuning or final2024–26 replay. Earlier no-acquisition paragraphs document foundation status and are superseded for this sample only.
