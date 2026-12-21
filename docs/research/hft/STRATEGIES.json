@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "scope": "Uploaded PDF research and isolated MT5 Strategy Tester adaptation. No active trading model or website execution integration.",
+  "profitabilityVerified": false,
+  "brokerExecutionVerified": false,
+  "metaEditorCompilationVerified": false,
+  "activeTradeProvider": null,
+  "activeTradeModel": null,
+  "pageConvention": "1-based PDF file pages, not printed page labels",
+  "strategies": [
+    {
+      "id": "pdf-ema-5-20-original",
+      "sourceId": 4,
+      "sourcePages": [1, 2],
+      "status": "source-described; original PDF retained unmodified; unsafe to deploy as-is",
+      "family": "EMA alignment scalper, not crossover",
+      "timeframes": ["M1", "M5"],
+      "defaultTimeframe": "M1",
+      "inputs": {"fastEma": 5, "slowEma": 20, "lots": 0.1, "stopPoints": 30, "targetPoints": 50, "spreadPointsMax": 20, "deviationPoints": 3},
+      "entry": {"barShift": 0, "BUY": "fast EMA > slow EMA", "SELL": "fast EMA < slow EMA", "WAIT": "equal EMA, spread too wide, existing symbol position or already successful this bar"},
+      "exit": {"BUY": "SL bid - stopPoints * point; TP bid + targetPoints * point", "SELL": "SL ask + stopPoints * point; TP ask - targetPoints * point", "trailing": false, "breakEven": false},
+      "sourceGaps": ["MaxTradesPerBar numeric input unused", "forming-bar instability", "lot/margin/risk/commission validation absent", "no demo restriction", "failed sends retry on subsequent ticks", "no unknown-fill reconciliation or restart-safe state", "no AI/news/session filter", "no provided performance data"]
+    },
+    {
+      "id": "cb-pdf-ema-closedbar-tester-v0.10",
+      "derivedFrom": "pdf-ema-5-20-original",
+      "sourceId": 4,
+      "sourcePages": [1, 2],
+      "implementation": "mt5/research/CB_PDF_EMA_Tester.mq5",
+      "status": "implemented candidate, source-tested only; MetaEditor compile and tester acceptance pending",
+      "executionEnvironment": "Strategy Tester only; MQL_TESTER hard guard at initialization and before OrderSend",
+      "websiteIntegration": false,
+      "barShift": 1,
+      "entrySemantics": "EMA alignment, not crossover; one evaluation/attempt per new bar after initialization",
+      "deviationsAreNotOriginalPerformance": true,
+      "risk": {"requestedLotCeilingDefault": 0.01, "equityRiskPercentDefault": 0.25, "equityRiskPercentHardMax": 0.5, "entryDrawdownHaltPercentDefault": 2, "drawdownConfigHardMaxPercent": 5, "maxAccountPositionsAndPendingOrdersBeforeEntry": 0, "commissionMustBeConfirmed": true, "unknownCommissionDefault": -1},
+      "prechecks": ["fresh tick and spread", "closed EMA buffers exact count", "account/symbol trading permissions", "broker volume min/max/step and price tick size", "SL/TP geometry and broker stop distance", "OrderCalcProfit including commission budget", "OrderCalcMargin/free margin", "supported FOK/IOC filling", "OrderCheck"],
+      "outcomePolicy": "No same-bar retries. Failed/partial/unknown response or missing simulated protective stops halts future entries. Existing positions retain simulated SL/TP; no forced flatten or automatic uncertainty resolution.",
+      "notImplemented": ["actual terminal demo/live orders", "AI integration", "website command channel", "news/session calendar", "break-even/trailing", "tick-level HFT", "profitability measurement"]
+    },
+    {
+      "id": "microprice-state-model",
+      "sourceId": 2,
+      "sourcePages": [1, 2, 3, 4, 8],
+      "status": "deferred research, not implemented",
+      "requires": ["best bid/ask prices and queue sizes", "spread/imbalance state buckets", "calibrated transition data", "queue-aware fill/cost model"],
+      "cannotSubstitute": "MT5 tick volume is not best-bid/ask queue depth",
+      "profitabilityEvidence": "The report abstract says their microprice strategy failed to make significant profit. No portable Exness edge established."
+    },
+    {
+      "id": "avellaneda-stoikov-inventory-quotes",
+      "sourceId": 2,
+      "sourcePages": [10, 11, 12, 13],
+      "status": "deferred research, not implemented",
+      "requires": ["validated limit-order/queue execution semantics", "inventory and risk budget", "volatility calibration", "order arrival-rate assumptions", "costs/rebates/latency validation"],
+      "profitabilityEvidence": "Tables on pp12-13 show AS lower mean profit than symmetric control in those displayed scenarios, but substantially lower inventory variance. Not proof of universal outperformance."
+    },
+    {
+      "id": "directional-change-coastline",
+      "sourceId": 5,
+      "sourcePages": [24, 25, 26, 27, 28, 29, 40, 42, 43, 44, 45, 84, 85, 90, 91, 95, 97],
+      "status": "documented event architecture only; no port of thesis code/equations",
+      "longAgent": {"open": ["down overshoot", "directional change to up"], "close": "up overshoot with validated net profit in thesis basic formulation"},
+      "shortAgent": {"open": ["up overshoot", "directional change to down"], "close": "down overshoot with validated net profit in thesis basic formulation"},
+      "mustResolveBeforeImplementation": ["exact event/extrema/reference update equations visually checked", "bid/ask and short-agent action semantics", "bounded exposure and finite holding limits, no wait-forever losses", "liquidity indicator/calibration and arbitrary parameter critique", "potential closed-short PnL sign inconsistency in p85 Algorithm16", "actual costs/margin/fill modeling and independent validation"],
+      "profitabilityEvidence": "Historical comparisons include both losses and risk-management improvements. Closed rate is not win rate; no current Exness gold acceptance or complete cost replication established."
+    }
+  ],
+  "nonStrategyEvidence": [
+    {"sourceId": 1, "pages": [1, 7, 8, 9, 10], "use": "stress/liquidity circuit-breaker requirements; market-wide associations not an entry signal", "replicated": false},
+    {"sourceId": 3, "pages": [1, 7, 8, 9, 14, 15, 16, 17, 18, 24, 30], "use": "gross institutional futures profitability distribution, inventory and transaction-cost context, not a disclosed EA", "replicated": false}
+  ],
+  "validationRequired": ["MetaEditor compile", "real-tick Strategy Tester with exact broker specs and all costs", "time-separated train/calibration and held-out results", "losing and stress periods", "short/long PnL accounting", "sample-size and uncertainty", "holding-time/drawdown/rejection/fill metrics", "independent demo integration before any execution upgrade"]
+}

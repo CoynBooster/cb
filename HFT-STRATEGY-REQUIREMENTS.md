@@ -64,3 +64,7 @@ Measure quote age, signal computation, AI response, queue wait, network transit 
 4. Extended demo forward test, measured latency/cost/performance and manual review. Failure halts activation. No switch to real funds without explicit new authorization.
 
 See NEXT-STEPS.md for what is actually complete. None of these requirements asserts the robot currently trades or will be profitable.
+
+## Uploaded-paper research addendum (separate from active implementation)
+
+The five new uploaded PDFs, page-cited review and structured candidate rules are in [docs/research/hft/README.md](docs/research/hft/README.md). The supplied two-page EMA5/20 M1/M5 code has a distinct, hard-gated **Strategy Tester-only** adaptation at `mt5/research/CB_PDF_EMA_Tester.mq5`; no active website/monitor/execution setting was changed. Original forming-bar rules and deliberate closed-bar/risk deviations are separately recorded. The academic PDFs do not establish profitable retail Exness execution; do not read their profit/closed-rate statistics as this robot's expected win rate. Review the addendum before choosing any future implementation.

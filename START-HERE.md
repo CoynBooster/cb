@@ -42,3 +42,7 @@ A merge can trigger production builds on both linked Vercel projects. The author
 Check the remote branch/commit and existing production before editing. Read NEXT-STEPS.md, run the listed tests, verify the already-reporting account without rotating its token, then finish one authenticated chart-EA execution path. Do not redesign screens again or ask the owner to repeat setup to compensate for missing code.
 
 This repository backs up source/configuration templates, **not Supabase data/users/secrets, VPS disk or provider settings**. Preserve these external resources and migrate them privately before canceling services.
+
+## New uploaded HFT references
+
+Five original PDFs and their page-linked findings are preserved in [docs/research/hft/README.md](docs/research/hft/README.md), with machine-readable strategy/provenance files. A separate MQ5 **Strategy Tester-only** EMA candidate is in `mt5/research/`; it is not the installed monitor or a working website robot, has not been MetaEditor-compiled here, and cannot trade in a connected terminal. This addendum changes no active app feature or account token.
