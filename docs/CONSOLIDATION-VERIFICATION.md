@@ -35,3 +35,11 @@ No merge to main, no new production promotion/settings/domain/secret changes, no
 The failed preview logs supplied before consolidation were Git install failures, not evidence of an IP ban, bad password or broken current production. A final clean local build doesn't itself prove a deployed authenticated workflow. Do not blindly promote either the showcase or the unrelated cb project's output.
 
 Final source-tree audit: **518 files**, no credential-pattern matches, no private .env artifacts. This is a reviewed heuristic scan, not a guarantee against every possible secret format. All six retired asset/metadata paths were unreferenced by the active app at audit time. No approved branding URL was changed.
+
+## Hosted build follow-up (same compiled source, 2026-12-21)
+
+GitHub-published consolidated source commit **f594abcc4fea36a977af810d928851ed13702783** was cloned back into a separate checkout: all **518 tracked files matched exactly** with no missing/unexpected paths. Its actual website Preview in **cb-yfyn** (`dpl_6Z9SnRmvG8UKuUVx2AcXXUMWeFuM`) completed the frozen install, build and output deployment and reached **READY**. This confirms the observed install-policy repair in the hosted build, not a signed-in runtime/broker acceptance test.
+
+The same commit's unused **cb** project compiled successfully but failed publishing with **STATIC_BUILD_NO_OUT_DIR: No Output Directory named "public" found after the Build completed**. It still uses a root-level Other/static configuration, unlike canonical cb-yfyn. This is a separate project-setting issue, not another failed dependency install or evidence that the canonical website build failed. Do not 'fix' it by copying a dummy public folder or static showcase into main. Keep cb-yfyn canonical; the owner may explicitly retire/disconnect cb's redundant Git deployment, or configure it deliberately as a separate app. No Vercel settings/deletions were performed in this repository-only task. This extra failing integration check may be visible on PR #1 and must not be hidden by claiming all hosted checks pass.
+
+This final report-only follow-up records the hosted evidence; any later documentation commit has its own GitHub hash. Remote main remains unmerged until the owner completes PR #1.
