@@ -51,6 +51,14 @@ try {
   assert.equal(vps.status, 401);
   assert.match((await vps.json()).error, /credential/i);
   console.log("PASS outbound VPS endpoint rejects missing credentials before storage");
+  const home = await fetch(origin);
+  const html = await home.text();
+  assert.equal(home.status, 200);
+  assert.match(html, /property="og:image"[^>]*content="https:\/\/www\.coynbooster\.site\/coyn-booster-social-v1\.png"/);
+  const social = await fetch(`${origin}/coyn-booster-social-v1.png`);
+  assert.equal(social.status, 200);
+  assert.match(social.headers.get("content-type") ?? "", /image\/png/);
+  console.log("PASS SSR social metadata and served Coyn Booster image");
   const logo = await fetch(`${origin}/coyn-booster-mark.svg`);
   assert.equal(logo.status, 200);
   assert.match(await logo.text(), /<svg/);

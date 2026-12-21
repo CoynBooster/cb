@@ -7,7 +7,9 @@
   {
     "removed": ".migration-backup/public/apple-touch-icon.png",
     "authoritative": "artifacts/coyn-booster/public/apple-touch-icon.png",
-    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3"
+    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3",
+    "authoritativeSha256": "b4c09f124d24255fc111c635743452d0dfbf935cded5b74170ee7cc5b311b5fd",
+    "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
     "removed": ".migration-backup/public/eazyxpro-icon.png",
@@ -24,7 +26,9 @@
   {
     "removed": ".migration-backup/public/favicon.ico",
     "authoritative": "artifacts/coyn-booster/public/favicon.ico",
-    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa"
+    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa",
+    "authoritativeSha256": "d5c6d01023b5e86ebe2c0732c8ef44ac95586a7ce04ec67ff99b2d23c5424cee",
+    "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
     "removed": ".migration-backup/public/firebase-messaging-sw.js",
@@ -129,12 +133,16 @@
   {
     "removed": ".migration-backup/public/robots.txt",
     "authoritative": "artifacts/coyn-booster/public/robots.txt",
-    "sha256": "a77ceff58c350616903ef78d3d2214f5d41d10e7549de6d433ed96833495c50b"
+    "sha256": "a77ceff58c350616903ef78d3d2214f5d41d10e7549de6d433ed96833495c50b",
+    "authoritativeSha256": "4247e58e69a1e1d9fc99a58d59d2fb21cc63c646e2d66189c2cb336383e8c4d4",
+    "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
     "removed": ".migration-backup/public/sitemap.xml",
     "authoritative": "artifacts/coyn-booster/public/sitemap.xml",
-    "sha256": "8a6aaa1c816c5cc848be2a72894aca18572e3971dc7cf566ec2b6b2cc173f354"
+    "sha256": "8a6aaa1c816c5cc848be2a72894aca18572e3971dc7cf566ec2b6b2cc173f354",
+    "authoritativeSha256": "55cc7d570b3b540a4dd43d1c149f7b2b31f0ad32a1d641fbc58387995bbe9123",
+    "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
     "removed": ".migration-backup/public/weltrade-logo.png",
