@@ -1,0 +1,2 @@
+# Official MetaQuotes connector; install on a compatible Windows Python runtime.
+MetaTrader5==5.0.6231; sys_platform == 'win32'

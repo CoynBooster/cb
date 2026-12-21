@@ -1,0 +1,52 @@
+# Start here — Coyn Booster
+
+Coyn Booster is a website for controlling an intended automated gold-scalping system through a Windows-hosted MetaTrader 5 terminal. **Today the website and read-only MT5 account monitoring exist; automated trading is not complete. No AI model is currently taking trades.**
+
+## Latest implementation status
+
+Read [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md) first for the new bound-demo password verification service, exact-provider contextual AI interface, local PDF rule registry and actually executed synthetic paper workflow. These are partial increments, NOT finished broker execution or a completed universal platform. The working chart monitor/token is unchanged.
+
+## Current Git destination
+
+**CoynBooster/cb → main** is the owner's requested single final branch. All consolidation is prepared in existing PR [#1](https://github.com/CoynBooster/cb/pull/1). Until GitHub reports that PR merged, main is NOT consolidated. The connected publisher cannot merge PRs, mark drafts ready or delete remote branches. The owner must choose Ready for review → Merge pull request → Confirm merge, then verify main and optionally Delete branch. Do not delete the only full source branch before merging. Main currently contains only the initial README; do not overwrite unseen changes if that changes.
+
+A merge can trigger production builds on both linked Vercel projects. The authoritative website project is **cb-yfyn**, app root `artifacts/coyn-booster`, Node 24, TanStack Start. Project `cb` has different old build settings and is not a second authoritative application. Check build results instead of calling a successful merge a working deployment.
+
+## Read in this order
+
+1. [NEXT-STEPS.md](NEXT-STEPS.md): what works, what is missing, exact next tasks.
+2. [AGENTS.md](AGENTS.md): safe development and architecture rules.
+3. [AI-TRADING-ENGINE.md](AI-TRADING-ENGINE.md): actual model state, PDF learning design and decision validation.
+4. [HFT-STRATEGY-REQUIREMENTS.md](HFT-STRATEGY-REQUIREMENTS.md): requested M1/M5 system and execution/risk requirements.
+5. [MT5-SETUP.md](MT5-SETUP.md): exact MQ5 source, Windows installation, monitor/worker distinction.
+6. [DATABASE-MIGRATION.md](DATABASE-MIGRATION.md): current and legacy data, auth, RLS and migration.
+7. [ENVIRONMENT-SETUP.md](ENVIRONMENT-SETUP.md): variable names/placeholders, providers and hosting.
+
+[START-HERE-NEXT-AGENT.md](START-HERE-NEXT-AGENT.md) preserves the detailed chronological handoff. Old dated reports are historical, not overrides of these root guides.
+
+## Where things live
+
+| Area | Authoritative location |
+|---|---|
+| Website and website API | `artifacts/coyn-booster/src/` — TanStack Start/React/Nitro |
+| Website auth/admin/monitor handlers | `artifacts/coyn-booster/src/lib/site-api.server.ts` and `chart-monitor.server.ts` |
+| Backend and Exness integration | `artifacts/api-server/` — separate Express/Clerk legacy service, not automatically connected to current Supabase website |
+| AI provider adapters, PDF corpus and scanner | website `src/lib/ai-providers.server.ts`, `strategy-library.server.ts`, `scan-engine.server.ts` — NOT an integrated trading engine |
+| Strategy and execution research | `workers/mt5-monitor/demo_scalper.py`, `demo_order_adapter.py` — fake-broker-tested prototypes |
+| Standalone MQ5 source | `mt5/CB_MT5_Monitor.mq5` — monitoring only, unchanged |
+| MQ5 generation | website `src/lib/mt5-bridge-ea.ts` — parity-tested against standalone export |
+| Database | `lib/db/`, website schema baseline SQL in `lib/db/migrations/20261221_website_schema.sql` |
+| Branding and assets | website `public/` and `src/components/brand/`; approved logo `public/coyn-booster-mark.svg` |
+| Tests | `tests/`, `workers/mt5-monitor/test_*.py` |
+| Historical distinct source | `.migration-backup/` — reference only, deduplication map in `docs/ARCHIVE-DEDUPLICATION.json` |
+| Developer mockup harness | `artifacts/mockup-sandbox/` — isolated package, not active member application |
+
+## First action for the next developer
+
+Check the remote branch/commit and existing production before editing. Read NEXT-STEPS.md, run the listed tests, verify the already-reporting account without rotating its token, then finish one authenticated chart-EA execution path. Do not redesign screens again or ask the owner to repeat setup to compensate for missing code.
+
+This repository backs up source/configuration templates, **not Supabase data/users/secrets, VPS disk or provider settings**. Preserve these external resources and migrate them privately before canceling services.
+
+## New uploaded HFT references
+
+Five original PDFs and their page-linked findings are preserved in [docs/research/hft/README.md](docs/research/hft/README.md), with machine-readable strategy/provenance files. A separate MQ5 **Strategy Tester-only** EMA candidate is in `mt5/research/`; it is not the installed monitor or a working website robot, has not been MetaEditor-compiled here, and cannot trade in a connected terminal. This addendum changes no active app feature or account token.

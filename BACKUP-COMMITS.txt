@@ -1,0 +1,27 @@
+Historical local commits incorporated into this full-source backup (old repository ancestry is not recreated on the fresh main):
+
+5d4ec21762ff4bfad9d583dc8687e2c7e72d9ed4 Document complete implementation status, unfinished execution and migration handoff
+1d3a494544207e68f3d3d31da0740d5d72809f73 Show auto-refreshing MT5 monitoring on admin overview and remove unusable password form
+d1bc613e002f5525e212534a416741a458d3e116 Add account-bound admin monitoring token and demo chart heartbeat storage
+3ce371923e835f0eb52c3d0138e5918c2e7cb4a8 Move chart bridge setup exclusively to private administration
+1d2ac03c9085a28b661c5c3e28bf42548d243a09 Remove unreachable owner status branch after console redirect
+0b42a6f18654ec42c05855ebb3185c0a6eb571df Unify private control console and route verified admins after login
+33d686169ed351aa6acf2e91aae6599be2abf7c8 Move verified owner portal to requested private route and report leverage
+b0fc4195fcecc81538e27ab8e73f3dab57113885 Simplify member connection and bot controls and restrict admin delegation
+b1c9e47884caa94c1725e1c63a39fba293acff92 Stabilize global styles and add protected owner member and maintenance controls
+7d4094291d69194e79fce91780d10a1ddd1d6dd9 Replace legacy admin route with recoverable Supabase owner portal
+b08e4e3c3d27f6f6c7d57e77308c6b3db2a24ee5 Keep homepage uncluttered until consented certificates are available
+a3fdb1f91d1bed435655419c594872f1cf87beb2 Add provider-aware Google sign-in and verified owner authorization
+3af597f14ab612c1be7cbef969e6b4835fe89c36 Check fresh support schema readiness before website release
+a8f851aec6fc2670bd3939c1e68af0a4e3fb7fe2 Verify Supabase Postgres TLS with its published production CA
+1f7b98730199f136e9152a353599b5591f87c374 Expose credential-free website readiness checks for rollout verification
+97edb41c84500f6f57a2519b2435c4fb758b755f Move website login and support persistence to team-owned Supabase
+d6f6454685849ff33a2f491a089fc8b2f0579fed Add cost-aware demo scalping candidate and duplicate-safe order adapter tests
+3a8778e7913a96f9a71f677b541c831aa693303f Wrap canonical heartbeat URL in mobile setup instructions
+5a393e20af5f273a98c17735eca23964c9747709 Restore original emerald palette and explain canonical MT5 WebRequest setup
+e356f0583e2e0e08cb1a5fdafcf03e365419e751 Remove unsafe legacy chart test orders and export demo-only monitoring bridge
+2de7e10bf9b3d7e4e29dc6de8af60c4421b5871a Prepare single-demo Windows VPS monitoring and private backend startup
+09cfee4e13b1c797e9a44b8637f50ee2bc97b11b Hide closed mobile navigation from keyboard focus and reset section scroll
+dcaaa1dfd7dd099dafafe82941900225c1178ff8 Build unified member workspace and demo risk preflight from PDF brief
+b4cc902161158767193d2dcf66f03235d17cd269 Add isolated interactive Exness preview using real application screens
+fddb53b351135b47145aa880061c338b615e54be Harden broker connections and add verified MT5 monitoring and certificates

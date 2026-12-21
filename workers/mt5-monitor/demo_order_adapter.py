@@ -1,0 +1,148 @@
+"""Demo execution adapter candidate. NOT wired to website or monitoring worker.
+
+Default is dry-run. Only an authenticated future controller may pass an accepted
+plan and enable submission after demo acceptance. Actual MT5 behavior has not
+been tested here. A durable uncertain-intent lock prevents blind retries.
+"""
+import math
+import sqlite3
+import time
+
+
+class DemoOrderAdapter:
+    def __init__(self, mt5, database_path, *, login, server, symbol, magic=260122, clock=None, commission_round_turn_per_lot=None):
+        self.mt5, self.login, self.server, self.symbol, self.magic = mt5, str(login), server, symbol, magic
+        self.commission = commission_round_turn_per_lot
+        self.clock = clock or (lambda: int(time.time() * 1000))
+        self.db = sqlite3.connect(database_path, timeout=5)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS intents (id TEXT PRIMARY KEY, started_ms INTEGER NOT NULL, status TEXT NOT NULL, broker_order TEXT, broker_deal TEXT)")
+        self.db.commit()
+
+    def close(self):
+        self.db.close()
+
+    def submit(self, plan, *, allow_order_send=False, permit=None):
+        # Never accept arbitrary MQL commands, account IDs or symbols in a plan.
+        if not isinstance(plan, dict) or plan.get("accepted") is not True or plan.get("side") not in ("BUY", "SELL"):
+            raise ValueError("An accepted, validated strategy plan is required.")
+        for key in ("entry", "sl", "tp", "volume", "budget"):
+            if not isinstance(plan.get(key), (int, float)) or isinstance(plan[key], bool) or not math.isfinite(plan[key]) or plan[key] <= 0:
+                raise ValueError("Order plan contains an invalid numeric field.")
+        signal_id = plan.get("signalId", "")
+        if not isinstance(signal_id, str) or not signal_id.startswith("m1-breakout-v1:") or len(signal_id) > 150:
+            raise ValueError("A stable strategy signal ID is required.")
+        parts = signal_id.split(":")
+        if len(parts) != 3 or parts[2] != plan["side"]:
+            raise ValueError("Signal identity does not match the order side.")
+        try:
+            signal_time = int(parts[1]) * 1000 + 60000
+        except (ValueError, IndexError):
+            raise ValueError("Invalid signal timestamp.") from None
+        now = self.clock()
+        if signal_time > now or now - signal_time > 90000:
+            raise ValueError("Signal expired or unfinished.")
+        m = self.mt5
+        account, terminal = m.account_info(), m.terminal_info()
+        if account is None or terminal is None or not terminal.connected or account.trade_mode != m.ACCOUNT_TRADE_MODE_DEMO:
+            raise ValueError("Connected DEMO terminal required. Real accounts are rejected.")
+        if str(account.login) != self.login or account.server != self.server:
+            raise ValueError("Terminal identity differs from the bound demo account.")
+        if not account.trade_allowed or not account.trade_expert or not terminal.trade_allowed:
+            raise ValueError("Terminal/account trading permissions are not enabled.")
+        positions, orders = m.positions_get(), m.orders_get()
+        if positions is None or orders is None or len(positions) or len(orders):
+            raise ValueError("Existing or unknown exposure blocks a new demo order.")
+        spec, tick = m.symbol_info(self.symbol), m.symbol_info_tick(self.symbol)
+        if spec is None or tick is None or not spec.visible:
+            raise ValueError("Bound symbol is unavailable in Market Watch.")
+        numbers = (tick.bid, tick.ask, tick.time_msc, spec.point, spec.trade_tick_size, spec.volume_min, spec.volume_max, spec.volume_step, spec.trade_stops_level, account.equity)
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers) or min(spec.point, spec.trade_tick_size, spec.volume_step, spec.volume_min, account.equity, tick.bid) <= 0 or tick.ask < tick.bid:
+            raise ValueError("Broker data is incomplete or invalid.")
+        if tick.time_msc > now or now - tick.time_msc > 2000:
+            raise ValueError("Quote is stale or future-dated.")
+        if (tick.ask - tick.bid) / spec.point > 30:
+            raise ValueError("Actual spread is above the adapter safety ceiling.")
+        price = tick.ask if plan["side"] == "BUY" else tick.bid
+        if abs(price - plan["entry"]) > 5 * spec.point + 1e-9:
+            raise ValueError("Price moved beyond the allowed pre-submit drift.")
+        v = plan["volume"]
+        if v < spec.volume_min or v > spec.volume_max or abs(v / spec.volume_step - round(v / spec.volume_step)) > 1e-7:
+            raise ValueError("Volume violates broker limits.")
+        for key in ("sl", "tp"):
+            if abs(plan[key] / spec.trade_tick_size - round(plan[key] / spec.trade_tick_size)) > 1e-6:
+                raise ValueError("Protective price violates tick-size precision.")
+        minimum = max(spec.trade_stops_level * spec.point, spec.trade_tick_size)
+        if plan["side"] == "BUY":
+            valid_stops = plan["sl"] <= tick.bid - minimum and plan["tp"] >= tick.bid + minimum
+        else:
+            valid_stops = plan["sl"] >= tick.ask + minimum and plan["tp"] <= tick.ask - minimum
+        if not valid_stops:
+            raise ValueError("SL/TP violate side or current broker stop distance.")
+        kind = m.ORDER_TYPE_BUY if plan["side"] == "BUY" else m.ORDER_TYPE_SELL
+        loss = m.order_calc_profit(kind, self.symbol, v, price, plan["sl"])
+        if not isinstance(self.commission, (int, float)) or isinstance(self.commission, bool) or not math.isfinite(self.commission) or self.commission < 0:
+            raise ValueError("Confirm round-turn commission from broker records before preparing orders.")
+        if loss is None or not math.isfinite(loss) or loss >= 0 or abs(loss) + v * self.commission > min(plan["budget"], account.equity * 0.005) + 1e-8:
+            raise ValueError("Broker-calculated stop loss exceeds risk budget.")
+        # Conservative maximum budget is independent of any browser-supplied budget.
+        # Round-trip commission was modeled by the planner; actual costs/slippage
+        # must still be reconciled in terminal acceptance tests.
+        filling = m.ORDER_FILLING_FOK if spec.filling_mode & 1 else m.ORDER_FILLING_IOC if spec.filling_mode & 2 else None
+        if filling is None:
+            raise ValueError("No supported FOK/IOC filling policy is verified.")
+        request = {"action": m.TRADE_ACTION_DEAL, "symbol": self.symbol, "volume": v, "type": kind,
+                   "price": price, "sl": plan["sl"], "tp": plan["tp"], "deviation": 5,
+                   "magic": self.magic, "comment": "COYN BOOSTER 1.0 DEMO", "type_time": m.ORDER_TIME_GTC,
+                   "type_filling": filling}
+        checked = m.order_check(request)
+        if checked is None or checked.retcode != 0:
+            raise ValueError("Broker order_check did not accept the request. No submission.")
+        if not allow_order_send:
+            return {"status": "DRY_RUN", "submitted": False, "request": request}
+        if allow_order_send is not True:
+            raise ValueError("Submission requires the explicit Boolean True, not a truthy value.")
+        if not isinstance(permit, dict) or any(permit.get(key) is not value for key, value in
+                {"armed": True, "stop": False, "sessionAllowed": True, "newsSafe": True}.items()):
+            raise ValueError("An explicit manual demo activation and safe-session permit is required.")
+        expiry = permit.get("expiresAtMs")
+        if not isinstance(expiry, (int, float)) or isinstance(expiry, bool) or not math.isfinite(expiry) or not now < expiry <= now + 5000:
+            raise ValueError("Demo permit is expired or too long-lived.")
+        intent_id = f"{self.login}:{self.server}:{self.symbol}:{signal_id}"
+        # A committed intent is recorded before the broker call. Any uncertain
+        # result remains locked for manual reconciliation; no automatic retry.
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            if self.db.execute("SELECT 1 FROM intents WHERE id=?", (intent_id,)).fetchone():
+                raise ValueError("Duplicate signal blocked.")
+            if self.db.execute("SELECT 1 FROM intents WHERE status IN ('SUBMITTING','UNKNOWN','PENDING','PARTIAL')").fetchone():
+                raise ValueError("An unresolved broker intent requires reconciliation.")
+            last = self.db.execute("SELECT MAX(started_ms) FROM intents").fetchone()[0]
+            if last is not None and now - last < 60000:
+                raise ValueError("Persistent one-minute cooldown is active.")
+            self.db.execute("INSERT INTO intents(id,started_ms,status) VALUES(?,?,?)", (intent_id, now, "SUBMITTING"))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        try:
+            response = m.order_send(request)
+        except Exception:
+            response = None
+        if response is None:
+            status = "UNKNOWN"
+        elif response.retcode == m.TRADE_RETCODE_DONE:
+            status = "ACKNOWLEDGED"  # Not proof the position is later closed or profitable.
+        elif response.retcode == m.TRADE_RETCODE_DONE_PARTIAL:
+            status = "PARTIAL"
+        elif response.retcode == m.TRADE_RETCODE_PLACED:
+            status = "PENDING"
+        else:
+            # Timeout/connection/rejection differences must be reconciled by the
+            # controller; conservatively lock every non-success result.
+            status = "UNKNOWN"
+        self.db.execute("UPDATE intents SET status=?,broker_order=?,broker_deal=? WHERE id=?", (
+            status, str(getattr(response, "order", "")), str(getattr(response, "deal", "")), intent_id))
+        self.db.commit()
+        return {"status": status, "submitted": True, "intentId": intent_id,
+                "brokerOrder": str(getattr(response, "order", "")), "brokerDeal": str(getattr(response, "deal", ""))}

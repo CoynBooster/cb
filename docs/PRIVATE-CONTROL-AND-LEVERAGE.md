@@ -1,0 +1,13 @@
+# Private control and leverage clarification
+
+Current owner portal moved from /admin to /cb-control-10111-no-access. /admin explicitly returns 404 and does not redirect to disclose the new path. The route has noindex/nofollow. Verified owners/delegated admins have an entry in their profile and authorized navigation. All privileged APIs still verify Supabase user identity and server-owned roles. Obscurity is not authentication; knowing the route never grants access.
+
+The preserved RFG/EazyXPro control source is at src/routes/_authenticated/cb-control-no-acces.tsx and .migration-backup/src/routes/_authenticated/cb-control-no-acces.tsx. It contains overview, scanner activity, strategy library, users/access, subscriptions/payments and AI-usage sections. That legacy suite depends on old Supabase schema/data and is NOT activated against the fresh database just by renaming the route. Source is preserved. Current member/support/maintenance/delegation controls remain implemented separately; old billing/scanner data has not been migrated.
+
+Read-only Python monitoring snapshots/diagnostics now include broker-reported leverage where available. No active website connection is created by adding this field. It is not yet persisted/displayed as live account telemetry in the current website integration. No leverage or broker permission is guessed from a screenshot/account label.
+
+Leverage reduces required margin but not price-movement loss per lot. Margin affordability must use the broker's order_calc_margin/order_check with current account/symbol/currency data, not balance multiplied by advertised leverage. A $10 account being allowed to open a large lot does not prove it can withstand the stop loss, spreads, commission or adverse movement. Six orders also require aggregate exposure/risk and available-margin checks.
+
+No acknowledgement checkbox has been added as an override for broker restrictions or risk gates. A future informed-risk acceptance can be logged against a specific proposed order and current account state; it cannot guarantee order acceptance, waive applicable legal duties, replace a legal review of terms, or make losses someone else's responsibility automatically. Existing conservative demo adapter gates remain unchanged. No additional lot restriction or higher-risk execution mode was activated here.
+
+The member connection/bot headings remain plain. A short Demo-only notice stays because the delivered integration genuinely supports only demo research and monitoring; removing it would falsely imply real execution support. No order or successful broker connection is claimed. Trading remains inactive.

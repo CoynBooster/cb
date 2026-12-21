@@ -1,0 +1,22 @@
+[
+  {
+    "path": "artifacts/coyn-booster/public/apple-touch-icon.png",
+    "bytes": 25060,
+    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-mark.svg",
+    "bytes": 1404,
+    "sha256": "f24b96278b6a3d2502c2b9ad9eeed4378a9ee094b51885368baac116a3f44a02"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/favicon.ico",
+    "bytes": 13301,
+    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/paystack.webp",
+    "bytes": 7768,
+    "sha256": "f9932981b41c6fce35ef883d1453663be70556d2c097daad9c39be5f00371003"
+  }
+]

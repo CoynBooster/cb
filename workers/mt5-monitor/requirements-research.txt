@@ -1,0 +1,3 @@
+# Optional local document extraction only; not required by the installed chart EA.
+pypdf==7.4.2
+fonttools==4.69.1

@@ -1,0 +1,28 @@
+# Failed PR checks — security/build repair
+
+## What the screenshot actually meant
+
+PR #1 was Draft (cannot merge yet). cb-yfyn build passed; cb build failed because its old static/root configuration expected public. Security Review also failed, independently of builds. Waiting alone or clicking Ready for review does not fix the findings. No finding was dismissed/suppressed to make the PR green.
+
+The repository/Preview vulnerability inventory included real active legacy paths: embedded guest PIN bypass of login/metering; profile suspension not enforced by legacy APIs; provider host override forwarding ambient/stored keys; non-atomic paid scan allowances (parallel calls/history deletion); non-atomic payment fulfillment; and public testimonial identity columns in historical SQL. Some conversation comments marked deleted archive copies fixed, while deployed/active copies still existed. Do not infer all vulnerabilities were resolved from one old comment.
+
+## Repairs and deliberate availability tradeoffs
+
+- Removed the entire source-PIN guest branch and member scanner inference path from /api/analyze. Both methods authenticate and otherwise return a clear 503 until **durable atomic reservations/metering/refunds** are implemented. No paid provider call occurs from this endpoint. This fixes exposure by failing closed, NOT by pretending a concurrency-safe scanner was implemented. Existing scanner/AI engine source remains for separately authorized owner flows. History deletion cannot restore access to a disabled scan endpoint; do not re-enable it with its old deletable-analyses allowance.
+- Shared legacy `authenticate` checks both current Auth ban and legacy profiles.status==='approved', failing closed if legacy schema/profile is unavailable. Current website /api/cb uses its own unchanged Supabase authorization; users need not recreate accounts or tokens.
+- Bound provider credentials to the built-in exact provider endpoint. Owner overrides cannot redirect fallback/stored keys to arbitrary hosts/paths. Blank/custom provider base definitions now resolve unavailable until separately provisioned origin-bound credentials exist. Bedrock region format restricted. Both discovery and SDK request transport reject cross-origin/path destinations and reject redirects; Bedrock fetch rejects redirects too. No provider calls/real keys used in tests.
+- Payments already show Coming soon; server now enforces it: checkout returns 503 without charging, activation performs no DB/provider work and returns unavailable. Webhook does not claim successful fulfillment when it is unavailable. Non-atomic entitlement grant logic removed from executable module; future implementation needs one transaction/unique payment binding/amount and retry checks. This is NOT a working payment-fulfillment implementation or a refund of any past charge.
+- Historical SQL no longer grants table-wide testimonial/reaction identity access to client roles. Only safe display columns are granted on approved testimonials; reactions remain server-only (public API computes counts). Added an **optional, review-before-use** migration for existing legacy tables, revoking preexisting column SELECT too. No hosted SQL was executed. Existing deployed old schemas need an authorized private schema audit; repository edits cannot revoke already-existing external grants by themselves.
+- Retired the remaining unsafe old executable archive authorization alternative (three other identical alternatives had already been deduplicated) with paths/hashes in RETIRED-UNSAFE-LEGACY.json. Original versions remain in Git history, not competing runtime fallbacks.
+
+## Project build settings
+
+Unused project cb changed to root artifacts/coyn-booster, TanStack Start, Node24, frozen pnpm install, app build and auto-detected output, including workspace source. This fixes STATIC_BUILD_NO_OUT_DIR without adding dummy public output. cb-yfyn remains canonical; no production promotion/alias/domain/env/token change. cb is not automatically a usable authenticated copy: it may lack website env/provider config. Both Git previews must be checked after new push; source/build readiness does not prove signed-in runtime acceptance.
+
+## Tests and remaining checks
+
+Added provider host/path/redirect fake-transport tests, disabled payment activation/no-write check, legacy scan/auth/SQL regression checks and runtime anonymous/PIN/checkout rejection checks. No malicious external host is contacted and no real credential is logged. **69 TypeScript tests PASS**, full workspace typechecks/build PASS, built-server auth/PIN/checkout/asset and isolated-showcase SSR/API-blocking smoke PASS. Tests verify source/logic and fake transport, not hosted SQL grants, live provider credentials or authenticated owner sessions. Exact published SHA/review outcome is recorded on PR #1 after publication.
+
+Security Review must rerun on the new commit. Previous open Preview findings are tied to older vulnerable deployment IDs and may remain visible; updating source does not delete those old deployments. Do not dismiss them without evidence/review or claim all old Preview URLs are safe. This task does not delete deployments or expose their secret values. Current production may still serve older source until a verified release; no automatic claim of production remediation.
+
+Still required: atomic scanner metering, atomic payment fulfillment, custom-provider credential-origin provisioning (if needed), external schema privilege audit/migration, current-head review acceptance and owner merge. Automated trading/model integration remains unfinished and unrelated to these checks. Never bypass review simply to finish consolidation.

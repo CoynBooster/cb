@@ -1,0 +1,7 @@
+[
+  {
+    "removed": ".migration-backup/src/lib/server-auth.server.ts",
+    "sha256": "3e658fd84e3bc32e05a48775ff8c2e1c8c0e8a43dfdd976f51ae4a2407d35365",
+    "reason": "Unsafe historical alternative retired; active implementation/disabled paid-path policy is authoritative. Original remains in Git ancestry."
+  }
+]

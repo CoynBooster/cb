@@ -1,0 +1,782 @@
+[
+  {
+    "removed": ".migration-backup/public/COYN-BOOSTER-PREVIEW-GUIDE.txt",
+    "authoritative": "artifacts/coyn-booster/public/COYN-BOOSTER-PREVIEW-GUIDE.txt",
+    "sha256": "1ac7609c50972f3e22cb1b9fe374f842955dec246dd422def881e4bc8d42ca08"
+  },
+  {
+    "removed": ".migration-backup/public/apple-touch-icon.png",
+    "authoritative": "artifacts/coyn-booster/public/apple-touch-icon.png",
+    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3"
+  },
+  {
+    "removed": ".migration-backup/public/eazyxpro-icon.png",
+    "authoritative": "artifacts/coyn-booster/public/eazyxpro-icon.png",
+    "sha256": "4859062d582ba7a566582a743c78b919db77a4b27ab22babbe05b4f0d5e9b444",
+    "retiredUnusedAsset": true
+  },
+  {
+    "removed": ".migration-backup/public/eazyxpro-logo.png",
+    "authoritative": "artifacts/coyn-booster/public/eazyxpro-logo.png",
+    "sha256": "a538eee8991175e651e70914d9b38f23977643626fab40eeedb32a9a74f1e598",
+    "retiredUnusedAsset": true
+  },
+  {
+    "removed": ".migration-backup/public/favicon.ico",
+    "authoritative": "artifacts/coyn-booster/public/favicon.ico",
+    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa"
+  },
+  {
+    "removed": ".migration-backup/public/firebase-messaging-sw.js",
+    "authoritative": "artifacts/coyn-booster/public/firebase-messaging-sw.js",
+    "sha256": "bc92886ad6945574358710ad552b5297aa1ab421f83d3cce48b41fd2e5887ab6"
+  },
+  {
+    "removed": ".migration-backup/public/llms.txt",
+    "authoritative": "artifacts/coyn-booster/public/llms.txt",
+    "sha256": "615ea4ad4a14783f85ed20e2f1f5c993af21b1536809e6317798d493b39835f1"
+  },
+  {
+    "removed": ".migration-backup/public/paystack.webp",
+    "authoritative": "artifacts/coyn-booster/public/paystack.webp",
+    "sha256": "f9932981b41c6fce35ef883d1453663be70556d2c097daad9c39be5f00371003"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Candle Range Theory PDF Download.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Candle Range Theory PDF Download.pdf",
+    "sha256": "2e4a1596d13e073ece5e22dcef386a8d053e1d1ca3af3efadeae3e244c3fc2c4"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/CarlFx BluePrint.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/CarlFx BluePrint.pdf",
+    "sha256": "b0aeb9247b5f6173604b6cd2e7f8789afb61e82f46d767574bdcad6d2328ae8a"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Eagle way by Bacardi Fx (1).pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Eagle way by Bacardi Fx (1).pdf",
+    "sha256": "092af80b644652e904cfffedd71218e8ce43ad6064e631e82e4e1bd8077102fb"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/FSTRADERS.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/FSTRADERS.pdf",
+    "sha256": "0dfc81acf186e3c978545f1b91f0c494c7f2301a04112ee452eb8b7fa00d5274"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Giant killer Strategy$$$.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Giant killer Strategy$$$.pdf",
+    "sha256": "2d043db7b4af70057879529ad7e6aed94e9f53eef5c5b456f19837ee14b41a12"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Lesson 2 - Trading Tactics 2.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Lesson 2 - Trading Tactics 2.pdf",
+    "sha256": "f015a53d48bca61eb7afbe152d33397067170cdef2672fbb5770f70159b97393"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Lesson 3 - The engulfing bar as an entry signal.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Lesson 3 - The engulfing bar as an entry signal.pdf",
+    "sha256": "d15c74efb8d70de7f36cb81c36c8195770ce3249aef392a910511e68db0b4736"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Lesson 3 - Trading Tactics 3.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Lesson 3 - Trading Tactics 3.pdf",
+    "sha256": "cd6033f6e96fd152733b2d2997eb949d4b26c2aa3b2ae31ad37c728a4c734f4b"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Lesson_4_Case_Study_The_Higher_time_frame_is_tanning_and_the_Trading.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Lesson_4_Case_Study_The_Higher_time_frame_is_tanning_and_the_Trading.pdf",
+    "sha256": "269fe58ac43eb607603ae7e671094f62dde4129cc5b3947bf0740f4bbb3ad2b6"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/NJAT_Private_Telegram_-_Structure__Timeframes_v1.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/NJAT_Private_Telegram_-_Structure__Timeframes_v1.pdf",
+    "sha256": "f36149ecda9a8517476969ad01d892ad1f9da7a4ad2ff1cba8b9d4012a927cbc"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/NJAT_Week_1_-_Observation.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/NJAT_Week_1_-_Observation.pdf",
+    "sha256": "ad3f57dc565eb512f1888693e5aa63d931e4b09dd04962c26ab24ce5a674d66e"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/OnePatternOneMillion.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/OnePatternOneMillion.pdf",
+    "sha256": "9ca30cf280e9a26846e38f072caa233a88007f4745f1434bfc3289d4ab2f6d39"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/PRICE_ORDER_DELIVERY_-_by_Fuad.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/PRICE_ORDER_DELIVERY_-_by_Fuad.pdf",
+    "sha256": "5e5cd79c18a8196beca1f2384006263f7d203bceeaabd3302964ce944c7b3b05"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Pabifx-Domain 2 (1).pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Pabifx-Domain 2 (1).pdf",
+    "sha256": "18fb518939ab80fb94da1c709557ff37259baabb298153bc5d475f98b02f1446"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/README.md",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/README.md",
+    "sha256": "ff70ef7f23230e9599c3ea2f4e0d2d9a5a9858d37b503e3b44ea79e175480af5"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/Structure First.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/Structure First.pdf",
+    "sha256": "4a148a17dea62352c62b9b17771598d753e13ba7a92173ca250235fcb917a715"
+  },
+  {
+    "removed": ".migration-backup/public/public/strategies/WCFX SnD Basics.pdf",
+    "authoritative": "artifacts/coyn-booster/public/public/strategies/WCFX SnD Basics.pdf",
+    "sha256": "8a77351a4dc85efb915e7bbfb7fb72e0608ff506a1aa8b4de83bf947349f5a91"
+  },
+  {
+    "removed": ".migration-backup/public/robots.txt",
+    "authoritative": "artifacts/coyn-booster/public/robots.txt",
+    "sha256": "a77ceff58c350616903ef78d3d2214f5d41d10e7549de6d433ed96833495c50b"
+  },
+  {
+    "removed": ".migration-backup/public/sitemap.xml",
+    "authoritative": "artifacts/coyn-booster/public/sitemap.xml",
+    "sha256": "8a6aaa1c816c5cc848be2a72894aca18572e3971dc7cf566ec2b6b2cc173f354"
+  },
+  {
+    "removed": ".migration-backup/public/weltrade-logo.png",
+    "authoritative": "artifacts/coyn-booster/public/weltrade-logo.png",
+    "sha256": "4acb643d408ca08005fd17f4684ee7d50c444f3d631b31bf38390e294beced4e",
+    "retiredUnusedAsset": true
+  },
+  {
+    "removed": ".migration-backup/public/xm-logo.jpg",
+    "authoritative": "artifacts/coyn-booster/public/xm-logo.jpg",
+    "sha256": "dd84d9a40a088a80708f9cd3e02f0d812c55c1afdcf1f5c35085fc8201586ad1",
+    "retiredUnusedAsset": true
+  },
+  {
+    "removed": ".migration-backup/src/assets/eazyxpro-logo.png.asset.json",
+    "authoritative": "artifacts/coyn-booster/src/assets/eazyxpro-logo.png.asset.json",
+    "sha256": "44e7a1f5f9b5c9b1020fbc201dc8ab520f72655d07c6280953fdaba70b4e1791",
+    "retiredUnusedAsset": true
+  },
+  {
+    "removed": ".migration-backup/src/components/AuthGate.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/AuthGate.tsx",
+    "sha256": "f1dbbe3bba230f62477b04fe8e553603ba0819c7fb33c996a2d1a0f8c8972097"
+  },
+  {
+    "removed": ".migration-backup/src/components/LegalLayout.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/LegalLayout.tsx",
+    "sha256": "565df88e2e7a59275c8b52d32b718f99b8f0f832f52210c8389afd756ca61f04"
+  },
+  {
+    "removed": ".migration-backup/src/components/PinGate.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/PinGate.tsx",
+    "sha256": "a998a696e896d3418eeec2a28a15e298311ebf2abae51c2d6a50bc0ed487078b"
+  },
+  {
+    "removed": ".migration-backup/src/components/SupportAssistant.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/SupportAssistant.tsx",
+    "sha256": "ebceb7ef15714196bdad722aeac967c9701d8620b1326c690bf2b91f6889e30b"
+  },
+  {
+    "removed": ".migration-backup/src/components/admin/SignalsPanel.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/admin/SignalsPanel.tsx",
+    "sha256": "1fb0c4a29904f416428c46bd06a7384b378b8958853edaba4f82fc6745d1c7f2"
+  },
+  {
+    "removed": ".migration-backup/src/components/admin/SystemPanel.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/admin/SystemPanel.tsx",
+    "sha256": "aef1532895ce0848eb9f4b5796f9f06c372988588079b5dd04bfd59a474fd638"
+  },
+  {
+    "removed": ".migration-backup/src/components/brand/BrandBackdrop.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/brand/BrandBackdrop.tsx",
+    "sha256": "9aa92c75ef649620c114983760581fe931184a65e7905942331e589852c55c27"
+  },
+  {
+    "removed": ".migration-backup/src/components/scanner/AnalysisCard.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/scanner/AnalysisCard.tsx",
+    "sha256": "b3714eafedff6c969ab0d6d19290b1535e5158f2610e03f81abf5e36dcf49ed4"
+  },
+  {
+    "removed": ".migration-backup/src/components/scanner/ImageLightbox.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/scanner/ImageLightbox.tsx",
+    "sha256": "4f3a1560e7e96a76e08f122032a77d718d358fc3427af9d2fee815354dcd38e1"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/accordion.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/accordion.tsx",
+    "sha256": "0903efcd7b746eef0a10c954a541b0dfa7aa1172f3c380a1a88f4e19a317fda3"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/alert-dialog.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/alert-dialog.tsx",
+    "sha256": "ee4d7f3341a1e5592787b7dac8e924bd226189492819f6704d8a7faf8fe64d20"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/alert.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/alert.tsx",
+    "sha256": "e7f4c2e6f78c59270905b4152b7d3ef4d5c6b9e3b2d370daa7b301aa7cbd27b3"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/aspect-ratio.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/aspect-ratio.tsx",
+    "sha256": "d72c73d629e37995a0a71647d851d68d6fdcd7ec120797f36ab83a8ee89f2cab"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/avatar.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/avatar.tsx",
+    "sha256": "0326c9041c5a0b1ba31ff29822c51950b6aeac485cd0985e7df714741a54e7f4"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/badge.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/badge.tsx",
+    "sha256": "6519775252fe729f21c60b92c7c9feefd1fe7d0a8c2cf16d6f1c2fa7e153fe75"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/breadcrumb.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/breadcrumb.tsx",
+    "sha256": "d5224e87344b3ac0f8b002e5dda6a71ff8fee296db8a5fbe6b034d06bd5c2ae1"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/button.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/button.tsx",
+    "sha256": "e39813b666ba434660ec088356a0349246b6803a4e99961295d0c82bab1ab862"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/calendar.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/calendar.tsx",
+    "sha256": "3205837b76f652de06126eb65ab7af601013ca989025cd21ed4cda33bd780b46"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/card.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/card.tsx",
+    "sha256": "f13878a0078a5ef9f3e92af29259fc1e93ea56ea80cb992e0c4dea4e35396459"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/carousel.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/carousel.tsx",
+    "sha256": "568e00e8edbfab8af67ee902ca9ef5ceb6d5ed6f3045e7f9b3c15b4f7ef9e974"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/chart.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/chart.tsx",
+    "sha256": "81b1f692f9334ba3030213ff37eeaf2dd762b644e5d96e51ada7072109f07430"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/checkbox.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/checkbox.tsx",
+    "sha256": "c44d02535d5c9c92807576804407dd63d01e7189dbde526e925b53885e645fd4"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/collapsible.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/collapsible.tsx",
+    "sha256": "5f0a45d8f6ca72d37ed10bf0a85306158b67d7cbc386319186ce013ead9bc0a6"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/command.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/command.tsx",
+    "sha256": "ba8c0f8b23044ce9a5066e66d7ab7be3a3c79bfc4a0ab7dfae6ffafe439145a3"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/context-menu.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/context-menu.tsx",
+    "sha256": "9ba8c0fc29c25f440a1d8806e16d42c1083e9909e7ed1f1b9b0deb2ae00e1d13"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/dialog.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/dialog.tsx",
+    "sha256": "e3a6de153fb15597ea95be9c4549211a297c060267787915599e3d680d476bd9"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/drawer.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/drawer.tsx",
+    "sha256": "478c487f66245641d5fa0f0d1c53a07d68bd60c4b3c497ec4c41ce08b482e14b"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/dropdown-menu.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/dropdown-menu.tsx",
+    "sha256": "c6eb5ff28e5bc3cdbe38a11d680aae56d885285e4aca7c8288609811effc04cb"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/form.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/form.tsx",
+    "sha256": "1ed53d4ab564a64708938643de590f2bef3718b0b2a309c1019c57e9c1fde23f"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/hover-card.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/hover-card.tsx",
+    "sha256": "69dc172ece56ac77bf3a044a1cd60ed601b0041945d16b5da4c6cc4f42116988"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/input-otp.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/input-otp.tsx",
+    "sha256": "9b94ff8e296ba320ebec6550e0fd1a9763132d7edfa4cac842d4ca926dd5f2e3"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/input.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/input.tsx",
+    "sha256": "92debb7d6d2d96d9e607a42d5ce8f37b2d63384ae5dd9ffbbf5f047b680ffb85"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/label.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/label.tsx",
+    "sha256": "9f72e2ecf16206593aa9e3c4fbc14cd8e81aa8488d57d92d4a950b30935a9fa9"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/menubar.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/menubar.tsx",
+    "sha256": "e8a3269de7348e04dc1335cf6227bdcdaf2649484da4654f6a6b20f1c8423a84"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/navigation-menu.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/navigation-menu.tsx",
+    "sha256": "755aecc77b7911ab61159c9fbb9b25254009eb4c32c95b1430b6b5b7d37ed8f0"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/pagination.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/pagination.tsx",
+    "sha256": "cbe8559c578ee2d34c7daef5ee75dc3afeb795851e294b111dec375ba44a9a2d"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/popover.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/popover.tsx",
+    "sha256": "861c18577ea5988c6f5ca00d1c677200319fd427cf8b424e59a5cca6ff24f830"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/progress.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/progress.tsx",
+    "sha256": "418f612946a520d1380b7a0d058185bb6a6d09846846dd6d6904a0016152dd4a"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/radio-group.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/radio-group.tsx",
+    "sha256": "8c55aa0496b00a27fc4f609ca8b43a7e82c6802f6bf613998438b7632899fa96"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/resizable.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/resizable.tsx",
+    "sha256": "f0399fec7bc334f06433b41b6ebf34255942ce4916b99173898893fa7fcc8281"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/scroll-area.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/scroll-area.tsx",
+    "sha256": "b607f562455152a079d70a22538c95072b0267e0d59a1a1cf16a905a2e373a6f"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/select.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/select.tsx",
+    "sha256": "6d4deee18cf7ced0354eb719300833a83caf46400de6ee9c3d1942fa4c579ad4"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/separator.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/separator.tsx",
+    "sha256": "bf5838b692e5f74fde7083280b99492dd402bce6966e912e79f5e23f14bc98eb"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/sheet.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/sheet.tsx",
+    "sha256": "a82f9341962e766ee925a2fe883b0a9ab5d5dd8475c402ac8e491ee37dc95fde"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/sidebar.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/sidebar.tsx",
+    "sha256": "9f44f4523271f965adec608ae1c3b8a2f350f2f45ba1401a2c7ee33bc5eda238"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/skeleton.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/skeleton.tsx",
+    "sha256": "f4c42257d73925b0b856a3500e2cbdd918fe6744fcd6be87ef28bb88e7eb7366"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/slider.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/slider.tsx",
+    "sha256": "d307cf3ff05b54be4a04389ef4379f9e8b4dc49720197937991ce843a8d4b5ec"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/sonner.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/sonner.tsx",
+    "sha256": "3ad40f66c339e799b1a57c00e10b4627294c7d580d99d8a48ae0d8d4c13cf931"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/switch.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/switch.tsx",
+    "sha256": "c3c298df4ffb56695e4a8f0ff3e37eee08437dec542a677153ec16bed0820107"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/table.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/table.tsx",
+    "sha256": "1e945e564c2cc5ca3ef33019ba7da7a8b94cbc73feb3cbc2b7b33c36ea648d92"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/tabs.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/tabs.tsx",
+    "sha256": "e9b454d2f987c83b36cc8870bba47d9355db4e8f5c733b310dbc1119a7d27654"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/textarea.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/textarea.tsx",
+    "sha256": "35617a2cf053e52c9e56983bde82d556861d38e462f9e578876c8e99a0432687"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/toggle-group.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/toggle-group.tsx",
+    "sha256": "d59cd3937c967a3e221fdfcfe4ea5cd57eb97cbe37e1ac98126664c9c7db49c1"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/toggle.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/toggle.tsx",
+    "sha256": "62e6e21993f1ab633b9f830cbbf0c181f3d161bae3a7792dbf2d842d42a2f09c"
+  },
+  {
+    "removed": ".migration-backup/src/components/ui/tooltip.tsx",
+    "authoritative": "artifacts/coyn-booster/src/components/ui/tooltip.tsx",
+    "sha256": "9682690fc3755d0f4b8684f2d7b1f77945876d41a45b723d0761b26804ad5010"
+  },
+  {
+    "removed": ".migration-backup/src/hooks/use-mobile.tsx",
+    "authoritative": "artifacts/coyn-booster/src/hooks/use-mobile.tsx",
+    "sha256": "21eff740f9e5c965c7f0782925a7e8f67ddfcdf0f58b6613550f99c3e1c454e9"
+  },
+  {
+    "removed": ".migration-backup/src/integrations/supabase/auth-attacher.ts",
+    "authoritative": "artifacts/coyn-booster/src/integrations/supabase/auth-attacher.ts",
+    "sha256": "6f3a336700721b5cbf9235fb18b9575cdb5d1f55e4656b2f4a3cadc7ae81b8eb"
+  },
+  {
+    "removed": ".migration-backup/src/integrations/supabase/auth-middleware.ts",
+    "authoritative": "artifacts/coyn-booster/src/integrations/supabase/auth-middleware.ts",
+    "sha256": "51fc2c70ff65c14c7fa82e635b806b3f25ac861c6841cc6b9ffe9713a3e64887"
+  },
+  {
+    "removed": ".migration-backup/src/integrations/supabase/client.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/integrations/supabase/client.server.ts",
+    "sha256": "4623ea9059c5275faa40654b18680d4d95430d83924b029ec645a99bd8229279"
+  },
+  {
+    "removed": ".migration-backup/src/integrations/supabase/client.ts",
+    "authoritative": "artifacts/coyn-booster/src/integrations/supabase/client.ts",
+    "sha256": "6efb6251ea091a15bde30bdc8f7717132e00f300303c6d5c00252a31876ff225"
+  },
+  {
+    "removed": ".migration-backup/src/integrations/supabase/types.ts",
+    "authoritative": "artifacts/coyn-booster/src/integrations/supabase/types.ts",
+    "sha256": "caeebb488612bd3ce9247225e8237d15dfae0ca85e3d0dfa361f678f23708f47"
+  },
+  {
+    "removed": ".migration-backup/src/lib/ai-gateway.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/ai-gateway.server.ts",
+    "sha256": "23081b5d27945d6e4970a79c2bc559f372d40704a8b30a8113f0758947793656"
+  },
+  {
+    "removed": ".migration-backup/src/lib/ai-providers.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/ai-providers.server.ts",
+    "sha256": "ef065c69cec059a789773d0a0a6db73676ac1095b8db8e303b02d1eaaf151f79",
+    "authoritativeSha256": "f238d1f904ee02984307e8089bdb0e54e3fa547c65563b182593d66b2d46eb29",
+    "authoritativeUpdate": "Security-review repair after initial exact deduplication. sha256 retains ORIGINAL removed copy hash; authoritativeSha256 records reviewed current source."
+  },
+  {
+    "removed": ".migration-backup/src/lib/analyzer-prompt.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/analyzer-prompt.server.ts",
+    "sha256": "740c5054d51290af1b8fe481eed2743d73a4ae1d58c6777532747bef36340ba1"
+  },
+  {
+    "removed": ".migration-backup/src/lib/api-error.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/api-error.server.ts",
+    "sha256": "604f5c4a7d8da5f2f7cf15174fa4c47fb5fa662c6040893c729a09206ebd55ff"
+  },
+  {
+    "removed": ".migration-backup/src/lib/bedrock.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/bedrock.server.ts",
+    "sha256": "d4c4733c03b5fd64fc95137a2c45c44cc96a554f005d981b501f6f569cb06eac",
+    "authoritativeSha256": "9d102cdcaec83db1cab0132a27a7fddf553714f6f1b6a7a340210025b35e35b6",
+    "authoritativeUpdate": "Security-review repair after initial exact deduplication. sha256 retains ORIGINAL removed copy hash; authoritativeSha256 records reviewed current source."
+  },
+  {
+    "removed": ".migration-backup/src/lib/device-fingerprint.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/device-fingerprint.ts",
+    "sha256": "d5b1cb221b24f1013a53e92c51e3ba1ab07c9c79cd36d251544210931ff6787c"
+  },
+  {
+    "removed": ".migration-backup/src/lib/error-capture.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/error-capture.ts",
+    "sha256": "adc4f6f1c8bdae036c9605b2db8372f2c6ed9fa037487ce288e2947472cfc568"
+  },
+  {
+    "removed": ".migration-backup/src/lib/error-page.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/error-page.ts",
+    "sha256": "635915886f5d44a18b6add2a53959dbe2e8ba1bb3f7e597fc714650e74157bb6"
+  },
+  {
+    "removed": ".migration-backup/src/lib/error-reporting.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/error-reporting.ts",
+    "sha256": "43d89c282df9442a0193fd9891cd770a02c2dfa66513d93659f3bea304386f63"
+  },
+  {
+    "removed": ".migration-backup/src/lib/firebase-push.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/firebase-push.ts",
+    "sha256": "8fc0af83eeefafcca22514f42a02eb029e5fee918a2edbb2016d0549936f4a97"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/README.md",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/README.md",
+    "sha256": "109cdb0b7a1e16e23f812db94fac4a2361248f4dc98fc34b93128c47910182b9"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/broker-manager.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/broker-manager.ts",
+    "sha256": "c503eadfb31ba78c8df02abebab544678fcf956441d4cee5fd99348c19a0291c"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/mt5-connector.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/mt5-connector.ts",
+    "sha256": "9dd357eb72130bb788250e90b9fc7db5964a6a1a1dfdc68ca24b6feb792b74ce"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/trade-executor.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/trade-executor.ts",
+    "sha256": "f476c36f7597717189cde079b34a0535adc8e695d9bdf1a413c9bc78713721d3"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/trade-monitor.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/trade-monitor.ts",
+    "sha256": "470939766da5acc39dcbd6baeaefc18c8db309fdec9a09ae0bd9141a40a1d968"
+  },
+  {
+    "removed": ".migration-backup/src/lib/mt5/types.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/mt5/types.ts",
+    "sha256": "11da5e870258b47127ff5b2c96e04ee1622bac9f5d2c5c30f40fece9138c51aa"
+  },
+  {
+    "removed": ".migration-backup/src/lib/paystack.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/paystack.server.ts",
+    "sha256": "47726df7c01a555d6588fbb4fc2bc7fba2fc7e0e563728b0295848d374c4d3c2"
+  },
+  {
+    "removed": ".migration-backup/src/lib/scan-engine.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/scan-engine.server.ts",
+    "sha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4"
+  },
+  {
+    "removed": ".migration-backup/src/lib/scan-limits.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/scan-limits.server.ts",
+    "sha256": "7c13d0bc095b37e03a3f591577478b25caea63babc4df949a119af5c0a0f2d9a"
+  },
+  {
+    "removed": ".migration-backup/src/lib/strategy-library.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/strategy-library.server.ts",
+    "sha256": "05382dc68b8a40fdcfed9b1587f588d915963a755c7e6a1873cefc99fd123bf5"
+  },
+  {
+    "removed": ".migration-backup/src/lib/subscription-activation.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/subscription-activation.server.ts",
+    "sha256": "c9a7c31c03492df8ad4de6940e217c22ec4a1b283b9b6cd0d5892a138f34163e",
+    "authoritativeSha256": "3e64cfad75a2b6c6d187bcdaff77811e73adeb172e2832b1fca1837c89ac6cec",
+    "authoritativeUpdate": "Security-review repair after initial exact deduplication. sha256 retains ORIGINAL removed copy hash; authoritativeSha256 records reviewed current source."
+  },
+  {
+    "removed": ".migration-backup/src/lib/telegram.server.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/telegram.server.ts",
+    "sha256": "ac0fc4020015ba48108c1df424c2297e294a86e15f201c0dd5f8c9f70bcba64c"
+  },
+  {
+    "removed": ".migration-backup/src/lib/utils.ts",
+    "authoritative": "artifacts/coyn-booster/src/lib/utils.ts",
+    "sha256": "d1f1e0d62cb8d8d1e04c26e14de842d8a151f75812d81b046c65b5d1fe8e4b27"
+  },
+  {
+    "removed": ".migration-backup/src/router.tsx",
+    "authoritative": "artifacts/coyn-booster/src/router.tsx",
+    "sha256": "72b68964d3f55ba4f7dcf2a04aad9d97d7c61fabad13aec1d298f1e39ee59fcc"
+  },
+  {
+    "removed": ".migration-backup/src/routes/README.md",
+    "authoritative": "artifacts/coyn-booster/src/routes/README.md",
+    "sha256": "5c8187dbe79dac7a3c494f2600585508f5d15e75f04f21ea364d0de14de10575"
+  },
+  {
+    "removed": ".migration-backup/src/routes/_authenticated/account.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/account.tsx",
+    "sha256": "64e9f9819414be2a4f45c1a0349c577fc6293606afed1581f7555f7055d831db"
+  },
+  {
+    "removed": ".migration-backup/src/routes/_authenticated/billing.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/billing.tsx",
+    "sha256": "929bc565d75c3e2aa57ef3bccac8870e5f6ecd67fe0eb57183488e1e7f8aa130"
+  },
+  {
+    "removed": ".migration-backup/src/routes/_authenticated/cb-control-no-acces.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/cb-control-no-acces.tsx",
+    "sha256": "97d4cfb0a4603c670f76512129816da6277f8200271a0c4fef2fb1b1d7ab6b83"
+  },
+  {
+    "removed": ".migration-backup/src/routes/_authenticated/history.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/history.tsx",
+    "sha256": "bb0163476224dfc73c0d5d7c416048059717306c59cdf4d7998a95d216736d0b"
+  },
+  {
+    "removed": ".migration-backup/src/routes/_authenticated/signals.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/signals.tsx",
+    "sha256": "d98b7f132f9848cc19a99523d7dd5a42f0f24d96c7ec3ab304be5c83d0bc26fe"
+  },
+  {
+    "removed": ".migration-backup/src/routes/about.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/about.tsx",
+    "sha256": "8f369b71ba197bde0c8444f4f0babb213e46673ee3cdf8a7c4259b2188c63e57"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-billing.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-billing.ts",
+    "sha256": "e4969de9186ca36be277f0bf2ec564d745b6972f51e2583a5c08e5a922843f66"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-reset.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-reset.ts",
+    "sha256": "bc0729932b6fd7072a0049f3de13bc5cc03cded55467115d5051ae50fecf8742"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-session.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-session.ts",
+    "sha256": "d0f36f68a69bd497db723d922fca97295498ce4ef495d964b09012c4f931ee04"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-settings.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-settings.ts",
+    "sha256": "c8db69d14cbfc34375452797a49fd32c23fa99fd44dfeb9cd8bdf496f23a79dc"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-signals.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-signals.ts",
+    "sha256": "0a250abac2a4aefacfa90e7ceb3c79962517771ac49ace958440a3d7d94f8d39"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/admin-users.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/admin-users.ts",
+    "sha256": "ec616495518e5b2bce4834afa50d025afc42133c70ea149ff3e183154966e63e"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/ai-providers.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/ai-providers.ts",
+    "sha256": "c342794103e0c399949f59eeab4fc756a3b3a06e37caf8be68b9ac680bbf57cf"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/analyze.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/analyze.ts",
+    "sha256": "1a556455a2f27db41e40263cdae6a53055264a3b3fb0ee78c7b89637d96edb18",
+    "authoritativeSha256": "1b66a7fba3581c9cdf407e3a8d8c36b379b1aefeaf77560e33fb742e8caf7a27",
+    "authoritativeUpdate": "Security-review repair after initial exact deduplication. sha256 retains ORIGINAL removed copy hash; authoritativeSha256 records reviewed current source."
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/app-status.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/app-status.ts",
+    "sha256": "3457f4dd2ff1986baf3368d1c27c3e85e7d05ca9694ec155faab92a1a4be6cd5"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/billing-summary.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/billing-summary.ts",
+    "sha256": "01e8e56412553cbdf51116cc6a3b2addc60a21a85129576c9e8c835d7bf61048"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/cancel-subscription.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/cancel-subscription.ts",
+    "sha256": "17e1dc6b5dfe9d09d798ca381ee93bfe84608ba75bcfc2d76f9f6bc1b13a03d5"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/documents.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/documents.ts",
+    "sha256": "71c6528e133838ac69ecf54c61b51e77ede8b965f90ef961566ac3d3abfbb7cd"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/history.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/history.ts",
+    "sha256": "3603063d68b83cf7c6290621e130a5d94f1605d1db4f6df6888c13052ccac425"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/paystack-webhook.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/paystack-webhook.ts",
+    "sha256": "9ae957fa2795536be6446dd1d35ed1740b1cab924240a02352892ceec2035ccb",
+    "authoritativeSha256": "3e93e2048521382375581a7ecc1d377cc592a72dde51cb16c0cbd3bed0a47d06",
+    "authoritativeUpdate": "Reviewed post-consolidation connection/runtime enhancement; sha256 retains the original exact removed copy."
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/retention.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/retention.ts",
+    "sha256": "5f5f72fad927880fce27a66f65e7597116ccbbcc8f4d2371ce7634e7292fea0e"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/reviews.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/reviews.ts",
+    "sha256": "25f94b4e50558491d00709d6aed00ab805267495f906d31b42ad877cd5ba6974"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/signals.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/signals.ts",
+    "sha256": "6d8a3b015375a3c65b794c9e3216bff2638e0ffc883ce749957f4f5e544fe44a"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/strategies.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/strategies.ts",
+    "sha256": "fe455d6009f00dcc71e7f39c61bd7a049d7f588c6fa8c62416a091919ea18040"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/strategy-library.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/strategy-library.ts",
+    "sha256": "57574f8b5507daa9fd176799a7c54a43f935b2764cf3ab208182bac98887d306"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/support.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/support.ts",
+    "sha256": "0e166e1d463d8e0a87a28d86d823253538e18f8f239a727931768dfeab0d7b06"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/telegram.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/telegram.ts",
+    "sha256": "a4b1a5ad20952ebe2b853c1c3b5681c3a8a80a9d7fc4880f45ae47cf4bd4bec6"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/testimonial-reactions.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/testimonial-reactions.ts",
+    "sha256": "a2b75f71496c75b92847e9f8caa07cac2476c8511c87fedb0f88b292ebe7201a"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/testimonials.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/testimonials.ts",
+    "sha256": "25264814e1857ff7b0af62d9a8a718f6e3d76c6f4255f3bf493b8193f78884ac"
+  },
+  {
+    "removed": ".migration-backup/src/routes/api/trial-status.ts",
+    "authoritative": "artifacts/coyn-booster/src/routes/api/trial-status.ts",
+    "sha256": "b781e7a2d112d28b8633c0de77b9f18a655bf632570f67622b26b0e2c21f13d8"
+  },
+  {
+    "removed": ".migration-backup/src/routes/legal/disclaimer.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/legal/disclaimer.tsx",
+    "sha256": "bc083cd35e9d3cf1b210047bd66747d14339c52464c09e35f9b3f096303cb274"
+  },
+  {
+    "removed": ".migration-backup/src/routes/legal/privacy.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/legal/privacy.tsx",
+    "sha256": "f285546625a39c6cebfebd203030ebd9e631aa8b509b5ec84adca038fd956db0"
+  },
+  {
+    "removed": ".migration-backup/src/routes/legal/refund.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/legal/refund.tsx",
+    "sha256": "7e6771c07b08fc68c66cf49838b979957e0816aec90fa5e1f91d7c585d784287"
+  },
+  {
+    "removed": ".migration-backup/src/routes/legal/terms.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/legal/terms.tsx",
+    "sha256": "0aecaf6dcb42a79df64eaf5069ffae3094e25a6ee9f1b74e30b55c7e300af74f"
+  },
+  {
+    "removed": ".migration-backup/src/routes/reset-password.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/reset-password.tsx",
+    "sha256": "0b05442dcb8d368b5d7fc41de33b49be074b17e9752d4a199613138ccad6cc61"
+  },
+  {
+    "removed": ".migration-backup/src/routes/subscribe.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/subscribe.tsx",
+    "sha256": "26f053fe39790dfb7c6ac3dc91b9e21f682460ceb65595c88ac2897217287740"
+  },
+  {
+    "removed": ".migration-backup/src/routes/testimonials.tsx",
+    "authoritative": "artifacts/coyn-booster/src/routes/testimonials.tsx",
+    "sha256": "4c38eb091433dca351e5d3bf8efe2ba471279b73a2bf49a6cc8effdddb4f48ba"
+  }
+]

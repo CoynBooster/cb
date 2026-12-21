@@ -1,0 +1,47 @@
+[
+  {
+    "id": 1,
+    "filename": "HIGH-FREQUENCY_TRADING_ALGORITHMS_AND_THEIR_EFFECT.pdf",
+    "pages": 11,
+    "bytes": 389680,
+    "sha256": "a027377df8215fe1a74e2c9c70f0da658c65cd73d3250c9fcf1b1056eb7d751b",
+    "path": "pdfs/HIGH-FREQUENCY_TRADING_ALGORITHMS_AND_THEIR_EFFECT.pdf",
+    "reviewStatus": "text-extracted; key methods/results reviewed; formulas/figures require visual verification before implementation"
+  },
+  {
+    "id": 2,
+    "filename": "gr1.pdf",
+    "pages": 14,
+    "bytes": 1191750,
+    "sha256": "a6433cf734d4c3a402357e381ac225f30064186065367b6edd8983743b2d45cb",
+    "path": "pdfs/gr1.pdf",
+    "reviewStatus": "text-extracted; key methods/results reviewed; formulas/figures require visual verification before implementation"
+  },
+  {
+    "id": 3,
+    "filename": "Brogaard-Jonathan.pdf",
+    "pages": 50,
+    "bytes": 1204849,
+    "sha256": "3dc540049609c9da6bd414d63593f0025f1b54205f61984020800b9fcd303b5d",
+    "path": "pdfs/Brogaard-Jonathan.pdf",
+    "reviewStatus": "text-extracted; key methods/results reviewed; formulas/figures require visual verification before implementation"
+  },
+  {
+    "id": 4,
+    "filename": "884798568-High-Freq-Trader.pdf",
+    "pages": 2,
+    "bytes": 16487,
+    "sha256": "132c74cb3db53972012ed66d3f4c9a2ab3d65f3357f2d92b0ef32e633925b40e",
+    "path": "pdfs/884798568-High-Freq-Trader.pdf",
+    "reviewStatus": "text-extracted; key methods/results reviewed; formulas/figures require visual verification before implementation"
+  },
+  {
+    "id": 5,
+    "filename": "TFG_LUIS_GONZALEZ_CORUJO_compressed.pdf",
+    "pages": 180,
+    "bytes": 1847076,
+    "sha256": "e69cec71ed8767b5149d95c32460664b57136fcc583e47fbc07408c7c537eb46",
+    "path": "pdfs/TFG_LUIS_GONZALEZ_CORUJO_compressed.pdf",
+    "reviewStatus": "text-extracted; key methods/results reviewed; formulas/figures require visual verification before implementation"
+  }
+]
