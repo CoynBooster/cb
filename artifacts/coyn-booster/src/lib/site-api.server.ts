@@ -1,0 +1,254 @@
+import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
+import { isVerifiedSiteOwner } from "./site-owners";
+import { supabaseProductionCa } from "./supabase-ca.server";
+import { createClient } from "@supabase/supabase-js";
+import pg from "pg";
+import { z } from "zod";
+
+let pool: pg.Pool | undefined;
+function database() {
+  const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("Website database is not configured.");
+  const parsed = new URL(connectionString);
+  const supabaseHost = parsed.hostname.endsWith(".supabase.com") || parsed.hostname.endsWith(".supabase.co");
+  if (supabaseHost) {
+    for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) parsed.searchParams.delete(key);
+  }
+  return pool ??= new pg.Pool({ connectionString: parsed.toString(),
+    ...(supabaseHost ? { ssl: { ca: supabaseProductionCa, rejectUnauthorized: true } } : {}),
+    max: 3, connectionTimeoutMillis: 8000, idleTimeoutMillis: 10000 });
+}
+let schemaReady: Promise<void> | undefined;
+async function ensureWebsiteSchema() {
+  if (!schemaReady) schemaReady = (async () => {
+    // Fresh team-owned database only. No legacy tables/records are changed.
+    await database().query(`CREATE TABLE IF NOT EXISTS public.cb_site_support (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+      subject text NOT NULL, message text NOT NULL,
+      status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved')),
+      created_at timestamptz NOT NULL DEFAULT now());
+      ALTER TABLE public.cb_site_support ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_support FROM anon, authenticated;
+      CREATE INDEX IF NOT EXISTS cb_site_support_owner ON public.cb_site_support(user_id, created_at);
+      CREATE TABLE IF NOT EXISTS public.cb_site_settings (id integer PRIMARY KEY CHECK(id=1), maintenance boolean NOT NULL DEFAULT false);
+      INSERT INTO public.cb_site_settings(id) VALUES(1) ON CONFLICT DO NOTHING;
+      ALTER TABLE public.cb_site_settings ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_settings FROM anon,authenticated;
+      CREATE TABLE IF NOT EXISTS public.cb_site_admins (user_id uuid PRIMARY KEY);
+      ALTER TABLE public.cb_site_admins ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_admins FROM anon,authenticated;
+      CREATE TABLE IF NOT EXISTS public.cb_site_chart_monitors (
+        user_id uuid PRIMARY KEY, account_number text NOT NULL, server text NOT NULL, symbol text NOT NULL,
+        token_hash text NOT NULL UNIQUE, snapshot jsonb, received_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now());
+      ALTER TABLE public.cb_site_chart_monitors ENABLE ROW LEVEL SECURITY;
+      REVOKE ALL ON public.cb_site_chart_monitors FROM anon,authenticated;`);
+  })().catch((error) => { schemaReady = undefined; throw error; });
+  await schemaReady;
+}
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const ticketSchema = z.object({ subject: z.string().trim().min(5).max(120), message: z.string().trim().min(15).max(4000) }).strict();
+
+export async function siteApi(request: Request): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (path === "/api/cb/auth/settings" && request.method === "GET") {
+    try {
+      const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_PUBLISHABLE_KEY;
+      if (!base || !key) throw new Error("Missing auth configuration");
+      const response = await fetch(new URL("/auth/v1/settings", base), { headers: { apikey: key }, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error("Auth settings unavailable");
+      const value = await response.json();
+      return json({ googleEnabled: value.external?.google === true, emailConfirmationRequired: value.mailer_autoconfirm !== true });
+    } catch { return json({ googleEnabled: false, emailConfirmationRequired: true, unavailable: true }, 503); }
+  }
+  if (path === "/api/cb/site/status" && request.method === "GET") {
+    let db = false;
+    try { await database().query("SELECT 1"); await ensureWebsiteSchema(); db = true; } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code).replace(/[^A-Z0-9_]/g, "").slice(0, 60) : "UNKNOWN";
+      console.error("Website database connectivity check failed", code);
+    }
+    return json({ website: true, authConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY), databaseReachable: db, tradingEnabled: false }, db ? 200 : 503);
+  }
+  if (path === "/api/cb/site/availability" && request.method === "GET") {
+    try { await ensureWebsiteSchema(); const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"); return json({ maintenance: r.rows[0]?.maintenance === true }); }
+    catch { return json({ maintenance: false, unavailable: true }, 503); }
+  }
+  if (path === "/api/cb/bridge/heartbeat" && request.method === "POST") {
+    const token = request.headers.get("x-cb-bridge-token") || "";
+    if (!/^cbmon_[a-f0-9]{64}$/.test(token)) return json({ error: "Invalid monitoring token." }, 401);
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > 262144) return json({ error: "Snapshot too large." }, 413);
+    let value: unknown; try { value = JSON.parse(raw); } catch { return json({ error: "Invalid snapshot JSON." }, 400); }
+    const parsed = monitorHeartbeatSchema.safeParse(value);
+    if (!parsed.success) return json({ error: "A complete DEMO monitoring snapshot is required." }, 400);
+    try {
+      await ensureWebsiteSchema();
+      const hash = hashMonitorToken(token);
+      const found = await database().query("SELECT m.user_id,m.account_number,m.server,m.received_at,u.banned_until FROM public.cb_site_chart_monitors m JOIN auth.users u ON u.id=m.user_id WHERE m.token_hash=$1", [hash]);
+      const binding = found.rows[0];
+      if (!binding || binding.banned_until && Date.parse(binding.banned_until) > Date.now()) return json({ error: "Monitoring token revoked or unavailable." }, 401);
+      if (binding.received_at && Date.now() - new Date(binding.received_at).getTime() < 2000) return json({ error: "Wait before sending another snapshot." }, 429);
+      if (!matchesMonitorBinding(binding, parsed.data)) return json({ error: "Snapshot does not match the bound demo account and exact server." }, 409);
+      const result = await database().query("UPDATE public.cb_site_chart_monitors SET snapshot=$1::jsonb,received_at=now() WHERE user_id=$2 AND token_hash=$3 RETURNING user_id", [JSON.stringify(parsed.data), binding.user_id, hash]);
+      if (!result.rows.length) return json({ error: "Token changed. Reconnect with a newly issued token." }, 401);
+      return json({ ok: true, botRunning: false, pendingCommand: "", executionEnabled: false });
+    } catch { return json({ error: "Monitoring storage is temporarily unavailable." }, 503); }
+  }
+  const auth = request.headers.get("authorization");
+  if (!auth?.startsWith("Bearer ")) return json({ error: "Sign in to use your workspace." }, 401);
+  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return json({ error: "Website authentication is not configured." }, 503);
+  const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await client.auth.getUser(auth.slice(7));
+  if (error || !data.user) return json({ error: "Your session is invalid or expired. Sign in again." }, 401);
+  if (data.user.banned_until && Date.parse(data.user.banned_until) > Date.now()) return json({ error: "This website account is suspended. Contact support." }, 403);
+  const owner = data.user.id;
+  const permanentOwner = isVerifiedSiteOwner(data.user);
+  let delegatedAdmin = false;
+  try { await ensureWebsiteSchema(); delegatedAdmin = (await database().query("SELECT 1 FROM public.cb_site_admins WHERE user_id=$1", [owner])).rows.length > 0; }
+  catch { return json({ error: "Account permissions could not be verified." }, 503); }
+  const siteOwner = permanentOwner || delegatedAdmin;
+  if (path === "/api/cb/account/access" && request.method === "GET") return json({ role: permanentOwner ? "owner" : delegatedAdmin ? "admin" : "member" });
+  if (path.startsWith("/api/cb/owner/")) {
+    if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
+    try {
+      await ensureWebsiteSchema();
+      if (path === "/api/cb/owner/monitor") {
+        if (request.method === "GET") {
+          const r = await database().query("SELECT account_number,server,symbol,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
+          const row = r.rows[0]; return json({ configured: Boolean(row), accountNumber: row?.account_number ?? "", server: row?.server ?? "", symbol: row?.symbol ?? "XAUUSD", online: freshMonitor(row?.received_at), receivedAt: row?.received_at ?? null });
+        }
+        if (request.method === "POST") {
+          const parsed = monitorBindingSchema.safeParse(await request.json().catch(() => null));
+          if (!parsed.success) return json({ error: "Enter numeric account number, exact server and symbol." }, 400);
+          const fresh = newMonitorToken();
+          await database().query(`INSERT INTO public.cb_site_chart_monitors(user_id,account_number,server,symbol,token_hash) VALUES($1,$2,$3,$4,$5)
+            ON CONFLICT(user_id) DO UPDATE SET account_number=excluded.account_number,server=excluded.server,symbol=excluded.symbol,token_hash=excluded.token_hash,snapshot=NULL,received_at=NULL`, [owner, parsed.data.accountNumber, parsed.data.server, parsed.data.symbol, fresh.hash]);
+          return json({ token: fresh.token, configured: true, online: false, heartbeatUrl: "https://www.coynbooster.site/api/cb/bridge/heartbeat" });
+        }
+        if (request.method === "DELETE") { await database().query("DELETE FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]); return json({ revoked: true }); }
+        return json({ error: "Method not allowed." }, 405);
+      }
+      const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const admin = serviceKey ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
+      if (path === "/api/cb/owner/maintenance") {
+        if (request.method === "GET") { const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"); return json({ maintenance: r.rows[0]?.maintenance === true }); }
+        if (request.method === "PATCH") {
+          const input = z.object({ maintenance: z.boolean() }).strict().safeParse(await request.json().catch(() => null));
+          if (!input.success) return json({ error: "Invalid maintenance setting." }, 400);
+          await database().query("UPDATE public.cb_site_settings SET maintenance=$1 WHERE id=1", [input.data.maintenance]); return json({ maintenance: input.data.maintenance });
+        }
+      }
+      if (path === "/api/cb/owner/overview" && request.method === "GET" && admin) {
+        const users = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
+        if (users.error) throw users.error;
+        const tickets = await database().query("SELECT count(*)::int AS total, count(*) FILTER(WHERE status<>'resolved')::int AS open FROM public.cb_site_support");
+        const setting = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
+        return json({ members: users.data.total, supportTickets: tickets.rows[0].total, openTickets: tickets.rows[0].open,
+          maintenance: setting.rows[0]?.maintenance === true, tradingEnabled: false, aiRequests: null, aiTokens: null, aiCost: null,
+          billing: "coming_soon", adminPlan: "unlimited_website_access" });
+      }
+      if (path === "/api/cb/owner/members" && request.method === "GET" && admin) {
+        const page = Math.max(1, Math.min(1000, Number(new URL(request.url).searchParams.get("page")) || 1));
+        const result = await admin.auth.admin.listUsers({ page, perPage: 50 });
+        if (result.error) throw result.error;
+        const admins = new Set((await database().query("SELECT user_id FROM public.cb_site_admins")).rows.map((r) => r.user_id));
+        return json({ members: result.data.users.map((u) => ({ id: u.id, email: u.email, createdAt: u.created_at, bannedUntil: u.banned_until, owner: isVerifiedSiteOwner(u), admin: admins.has(u.id) })), page, total: result.data.total, canDelegate: permanentOwner });
+      }
+      if (path === "/api/cb/owner/invite" && request.method === "POST" && admin) {
+        const input = z.object({ email: z.string().email().max(254) }).strict().safeParse(await request.json().catch(() => null));
+        if (!input.success) return json({ error: "Enter a valid email." }, 400);
+        const result = await admin.auth.admin.inviteUserByEmail(input.data.email, { redirectTo: "https://www.coynbooster.site/home" });
+        if (result.error) return json({ error: "Invitation could not be sent. Check email delivery/provider limits." }, 422);
+        return json({ invited: true });
+      }
+      const roleMatch = path.match(/^\/api\/cb\/owner\/roles\/([0-9a-f-]{36})$/i);
+      if (roleMatch && request.method === "PATCH" && admin) {
+        if (!permanentOwner) return json({ error: "Only a verified top owner can change administrator roles." }, 403);
+        const input = z.object({ admin: z.boolean() }).strict().safeParse(await request.json().catch(() => null));
+        if (!input.success || !z.string().uuid().safeParse(roleMatch[1]).success) return json({ error: "Invalid role update." }, 400);
+        const target = await admin.auth.admin.getUserById(roleMatch[1]);
+        if (target.error || !target.data.user) return json({ error: "Member not found." }, 404);
+        if (target.data.user.id === owner || isVerifiedSiteOwner(target.data.user)) return json({ error: "Top owner access cannot be modified here." }, 403);
+        if (input.data.admin) await database().query("INSERT INTO public.cb_site_admins(user_id) VALUES($1) ON CONFLICT DO NOTHING", [roleMatch[1]]);
+        else await database().query("DELETE FROM public.cb_site_admins WHERE user_id=$1", [roleMatch[1]]);
+        return json({ updated: true });
+      }
+      const memberMatch = path.match(/^\/api\/cb\/owner\/members\/([0-9a-f-]{36})$/i);
+      if (memberMatch && request.method === "PATCH" && admin) {
+        const input = z.object({ suspended: z.boolean() }).strict().safeParse(await request.json().catch(() => null));
+        if (!input.success || !z.string().uuid().safeParse(memberMatch[1]).success) return json({ error: "Invalid member update." }, 400);
+        const target = await admin.auth.admin.getUserById(memberMatch[1]);
+        if (target.error || !target.data.user) return json({ error: "Member not found." }, 404);
+        const email = target.data.user.email?.toLowerCase();
+        if (target.data.user.id === owner || email === "coynbooster@gmail.com" || email === "karabojosephmaledu@gmail.com") return json({ error: "Owner accounts cannot be suspended here." }, 403);
+        const result = await admin.auth.admin.updateUserById(memberMatch[1], { ban_duration: input.data.suspended ? "876000h" : "none" });
+        if (result.error) return json({ error: "Member suspension update failed." }, 422);
+        return json({ updated: true });
+      }
+      if (path === "/api/cb/owner/tickets" && request.method === "GET") {
+        const result = await database().query('SELECT id,subject,message,status,created_at AS "createdAt" FROM public.cb_site_support ORDER BY created_at DESC LIMIT 100');
+        return json({ tickets: result.rows });
+      }
+      const match = path.match(/^\/api\/cb\/owner\/tickets\/([0-9a-f-]{36})$/i);
+      if (match && request.method === "PATCH") {
+        const parsed = z.object({ status: z.enum(["open", "in_progress", "resolved"]) }).strict().safeParse(await request.json().catch(() => null));
+        if (!parsed.success || !z.string().uuid().safeParse(match[1]).success) return json({ error: "Invalid ticket update." }, 400);
+        const result = await database().query('UPDATE public.cb_site_support SET status=$1 WHERE id=$2 RETURNING id,status', [parsed.data.status, match[1]]);
+        return result.rows.length ? json({ ticket: result.rows[0] }) : json({ error: "Ticket not found." }, 404);
+      }
+      return json({ error: "Owner operation not implemented." }, 404);
+    } catch { return json({ error: "Owner support storage is unavailable." }, 503); }
+  }
+
+  try {
+    await ensureWebsiteSchema();
+    const result = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
+    if (result.rows[0]?.maintenance && !siteOwner) return json({ error: "Coyn Booster is temporarily paused for maintenance.", maintenance: true }, 503);
+  } catch { return json({ error: "Workspace availability could not be verified." }, 503); }
+  if (path === "/api/cb/brokers" && request.method === "GET") return json({ servers: [] });
+  if (path === "/api/cb/client/state" && request.method === "GET") {
+    const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
+    const row = monitor.rows[0], live = row?.snapshot;
+    if (row && live && freshMonitor(row.received_at)) return json({
+      connected: true, bridgeLive: true, bridgeMode: "chart-monitor", lastReportAt: row.received_at, bridgeNotice: "Account monitoring connected. Automated execution is not enabled.",
+      marketMode: "metals_crypto", activeSymbol: row.symbol, accountNumber: row.account_number, accountIdLastFour: row.account_number.slice(-4), server: row.server, isDemo: true,
+      botRunning: false, realTradingAllowed: false, liveQuote: null, analysis: null, lotSize: 0.01, stakeAmount: 1, takeProfitUsd: 5,
+      currency: live.currency, balance: live.balance, equity: live.equity, freeMargin: live.freeMargin, usedMargin: live.usedMargin, floatingProfit: live.floatingProfit,
+      positions: live.positions, history: live.history, leverage: live.leverage ?? null, session: null, sessionHistory: [],
+      stats: { wins: live.wins, losses: live.losses, winRate: live.wins + live.losses > 0 ? live.wins / (live.wins + live.losses) * 100 : null, netClosedProfit: live.netClosedProfit }, lastCommandResult: null,
+    });
+    return json({ connected: false, bridgeLive: false, bridgeMode: "bridge-pending", bridgeNotice: "Website account is active. MT5 connection and automated execution are not available yet.",
+      monitoringConfigured: Boolean(row), lastReportAt: row?.received_at ?? null,
+      marketMode: "metals_crypto", activeSymbol: row?.symbol ?? "XAUUSD", accountNumber: row?.account_number ?? null, accountIdLastFour: null, server: null, isDemo: null,
+      botRunning: false, realTradingAllowed: false, liveQuote: null, analysis: null, lotSize: 0.01, stakeAmount: 1, takeProfitUsd: 5,
+      currency: null, balance: null, equity: null, freeMargin: null, usedMargin: null, floatingProfit: null,
+      positions: [], history: [], session: null, sessionHistory: [], stats: { wins: 0, losses: 0, winRate: null, netClosedProfit: 0 }, lastCommandResult: null });
+  }
+  if (path === "/api/cb/support/tickets") {
+    try {
+      await ensureWebsiteSchema();
+      if (request.method === "GET") {
+        const result = await database().query("SELECT id,subject,status,created_at AS \"createdAt\" FROM public.cb_site_support WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50", [owner]);
+        return json({ tickets: result.rows });
+      }
+      if (request.method === "POST") {
+        const parsed = ticketSchema.safeParse(await request.json().catch(() => null));
+        if (!parsed.success) return json({ error: "Enter a subject of 5–120 characters and a description of 15–4,000 characters. Do not include secrets." }, 400);
+        const db = await database().connect();
+        try {
+          await db.query("BEGIN");
+          await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`support:${owner}`]);
+          const count = await db.query("SELECT count(*)::int AS n FROM public.cb_site_support WHERE user_id=$1 AND created_at>now()-interval '1 hour'", [owner]);
+          if (count.rows[0].n >= 5) { await db.query("ROLLBACK"); return json({ error: "Limit reached: five support tickets per hour." }, 429); }
+          const result = await db.query("INSERT INTO public.cb_site_support(user_id,subject,message) VALUES($1,$2,$3) RETURNING id,subject,status,created_at AS \"createdAt\"", [owner, parsed.data.subject, parsed.data.message]);
+          await db.query("COMMIT"); return json({ ticket: result.rows[0] }, 201);
+        } catch (error) { await db.query("ROLLBACK"); throw error; }
+        finally { db.release(); }
+      }
+      return json({ error: "Method not allowed." }, 405);
+    } catch { return json({ error: "Support storage is unavailable. Your request was not confirmed; please retry later." }, 503); }
+  }
+  if (path.startsWith("/api/cb/certificates")) return json({ error: "Trading-session migration is not complete; no certificate is available from this new account." }, 503);
+  return json({ error: "Broker execution is not connected. No account or trade was changed." }, 503);
+}
