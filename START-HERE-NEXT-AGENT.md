@@ -1,20 +1,17 @@
 # Coyn Booster — next developer/AI handoff
 
-> **Destination correction — 2026-12-21 15:30 UTC:** The owner clarified that `CoynBooster/cb` is the NEW intended repository; `eazyxpro/cb` is their old account. This backup copies the full saved source snapshot from local commit `5d4ec21762ff4bfad9d583dc8687e2c7e72d9ed4` onto `replit-backup/2026-12-21-coyn-booster-latest` in `CoynBooster/cb`. Main is unchanged. The older repository names and access failures below are historical context, not current destination instructions. Current publication result is recorded in the pull request. This is a SOURCE backup only: no Supabase records/users/secrets or VPS image is included.
-
+> **Current owner instruction — 2026-12-21 15:35 UTC:** Correct repository is **CoynBooster/cb**. The owner wants the complete project and handoff in **main**, not only in the backup branch. PR #1 contains the full snapshot and documentation; the available publisher can update the PR but cannot merge it or delete the branch. Until the owner merges it, main still contains the initial README. After merge, main is canonical. Read root README.md and docs/NEXT-STEPS-AND-REQUESTED-ROBOT.md first. `mt5/CB_MT5_Monitor.mq5` is the standalone monitoring source with blank token. This remains a SOURCE backup, not a Supabase data/secret backup or VPS image.
 
 **Read this first. Do not tell the owner the trading robot is almost finished. It is not.** The previous implementation repeatedly delivered UI/monitoring while the owner expected automated execution. Separate implementation, unit tests, deployment, terminal installation and actual broker acceptance rigorously. The owner is a beginner, pays for agent usage and wants grouped actions rather than repeated confirmations or unnecessary redesigns.
 
-## 1. Exact source and publication warning
+## 1. Exact source and publication status
 
-- Requested repository: `https://github.com/eazyxpro/cb.git`.
-- Work ONLY on `replit-backup/2026-12-21-coyn-booster-latest`. Never modify/push `main`.
-- Base fetched revision: `e768ffad7323b54616c565c511d5cbdf81e6c01b`.
-- Application revision before this documentation: `1d3a494544207e68f3d3d31da0740d5d72809f73`.
-- There are **24 unpublished local application commits** before this handoff. They were deployed directly from the sandbox, NOT pushed to GitHub. Do not clone the remote branch and assume it contains this work. Use the delivered source ZIP, full patch series or prerequisite-aware incremental Git bundle.
-- Vercel project `cb-yfyn` is still Git-linked to **CoynBooster/cb**, production branch `main`, not the requested eazyxpro/cb repository. Current production therefore differs from the Git integration's source. Do not deploy an old Git commit over it inadvertently.
-- GitHubRead/publication authorization was retried on 2026-12-21 and returned `repo_not_allowed`: requested repository is not linked/CI-connected in this session team. Public clone access does not authorize publisher tools. Never claim a GitHub push from a successful Vercel upload.
-- The incremental bundle requires base e768ffad7323b54616c565c511d5cbdf81e6c01b and is not a standalone clone. Full commit list and changed-file list are packaged in the handoff. No application secrets are included. Local commits are unsigned; review before publication.
+- Current repository: `https://github.com/CoynBooster/cb.git`. `eazyxpro/cb` is the owner's old account; previous publication failures there are resolved by using the correct repository.
+- Full source snapshot from local `5d4ec21762ff4bfad9d583dc8687e2c7e72d9ed4` was published to backup branch `replit-backup/2026-12-21-coyn-booster-latest` in four verified commits ending `c56b22b1e6ab9465e507bad0fa75e4699586f43c`. Current documentation/MQ5 export changes follow on that branch in PR #1.
+- Latest owner request supersedes the earlier no-main instruction: put all source/docs on main by merging PR #1, then optionally delete the temporary branch after verifying main. Do not claim it is merged until GitHub confirms. Branches are not duplicate folders.
+- Old source ancestry started at `e768ffad7323b54616c565c511d5cbdf81e6c01b`; application before handoff was `1d3a494544207e68f3d3d31da0740d5d72809f73`. BACKUP-COMMITS.txt lists the 25 old-checkout commits incorporated in the published snapshot. GitHub creates verified publication commits with different hashes; original ancestry was not recreated on fresh main.
+- Vercel projects cb-yfyn and cb both link CoynBooster/cb; their production branch is main. Merging may trigger builds. Partial backup batches triggered failed previews; these are not proof the final snapshot fails. Verify full-head build/runtime separately before describing a new release as working. Existing production should not be overwritten with an error/showcase merely to finish the backup.
+- All current source/docs are in-repository; standalone source ZIP/patch/bundle downloads were additional recovery copies, not required reading for the next developer. Private database records/users, secrets, runtime token and VPS disk are NOT in Git.
 
 ## 2. Owner's actual requested product
 
@@ -83,7 +80,7 @@ Member UI should remain minimal: account information, requested lot, Start/Stop 
 8. **No real historical cost-aware performance backtest or demo forward test**; no broker order placed by agent.
 9. **No independent optional-verification state** for 'register immediately, verify later'. Supabase disabling Confirm Email implicitly confirms users; do not rely on that to bootstrap owners. Current provider confirmation policy preserved/unverified.
 10. **No full legacy billing/admin/scanner migration**, real AI usage ledger or payment activation. Keep coming-soon states.
-11. **No GitHub publication** of the application commits. The delivered local history is authoritative for current production.
+11. **Publication resolved for the source snapshot** in CoynBooster/cb backup branch; main integration remains pending until PR #1 is merged. Refer to current README rather than old publication blockers.
 
 ## 6. Research/prototype modules — do not mistake them for integration
 
@@ -143,7 +140,7 @@ Official: https://vercel.com/docs/domains/working-with-domains/transfer-your-dom
 
 ## 11. Start here, avoid further time loss
 
-1. Import the FULL delivered local Git bundle/source into an authorized repo checkout, inspect all changes and publish ONLY the requested backup branch.
+1. Use the full source in CoynBooster/cb PR #1; merge into main when authorized and verify the remote result. Do not work from the stale old eazyxpro repository.
 2. Verify production identity/monitoring status without printing secrets, exporting users or rotating token.
 3. Finish the execution milestones above; don't build another cosmetic preview and call it the robot.
 4. State exactly what remains externally blocked and give ONE grouped beginner-friendly terminal installation/acceptance procedure once tested source is ready.
