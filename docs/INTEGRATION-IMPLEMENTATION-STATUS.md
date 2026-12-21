@@ -1,5 +1,9 @@
 # Universal trading request — implemented increments and exact limits
 
+## Final verification follow-up
+
+Read [RESUMED-VERIFICATION-REPORT.md](RESUMED-VERIFICATION-REPORT.md) for exact-head GitHub/source comparisons, passing automatic builds/security review, mobile/desktop isolated browser results, rerun synthetic workflow and all remaining external/development blockers. Completing verification/handoff does NOT mean completing universal trading.
+
 ## Architecture inspected
 
 - Active frontend/API: TanStack Start/React/Nitro in artifacts/coyn-booster. `/api/cb/*` goes to site-api.server.ts with Supabase sessions/roles; Postgres stores support/settings/delegation/account-bound monitor hash/snapshots.

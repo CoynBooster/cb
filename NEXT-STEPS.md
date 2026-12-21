@@ -1,5 +1,9 @@
 # Next steps — actual status and development order
 
+## Latest verification
+
+[docs/RESUMED-VERIFICATION-REPORT.md](docs/RESUMED-VERIFICATION-REPORT.md) records resumed verification of implementation 585c04c: exact remote-source match, both build checks and Security Review PASS, isolated mobile/desktop browser checks and paper workflow rerun. No live/provider/VPS/broker acceptance or main merge is implied. All remaining work is explicitly grouped there.
+
 ## Current implementation increment
 
 See [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md). Added bound-demo Windows password verification path (unconfigured/unverified externally, preserves existing token), configurable exact-provider contextual AI API (no real model credentials/calls), local PDF extraction/draft/approval/evaluation registry, and connected paper runtime (actually run on synthetic data). Earlier statements that no verification code/context ledger/registry exists are historical; universal broker provisioning, website uploads, authenticated real execution and actual VPS/demo/model testing STILL remain unfinished. Do not turn on Start from paper success.
