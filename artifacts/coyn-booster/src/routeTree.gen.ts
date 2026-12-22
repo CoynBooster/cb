@@ -54,6 +54,7 @@ import { Route as ApiSupportRouteImport } from './routes/api/support'
 import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as ApiTestimonialReactionsRouteImport } from './routes/api/testimonial-reactions'
 import { Route as ApiTestimonialsRouteImport } from './routes/api/testimonials'
+import { Route as ApiTickwireStatusRouteImport } from './routes/api/tickwire-status'
 import { Route as ApiTrialStatusRouteImport } from './routes/api/trial-status'
 import { Route as LegalDisclaimerRouteImport } from './routes/legal/disclaimer'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
@@ -290,6 +291,11 @@ const ApiTestimonialsRoute = ApiTestimonialsRouteImport.update({
   path: '/api/testimonials',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTickwireStatusRoute = ApiTickwireStatusRouteImport.update({
+  id: '/api/tickwire-status',
+  path: '/api/tickwire-status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTrialStatusRoute = ApiTrialStatusRouteImport.update({
   id: '/api/trial-status',
   path: '/api/trial-status',
@@ -386,6 +392,7 @@ export interface FileRoutesByFullPath {
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
+  '/api/tickwire-status': typeof ApiTickwireStatusRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -440,6 +447,7 @@ export interface FileRoutesByTo {
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
+  '/api/tickwire-status': typeof ApiTickwireStatusRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -498,6 +506,7 @@ export interface FileRoutesById {
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
+  '/api/tickwire-status': typeof ApiTickwireStatusRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -556,6 +565,7 @@ export interface FileRouteTypes {
     | '/api/telegram'
     | '/api/testimonial-reactions'
     | '/api/testimonials'
+    | '/api/tickwire-status'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -610,6 +620,7 @@ export interface FileRouteTypes {
     | '/api/telegram'
     | '/api/testimonial-reactions'
     | '/api/testimonials'
+    | '/api/tickwire-status'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -667,6 +678,7 @@ export interface FileRouteTypes {
     | '/api/telegram'
     | '/api/testimonial-reactions'
     | '/api/testimonials'
+    | '/api/tickwire-status'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -720,6 +732,7 @@ export interface RootRouteChildren {
   ApiTelegramRoute: typeof ApiTelegramRoute
   ApiTestimonialReactionsRoute: typeof ApiTestimonialReactionsRoute
   ApiTestimonialsRoute: typeof ApiTestimonialsRoute
+  ApiTickwireStatusRoute: typeof ApiTickwireStatusRoute
   ApiTrialStatusRoute: typeof ApiTrialStatusRoute
   LegalDisclaimerRoute: typeof LegalDisclaimerRoute
   LegalPrivacyRoute: typeof LegalPrivacyRoute
@@ -1045,6 +1058,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTestimonialsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tickwire-status': {
+      id: '/api/tickwire-status'
+      path: '/api/tickwire-status'
+      fullPath: '/api/tickwire-status'
+      preLoaderRoute: typeof ApiTickwireStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/trial-status': {
       id: '/api/trial-status'
       path: '/api/trial-status'
@@ -1204,6 +1224,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTelegramRoute: ApiTelegramRoute,
   ApiTestimonialReactionsRoute: ApiTestimonialReactionsRoute,
   ApiTestimonialsRoute: ApiTestimonialsRoute,
+  ApiTickwireStatusRoute: ApiTickwireStatusRoute,
   ApiTrialStatusRoute: ApiTrialStatusRoute,
   LegalDisclaimerRoute: LegalDisclaimerRoute,
   LegalPrivacyRoute: LegalPrivacyRoute,

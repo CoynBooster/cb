@@ -4,6 +4,7 @@ import { TradingAiStatus } from "./TradingAiStatus";
 import { AccountActions } from "./AccountActions";
 import { MonitorOverview } from "./MonitorOverview";
 import { AdminMonitorSetup } from "./AdminMonitorSetup";
+import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CreditCard, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
@@ -212,6 +213,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         </section>}
         {tab === "ai" && <TradingAiStatus preview={preview} />}
         {tab === "connection" && <div className="space-y-5 cb-fade-in">
+          <TickwireReadOnlyStatus preview={preview} />
           <section className="cw-panel">
             <h2>Your VPS &amp; MQ5 Tokens (Safe &amp; Preserved)</h2>
             <p className="cw-help">Your existing tokens in the database are <strong>never deleted</strong> by website updates. If your Python Windows VPS worker is already connected, you do <strong>not</strong> need to generate a new MQ5 token — only generate a new token if you want to rotate credentials.</p>
