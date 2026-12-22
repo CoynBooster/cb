@@ -11,10 +11,35 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [error, setError] = useState(""); const [message, setMessage] = useState("");
   const [googleEnabled, setGoogleEnabled] = useState(false);
   useEffect(() => { let active = true; fetch("/api/cb/auth/settings").then((r) => r.json()).then((value) => { if (active) setGoogleEnabled(value.googleEnabled === true); }).catch(() => {}); return () => { active = false; }; }, []);
-  async function google() {
-    setBusy(true); setError("");
+  const [inIframe, setInIframe] = useState(false);
+  useEffect(() => {
     try {
-      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/home` } });
+      setInIframe(window.self !== window.top);
+    } catch {
+      setInIframe(true);
+    }
+  }, []);
+  async function google() {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const redirectTo = `${window.location.origin}/home`;
+      if (inIframe) {
+        const { data, error } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo, skipBrowserRedirect: true },
+        });
+        if (error) throw error;
+        if (!data?.url) throw new Error("Google sign-in URL was not returned.");
+        const opened = window.open(data.url, "_blank", "noopener,noreferrer");
+        if (!opened) {
+          setError("Popup was blocked. Open this preview in a new browser tab to use Google sign-in, or sign in with email below.");
+        } else {
+          setMessage("Google sign-in opened in a new browser tab. Finish signing in there to open Coyn Booster.");
+        }
+        setBusy(false);
+        return;
+      }
+      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo } });
       if (error) throw error;
     } catch (error) { setError(error instanceof Error ? error.message : "Google sign-in is unavailable."); setBusy(false); }
   }
