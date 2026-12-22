@@ -65,7 +65,18 @@ def analyze_m1(candles, now_ms):
     if atr <= 0:
         return wait("No measurable volatility.")
     prior = candles[-11:-1]
-    # Closed-bar breakout + trend alignment. RSI rejects exhausted extremes.
+    prev = candles[-2]
+    prev2 = candles[-3]
+    prior_high = max(c["high"] for c in prior)
+    prior_low = min(c["low"] for c in prior)
+    body = abs(last["close"] - last["open"])
+    rng = max(last["high"] - last["low"], 1e-9)
+    body_ratio = body / rng
+    upper_wick = last["high"] - max(last["open"], last["close"])
+    lower_wick = min(last["open"], last["close"]) - last["low"]
+
+    # Preserve the existing deterministic research baseline until the uploaded
+    # source rules and chart definitions complete the staged review/backtest.
     side = "BUY" if fast > slow and last["close"] > max(c["high"] for c in prior) and 50 < rsi < 80 else "SELL" if fast < slow and last["close"] < min(c["low"] for c in prior) and 20 < rsi < 50 else "WAIT"
     return {"signal": side, "reason": "Closed M1 breakout with EMA alignment and RSI filter." if side != "WAIT" else "No aligned closed-bar breakout; no trade.", "atr": atr, "ema9": fast, "ema21": slow, "rsi14": rsi, "barTime": last["time"]}
 

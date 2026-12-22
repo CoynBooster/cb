@@ -170,24 +170,21 @@ export function CBSupportQuickActions() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="divide-y divide-white/10">
         {emailTopics.map((topic) => (
           <a
             key={topic.label}
             href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(topic.subject)}&body=${topic.body}`}
-            className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-black/50 p-4 transition hover:border-red-500/50 hover:bg-red-950/20"
+            className="group flex items-center justify-between gap-3 py-3 text-left transition hover:text-white"
           >
-            <div>
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-red-500/15 text-red-400">
-                <Mail className="h-4 w-4" />
-              </span>
-              <p className="mt-3 text-sm font-semibold text-white group-hover:text-red-300">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white group-hover:text-red-300">
                 {topic.label}
               </p>
-              <p className="mt-1 text-[11px] leading-4 text-zinc-400">{topic.desc}</p>
+              <p className="mt-0.5 text-xs text-zinc-400">{topic.desc}</p>
             </div>
-            <span className="mt-3 text-[11px] font-semibold text-red-400">
-              Email {SUPPORT_EMAIL} →
+            <span className="shrink-0 text-xs font-semibold text-red-400 group-hover:underline">
+              {SUPPORT_EMAIL} →
             </span>
           </a>
         ))}

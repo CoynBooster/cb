@@ -13,7 +13,107 @@ export const EXECUTION_MODE_DDL = `CREATE TABLE IF NOT EXISTS public.cb_owner_ex
   mode text NOT NULL DEFAULT 'standard_scalping' CHECK (mode IN ('standard_scalping', 'hft_tick')),
   updated_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE public.cb_owner_execution_modes ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cb_owner_execution_modes FROM anon, authenticated;`;
+REVOKE ALL ON public.cb_owner_execution_modes FROM anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.cb_site_trade_policy (
+  id integer PRIMARY KEY CHECK (id = 1),
+  default_lot_size numeric(8, 2) NOT NULL DEFAULT 0.05 CHECK (default_lot_size BETWEEN 0.01 AND 5.00),
+  max_orders integer NOT NULL DEFAULT 1 CHECK (max_orders BETWEEN 1 AND 10),
+  high_lot_warning_threshold numeric(8, 2) NOT NULL DEFAULT 0.05 CHECK (high_lot_warning_threshold BETWEEN 0.01 AND 2.00),
+  currency_targets jsonb NOT NULL DEFAULT '{"USD":5.8,"ZAR":105,"INR":490,"NGN":9200,"GBP":4.6,"EUR":5.35}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO public.cb_site_trade_policy(id) VALUES(1) ON CONFLICT DO NOTHING;
+ALTER TABLE public.cb_site_trade_policy ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cb_site_trade_policy FROM anon, authenticated;`;
+
+export const DEFAULT_CURRENCY_TARGETS: Record<string, number> = {
+  USD: 5.8,
+  ZAR: 105,
+  INR: 490,
+  NGN: 9200,
+  GBP: 4.6,
+  EUR: 5.35,
+};
+
+export interface TradePolicy {
+  defaultLotSize: number;
+  maxOrders: number;
+  highLotWarningThreshold: number;
+  currencyTargets: Record<string, number>;
+  updatedAt: string | null;
+}
+
+export const tradePolicyPatchSchema = z.object({
+  defaultLotSize: z.number().min(0.01).max(5).optional(),
+  maxOrders: z.number().int().min(1).max(10).optional(),
+  highLotWarningThreshold: z.number().min(0.01).max(2).optional(),
+  currencyTargets: z.record(z.string().regex(/^[A-Z]{3,5}$/), z.number().min(0).max(10000000)).optional(),
+}).strict();
+
+function normalizeCurrencyTargets(raw: unknown): Record<string, number> {
+  const merged: Record<string, number> = { ...DEFAULT_CURRENCY_TARGETS };
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const code = k.trim().toUpperCase();
+      const num = Number(v);
+      if (/^[A-Z]{3,5}$/.test(code) && Number.isFinite(num) && num >= 0 && num <= 10000000) {
+        merged[code] = Math.round(num * 100) / 100;
+      }
+    }
+  }
+  return merged;
+}
+
+export async function getTradePolicy(pool: pg.Pool): Promise<TradePolicy> {
+  const res = await pool.query(
+    `SELECT default_lot_size, max_orders, high_lot_warning_threshold, currency_targets, updated_at
+     FROM public.cb_site_trade_policy WHERE id=1`,
+  );
+  const row = res.rows[0];
+  return {
+    defaultLotSize: Number(row?.default_lot_size) || 0.05,
+    maxOrders: Number(row?.max_orders) || 1,
+    highLotWarningThreshold: Number(row?.high_lot_warning_threshold) || 0.05,
+    currencyTargets: normalizeCurrencyTargets(row?.currency_targets),
+    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
+  };
+}
+
+export async function updateTradePolicy(
+  pool: pg.Pool,
+  patch: z.infer<typeof tradePolicyPatchSchema>,
+): Promise<TradePolicy> {
+  const cur = await getTradePolicy(pool);
+  const nextLot = patch.defaultLotSize !== undefined ? Math.round(patch.defaultLotSize * 100) / 100 : cur.defaultLotSize;
+  const nextMaxOrders = patch.maxOrders !== undefined ? patch.maxOrders : cur.maxOrders;
+  const nextThreshold =
+    patch.highLotWarningThreshold !== undefined
+      ? Math.round(patch.highLotWarningThreshold * 100) / 100
+      : cur.highLotWarningThreshold;
+  const nextTargets = patch.currencyTargets
+    ? normalizeCurrencyTargets({ ...cur.currencyTargets, ...patch.currencyTargets })
+    : cur.currencyTargets;
+
+  const res = await pool.query(
+    `UPDATE public.cb_site_trade_policy
+     SET default_lot_size=$1,
+         max_orders=$2,
+         high_lot_warning_threshold=$3,
+         currency_targets=$4::jsonb,
+         updated_at=now()
+     WHERE id=1
+     RETURNING default_lot_size, max_orders, high_lot_warning_threshold, currency_targets, updated_at`,
+    [nextLot, nextMaxOrders, nextThreshold, JSON.stringify(nextTargets)],
+  );
+  const row = res.rows[0];
+  return {
+    defaultLotSize: Number(row?.default_lot_size) || nextLot,
+    maxOrders: Number(row?.max_orders) || nextMaxOrders,
+    highLotWarningThreshold: Number(row?.high_lot_warning_threshold) || nextThreshold,
+    currencyTargets: normalizeCurrencyTargets(row?.currency_targets),
+    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
 
 export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {
   id: ExecutionMode;

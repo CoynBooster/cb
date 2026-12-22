@@ -1,5 +1,5 @@
 import { SESSION_DDL } from "./scalping-session.server";
-import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, executionModeSchema, getOwnerExecutionMode, setOwnerExecutionMode } from "./execution-mode.server";
+import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, executionModeSchema, getOwnerExecutionMode, getTradePolicy, setOwnerExecutionMode, tradePolicyPatchSchema, updateTradePolicy } from "./execution-mode.server";
 import {
   SUBSCRIPTIONS_DDL,
   confirmPaystackCallback,
@@ -253,6 +253,16 @@ export async function siteApi(request: Request): Promise<Response> {
           return json({ ...saved, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
       }
+      if (path === "/api/cb/owner/trade-policy") {
+        if (request.method === "GET") {
+          return json(await getTradePolicy(database()));
+        }
+        if (request.method === "PATCH") {
+          const input = tradePolicyPatchSchema.safeParse(await request.json().catch(() => null));
+          if (!input.success) return json({ error: "Invalid trade policy values." }, 400);
+          return json(await updateTradePolicy(database(), input.data));
+        }
+      }
       if (path === "/api/cb/owner/overview" && request.method === "GET" && admin) {
         const users = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
         if (users.error) throw users.error;
@@ -348,6 +358,11 @@ export async function siteApi(request: Request): Promise<Response> {
       const plan = await getMemberPlanStatus(database(), owner, siteOwner, controls);
       return json({ plan, controls, plans: getDisplayPlans() });
     } catch { return json({ error: "Billing status is temporarily unavailable." }, 503); }
+  }
+  if (path === "/api/cb/client/trade-policy" && request.method === "GET") {
+    try {
+      return json(await getTradePolicy(database()));
+    } catch { return json({ error: "Trade policy is temporarily unavailable." }, 503); }
   }
   if (path === "/api/cb/billing/checkout" && request.method === "POST") {
     try {

@@ -2,6 +2,8 @@
 
 **Update:** a recorded gold January2023 sample has now run. See [actual results](research/recorded-gold-sample/REPORT.md), including zero trades for$10 and losses for$500. Earlier no-data statements below describe the initial foundation status, not the newest run. Multi-year/BTC acceptance remains incomplete.
 
+**Stage 1 data-source check (2026-12-22):** the owner approved continuing Stage 1. This workspace currently contains no multi-year market tick CSV/CSV.GZ/Parquet files; the January 2023 gold sample remains the only recorded-price run. Dukascopy's public browser widget exports one side (BID or ASK) as OHLCV rather than paired millisecond bid/ask ticks, its separate S3 history requires AWS Requester Pays credentials (not configured or charged), and MT5 `copy_ticks_range` requires the local Windows terminal. Stage 1 remains blocked on a licensed multi-year tick dataset and verified historical cost scenarios.
+
 ## Latest owner mandate
 
 XAUUSD from 2015 and BTCUSD from 2017, M1/M5, deterministic rules (NO AI API key for trade decisions). Stages must run in order: data/backtester, strategies, independent confluence, demo bot, prop section; show results and wait for OK at every stage. Current work is **Stage1 only**, not 200 strategies or complete robot. Full requested future scope: [SCALPING-ACCEPTANCE-SPEC.md](SCALPING-ACCEPTANCE-SPEC.md). Full instructions: [research/scalping/README.md](../research/scalping/README.md).
