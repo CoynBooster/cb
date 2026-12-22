@@ -159,6 +159,8 @@ export function MemberWorkspace({
       tier: "free" | "pro";
       trialRemainingSeconds: number;
       trialLimitSeconds: number;
+      trialCreditsRemaining: number;
+      trialCreditsTotal: number;
       trialCooldownUntil: string | null;
       trialExhausted: boolean;
       canRunBot: boolean;
@@ -170,9 +172,17 @@ export function MemberWorkspace({
       freeTrialMinutes: number;
       freeTrialCooldownHours: number;
     };
-    plans: { id: string; name: string; priceUsd: number; priceZar: number; billingCurrency: string }[];
+    plans: {
+      id: "lite" | "pro" | "unlimited";
+      name: string;
+      priceUsd: number;
+      priceZar: number;
+      durationLabel: string;
+      billingCurrency: string;
+      popular?: boolean;
+    }[];
   } | null>(null);
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState("");
 
   const refreshBilling = useCallback(async () => {
@@ -183,19 +193,33 @@ export function MemberWorkspace({
     } catch { /* Non-fatal if billing endpoint is momentarily unreachable. */ }
   }, [preview]);
 
-  async function startProCheckout() {
+  async function startProCheckout(planId: "lite" | "pro" | "unlimited" = "pro") {
     if (preview) return;
-    setCheckoutBusy(true);
+    setCheckoutBusy(planId);
     setCheckoutError("");
     try {
-      const r = await memberFetch(api("/billing/checkout"), { method: "POST" });
+      const r = await memberFetch(api("/billing/checkout"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId }),
+      });
       const data = await r.json();
       if (!r.ok || !data.authorizationUrl) throw new Error(data.error || "Could not start Paystack ZAR checkout.");
       window.location.href = data.authorizationUrl;
     } catch (err) {
       setCheckoutError(err instanceof Error ? err.message : "Could not start Paystack checkout.");
-      setCheckoutBusy(false);
+      setCheckoutBusy(null);
     }
+  }
+
+  function formatCooldown(untilIso: string | null): string | null {
+    if (!untilIso) return null;
+    const diff = Math.max(0, Math.floor((Date.parse(untilIso) - clock) / 1000));
+    if (diff <= 0) return "Resetting now...";
+    const h = Math.floor(diff / 3600);
+    const m = Math.floor((diff % 3600) / 60);
+    const s = diff % 60;
+    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
   }
 
   const connected = !preview && account.connected && account.bridgeLive;
@@ -601,7 +625,7 @@ export function MemberWorkspace({
                 <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                           billing.plan.tier === "pro"
                             ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
@@ -610,8 +634,13 @@ export function MemberWorkspace({
                           {billing.plan.tier === "pro" ? "Pro Plan Active" : "Free Trial"}
                         </span>
                         {billing.plan.tier === "free" && billing.controls.freeTrialEnabled && (
-                          <span className="font-mono text-xs text-zinc-300">
-                            {Math.ceil(billing.plan.trialRemainingSeconds / 60)}m / {billing.controls.freeTrialMinutes}m left
+                          <span className="font-mono text-xs font-semibold text-white">
+                            {billing.plan.trialCreditsRemaining} / {billing.plan.trialCreditsTotal} Credits
+                          </span>
+                        )}
+                        {billing.plan.tier === "free" && billing.plan.trialCooldownUntil && (
+                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-200">
+                            Resets in {formatCooldown(billing.plan.trialCooldownUntil)}
                           </span>
                         )}
                       </div>
@@ -620,29 +649,45 @@ export function MemberWorkspace({
                           ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
                           : billing.plan.blockReason
                             ? billing.plan.blockReason
-                            : `Cumulative ${billing.controls.freeTrialMinutes}-minute Free Trial — resets automatically every ${billing.controls.freeTrialCooldownHours} hours after use.`}
+                            : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) — resets automatically every ${billing.controls.freeTrialCooldownHours}h after use.`}
                       </p>
                     </div>
-
-                    {billing.plan.tier === "free" && (
-                      billing.controls.subscriptionsPaused ? (
-                        <span className="rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-zinc-400">
-                          Subscriptions Paused
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={checkoutBusy}
-                          onClick={() => void startProCheckout()}
-                          className="min-h-10 rounded-xl bg-red-600 px-4 text-xs font-bold text-white shadow-[0_0_20px_-6px_rgba(239,68,68,0.8)] transition hover:bg-red-500 disabled:opacity-50"
-                        >
-                          {checkoutBusy
-                            ? "Opening Paystack..."
-                            : `Upgrade to Pro · $${billing.plans[0]?.priceUsd ?? 45} / R${billing.plans[0]?.priceZar ?? 833} (ZAR)`}
-                        </button>
-                      )
-                    )}
                   </div>
+
+                  {billing.plan.tier === "free" && (
+                    billing.controls.subscriptionsPaused ? (
+                      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-zinc-400">
+                        Subscriptions are temporarily paused by the administrator.
+                      </p>
+                    ) : (
+                      <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                        {billing.plans.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            disabled={checkoutBusy !== null}
+                            onClick={() => void startProCheckout(p.id)}
+                            className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                              p.popular
+                                ? "border-red-500/60 bg-gradient-to-b from-red-600/20 to-black/60 hover:border-red-400"
+                                : "border-white/15 bg-black/45 hover:border-red-500/45"
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-white">{p.name}</span>
+                              <span className="text-[10px] font-semibold text-zinc-400">{p.durationLabel}</span>
+                            </div>
+                            <p className="mt-1.5 font-display text-base font-bold text-white">
+                              R{p.priceZar.toLocaleString()} <span className="text-xs font-normal text-zinc-400">(~${p.priceUsd})</span>
+                            </p>
+                            <span className="mt-1 text-[10px] font-semibold text-red-300">
+                              {checkoutBusy === p.id ? "Opening Paystack..." : "Pay in ZAR →"}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  )}
                   {checkoutError && (
                     <p role="alert" className="mt-3 text-xs text-red-300">{checkoutError}</p>
                   )}

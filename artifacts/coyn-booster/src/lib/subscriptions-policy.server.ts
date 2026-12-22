@@ -37,11 +37,27 @@ export interface SiteControls {
   freeTrialCooldownHours: number;
 }
 
+export type PaidPlanId = "lite" | "pro" | "unlimited";
+
+export interface DisplayPlan {
+  id: PaidPlanId;
+  name: string;
+  priceZar: number;
+  priceUsd: number;
+  durationLabel: string;
+  durationDays: number;
+  billingCurrency: "ZAR";
+  popular?: boolean;
+  features: string[];
+}
+
 export interface MemberPlanStatus {
   tier: "free" | "pro";
   trialUsedSeconds: number;
   trialLimitSeconds: number;
   trialRemainingSeconds: number;
+  trialCreditsRemaining: number;
+  trialCreditsTotal: number;
   trialCooldownUntil: string | null;
   trialExhausted: boolean;
   canRunBot: boolean;
@@ -127,6 +143,8 @@ export async function getMemberPlanStatus(
       trialUsedSeconds: 0,
       trialLimitSeconds: limitSeconds,
       trialRemainingSeconds: limitSeconds,
+      trialCreditsRemaining: 100,
+      trialCreditsTotal: 100,
       trialCooldownUntil: null,
       trialExhausted: false,
       canRunBot: true,
@@ -152,6 +170,8 @@ export async function getMemberPlanStatus(
       trialUsedSeconds: 0,
       trialLimitSeconds: limitSeconds,
       trialRemainingSeconds: limitSeconds,
+      trialCreditsRemaining: 100,
+      trialCreditsTotal: 100,
       trialCooldownUntil: null,
       trialExhausted: false,
       canRunBot: true,
@@ -183,14 +203,17 @@ export async function getMemberPlanStatus(
       trialUsedSeconds: used,
       trialLimitSeconds: limitSeconds,
       trialRemainingSeconds: 0,
+      trialCreditsRemaining: 0,
+      trialCreditsTotal: 100,
       trialCooldownUntil: null,
       trialExhausted: true,
       canRunBot: false,
-      blockReason: "Free Trial is currently paused by the administrator. Upgrade to Pro to run the robot.",
+      blockReason: "Free Trial is currently turned off by the administrator. Choose a plan to run the robot.",
     };
   }
 
   const remaining = Math.max(0, limitSeconds - used);
+  const creditsRemaining = limitSeconds > 0 ? Math.max(0, Math.min(100, Math.ceil((remaining / limitSeconds) * 100))) : 0;
   const inCooldown = Boolean(cooldownUntil && cooldownUntil.getTime() > now.getTime());
   const exhausted = inCooldown || remaining <= 0;
 
@@ -199,11 +222,13 @@ export async function getMemberPlanStatus(
     trialUsedSeconds: used,
     trialLimitSeconds: limitSeconds,
     trialRemainingSeconds: remaining,
+    trialCreditsRemaining: exhausted ? 0 : creditsRemaining,
+    trialCreditsTotal: 100,
     trialCooldownUntil: cooldownUntil ? cooldownUntil.toISOString() : null,
     trialExhausted: exhausted,
     canRunBot: !exhausted,
     blockReason: exhausted
-      ? `Free Trial credits used (${cfg.freeTrialMinutes} min). Wait ${cfg.freeTrialCooldownHours} hours for your automatic reset, or upgrade to Pro.`
+      ? `You ran out of your 100 Free Trial credits. Wait ${cfg.freeTrialCooldownHours} hours for automatic reset, or upgrade to a paid plan.`
       : null,
   };
 }
@@ -251,23 +276,50 @@ export async function setMemberTier(
   );
 }
 
-export function getDisplayPlans() {
+export function getDisplayPlans(): DisplayPlan[] {
   const zarRate = getZarRate();
-  const proUsd = PLAN_PRICES_USD.pro;
-  const proZar = Math.round(proUsd * zarRate);
   return [
     {
-      id: "pro" as const,
-      name: "Coyn Booster Pro",
-      priceUsd: proUsd,
-      priceZar: proZar,
-      billingCurrency: "ZAR" as const,
-      interval: "Monthly",
+      id: "lite",
+      name: "LITE",
+      priceZar: 1000,
+      priceUsd: Math.round(1000 / zarRate),
+      durationLabel: "1 month",
+      durationDays: 30,
+      billingCurrency: "ZAR",
       features: [
-        "Unlimited Coyn Booster robot sessions (no 5-hour cooldown)",
-        "Live 6-Family Price-Action Confluence Market Scanner",
-        "Custom lot size, risk caps, and optional session profit target",
+        "1 month full Coyn Booster robot access",
+        "No 5-hour Free Trial cooldown",
+        "Live 6-Family Price-Action Confluence Scanner",
+      ],
+    },
+    {
+      id: "pro",
+      name: "PRO",
+      priceZar: 2500,
+      priceUsd: Math.round(2500 / zarRate),
+      durationLabel: "2 months 5 days",
+      durationDays: 65,
+      billingCurrency: "ZAR",
+      popular: true,
+      features: [
+        "2 months 5 days full Coyn Booster robot access",
+        "No cooldowns + custom lot & session target controls",
         "Priority Telegram & Email support",
+      ],
+    },
+    {
+      id: "unlimited",
+      name: "UNLIMITED",
+      priceZar: 10000,
+      priceUsd: Math.round(10000 / zarRate),
+      durationLabel: "6 months",
+      durationDays: 180,
+      billingCurrency: "ZAR",
+      features: [
+        "6 months uninterrupted Coyn Booster access",
+        "All robot features + priority support",
+        "Best long-term value",
       ],
     },
   ];
@@ -278,20 +330,46 @@ export async function startPaystackProCheckout(params: {
   userId: string;
   email: string;
   origin: string;
+  planId?: PaidPlanId;
 }) {
   const cfg = await getSiteControls(params.db);
   if (cfg.subscriptionsPaused) {
     throw new Error("Subscriptions are temporarily paused by the administrator.");
   }
+  const plans = getDisplayPlans();
+  const chosen = plans.find((p) => p.id === (params.planId ?? "pro")) ?? plans[1];
+  const secretKey = process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY_TEST;
+  if (!secretKey || (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("sk_live_"))) {
+    throw new Error("Paystack secret key is not configured on this server.");
+  }
   const appUrl = (process.env.APP_URL || params.origin || "https://cb-3gcb.onrender.com").replace(/\/+$/, "");
-  const reference = `cb_pro_${params.userId.slice(0, 8)}_${Date.now()}`;
-  const init = await initializeTransaction({
-    email: params.email,
-    product: "pro",
-    reference,
-    callbackUrl: `${appUrl}/payment/callback`,
-    metadata: { userId: params.userId, product: "pro", chargedCurrency: "ZAR" },
+  const reference = `cb_${chosen.id}_${params.userId.slice(0, 8)}_${Date.now()}`;
+  const res = await fetch("https://api.paystack.co/transaction/initialize", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      email: params.email,
+      amount: chosen.priceZar * 100,
+      currency: "ZAR",
+      reference,
+      callback_url: `${appUrl}/payment/callback`,
+      metadata: {
+        userId: params.userId,
+        planId: chosen.id,
+        durationDays: chosen.durationDays,
+        priceZar: chosen.priceZar,
+        chargedCurrency: "ZAR",
+      },
+    }),
   });
+  const init = (await res.json()) as {
+    status: boolean;
+    message?: string;
+    data?: { authorization_url: string; reference: string };
+  };
   if (!init.status || !init.data?.authorization_url) {
     throw new Error(init.message || "Paystack checkout could not be initialized.");
   }

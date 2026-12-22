@@ -352,8 +352,11 @@ export async function siteApi(request: Request): Promise<Response> {
   if (path === "/api/cb/billing/checkout" && request.method === "POST") {
     try {
       if (!data.user.email) return json({ error: "Account email is required for Paystack checkout." }, 400);
+      const body = await request.json().catch(() => ({}));
+      const planParse = z.object({ planId: z.enum(["lite", "pro", "unlimited"]).optional() }).safeParse(body ?? {});
+      const planId = planParse.success ? planParse.data.planId : "pro";
       const origin = new URL(request.url).origin;
-      const checkout = await startPaystackProCheckout({ db: database(), userId: owner, email: data.user.email, origin });
+      const checkout = await startPaystackProCheckout({ db: database(), userId: owner, email: data.user.email, origin, planId });
       return json(checkout);
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : "Could not start Paystack ZAR checkout." }, 400);

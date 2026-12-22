@@ -109,19 +109,37 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           <p className="cw-help">
             Plans display both USD and ZAR together so international and South African traders know the exact price, while Paystack always processes checkout in <strong>ZAR</strong>. Administrators always keep full access without buying a plan.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <article className="rounded-2xl border border-white/15 bg-black/40 p-5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Free Trial Tier</p>
-              <h3 className="mt-1 text-xl font-bold text-white">$0 / R0</h3>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Free Trial</p>
+              <h3 className="mt-1 text-lg font-bold text-white">100 Credits</h3>
+              <p className="mt-1 text-[11px] text-zinc-400">1 hr runtime · 5 hr auto-reset</p>
               <p className="mt-2 text-xs leading-5 text-zinc-300">
-                Includes 60 minutes (1 hour) of cumulative robot runtime (e.g. 10m + 10m sessions), followed by an automatic 5-hour cooldown reset. You can turn Free Trial ON or OFF anytime under Users &amp; Access.
+                Cumulative 1-hour usage with live cooldown timer. Toggle ON/OFF anytime under Users &amp; Access.
               </p>
             </article>
-            <article className="rounded-2xl border border-red-500/45 bg-gradient-to-b from-[#1a0c10] to-[#0d0d11] p-5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">Paid Tier · Paystack ZAR</p>
-              <h3 className="mt-1 text-xl font-bold text-white">$45 / R833 <span className="text-xs font-normal text-zinc-400">/ month (billed in ZAR)</span></h3>
+            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">LITE · 1 Month</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R1,000 <span className="text-xs font-normal text-zinc-400">(~$54)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
               <p className="mt-2 text-xs leading-5 text-zinc-300">
-                Unlimited robot sessions with no 5-hour cooldown, live 6-family confluence scanner, and optional Under Construction bypass when enabled by Admin.
+                Full 1-month robot access with no 5-hour cooldown.
+              </p>
+            </article>
+            <article className="rounded-2xl border border-red-500/45 bg-gradient-to-b from-[#1a0c10] to-[#0d0d11] p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">PRO · 2 Months 5 Days</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R2,500 <span className="text-xs font-normal text-zinc-400">(~$135)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                2 months 5 days access + priority support &amp; optional Under Construction bypass.
+              </p>
+            </article>
+            <article className="rounded-2xl border border-amber-500/35 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">UNLIMITED · 6 Months</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R10,000 <span className="text-xs font-normal text-zinc-400">(~$541)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                6 months uninterrupted full robot access and priority support.
               </p>
             </article>
           </div>
