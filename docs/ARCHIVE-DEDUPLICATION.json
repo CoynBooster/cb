@@ -556,7 +556,8 @@
   {
     "removed": ".migration-backup/src/lib/paystack.server.ts",
     "authoritative": "artifacts/coyn-booster/src/lib/paystack.server.ts",
-    "sha256": "47726df7c01a555d6588fbb4fc2bc7fba2fc7e0e563728b0295848d374c4d3c2"
+    "sha256": "47726df7c01a555d6588fbb4fc2bc7fba2fc7e0e563728b0295848d374c4d3c2",
+    "authoritativeSha256": "f09591df93196b8e653741ac167309f8d912d6d3a6d5d52fe85a96b2c28370c7"
   },
   {
     "removed": ".migration-backup/src/lib/scan-engine.server.ts",

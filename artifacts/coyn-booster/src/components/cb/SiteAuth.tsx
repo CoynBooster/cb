@@ -23,13 +23,25 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
   const [paused, setPaused] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState(
+    "Coyn Booster is currently under construction. We will be back shortly.",
+  );
   useEffect(() => {
     let active = true;
     async function check() {
       try {
         const status = await fetch("/api/cb/site/availability").then((r) => r.json());
+        if (active && typeof status.maintenanceMessage === "string" && status.maintenanceMessage.trim()) {
+          setMaintenanceMessage(status.maintenanceMessage);
+        }
         let exempt = false;
-        if (status.maintenance && user) { const res = await memberFetch("/api/cb/account/access"); const access = await res.json(); exempt = res.ok && ["owner", "admin"].includes(access.role); }
+        if (status.maintenance && user) {
+          const res = await memberFetch("/api/cb/account/access");
+          const access = await res.json();
+          const isAdmin = res.ok && ["owner", "admin"].includes(access.role);
+          const isProAllowed = res.ok && status.maintenanceAllowPro === true && access.tier === "pro";
+          exempt = isAdmin || isProAllowed;
+        }
         if (active) setPaused(status.maintenance === true && !exempt);
       } catch { /* Server-side APIs independently enforce availability. */ }
     }
@@ -37,8 +49,23 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
     return () => { active = false; window.clearInterval(timer); };
   }, [user?.id]);
   const path = typeof window === "undefined" ? "" : window.location.pathname;
-  const authPath = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/cb-control-10111-no-access"].some((p) => path.startsWith(p));
-  return <AuthContext.Provider value={{ user, loading, refresh }}>{paused && !authPath ? <main style={{ minHeight: "100vh", background: "#050507", color: "white", padding: 32, fontFamily: "system-ui" }}><h1>We’ll be back shortly</h1><p>Coyn Booster is temporarily paused for maintenance.</p><a href="/sign-in" style={{ color: "#f87171" }}>Owner sign in</a></main> : children}</AuthContext.Provider>;
+  const authPath = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/cb-control-10111-no-access", "/payment/callback"].some((p) => path.startsWith(p));
+  return (
+    <AuthContext.Provider value={{ user, loading, refresh }}>
+      {paused && !authPath ? (
+        <main style={{ minHeight: "100vh", background: "#050507", color: "white", display: "grid", placeItems: "center", padding: 24, fontFamily: "system-ui" }}>
+          <section style={{ maxWidth: 460, width: "100%", borderRadius: 24, border: "1px solid rgba(239,68,68,0.35)", background: "#0d0d11", padding: 32, textAlign: "center" }}>
+            <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.18em", color: "#f87171", textTransform: "uppercase" }}>Under Construction</p>
+            <h1 style={{ marginTop: 10, fontSize: 26, fontWeight: 800 }}>We&apos;ll be back shortly</h1>
+            <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: "#a1a1aa" }}>{maintenanceMessage}</p>
+            <a href="/sign-in" style={{ display: "inline-block", marginTop: 22, padding: "10px 20px", borderRadius: 12, border: "1px solid rgba(239,68,68,0.45)", color: "#fca5a5", textDecoration: "none", fontSize: 13, fontWeight: 700 }}>
+              Admin / Pro Sign In
+            </a>
+          </section>
+        </main>
+      ) : children}
+    </AuthContext.Provider>
+  );
 }
 export const useSiteAuth = () => useContext(AuthContext);
 

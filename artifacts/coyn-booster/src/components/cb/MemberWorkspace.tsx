@@ -154,6 +154,49 @@ export function MemberWorkspace({
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerNotice, setWorkerNotice] = useState("");
   const [clock, setClock] = useState(0);
+  const [billing, setBilling] = useState<{
+    plan: {
+      tier: "free" | "pro";
+      trialRemainingSeconds: number;
+      trialLimitSeconds: number;
+      trialCooldownUntil: string | null;
+      trialExhausted: boolean;
+      canRunBot: boolean;
+      blockReason: string | null;
+    };
+    controls: {
+      subscriptionsPaused: boolean;
+      freeTrialEnabled: boolean;
+      freeTrialMinutes: number;
+      freeTrialCooldownHours: number;
+    };
+    plans: { id: string; name: string; priceUsd: number; priceZar: number; billingCurrency: string }[];
+  } | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+
+  const refreshBilling = useCallback(async () => {
+    if (preview) return;
+    try {
+      const r = await memberFetch(api("/billing/status"));
+      if (r.ok) setBilling(await r.json());
+    } catch { /* Non-fatal if billing endpoint is momentarily unreachable. */ }
+  }, [preview]);
+
+  async function startProCheckout() {
+    if (preview) return;
+    setCheckoutBusy(true);
+    setCheckoutError("");
+    try {
+      const r = await memberFetch(api("/billing/checkout"), { method: "POST" });
+      const data = await r.json();
+      if (!r.ok || !data.authorizationUrl) throw new Error(data.error || "Could not start Paystack ZAR checkout.");
+      window.location.href = data.authorizationUrl;
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : "Could not start Paystack checkout.");
+      setCheckoutBusy(false);
+    }
+  }
 
   const connected = !preview && account.connected && account.bridgeLive;
   const selectedRobot = robots.find((r) => r.id === selectedRobotId) ?? robots[0];
@@ -190,12 +233,13 @@ export function MemberWorkspace({
   useEffect(() => {
     setClock(Date.now());
     void refreshWorker();
+    void refreshBilling();
     const id = window.setInterval(() => {
       setClock(Date.now());
       void refreshWorker();
     }, 5000);
     return () => window.clearInterval(id);
-  }, [refreshWorker]);
+  }, [refreshWorker, refreshBilling]);
 
   useEffect(() => {
     if (preview) return;
@@ -551,6 +595,59 @@ export function MemberWorkspace({
                   )}
                 </div>
               </section>
+
+              {/* Plan & Free Trial Status Card */}
+              {billing && (
+                <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          billing.plan.tier === "pro"
+                            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                            : "border border-red-500/40 bg-red-500/15 text-red-300"
+                        }`}>
+                          {billing.plan.tier === "pro" ? "Pro Plan Active" : "Free Trial"}
+                        </span>
+                        {billing.plan.tier === "free" && billing.controls.freeTrialEnabled && (
+                          <span className="font-mono text-xs text-zinc-300">
+                            {Math.ceil(billing.plan.trialRemainingSeconds / 60)}m / {billing.controls.freeTrialMinutes}m left
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs text-zinc-400">
+                        {billing.plan.tier === "pro"
+                          ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
+                          : billing.plan.blockReason
+                            ? billing.plan.blockReason
+                            : `Cumulative ${billing.controls.freeTrialMinutes}-minute Free Trial — resets automatically every ${billing.controls.freeTrialCooldownHours} hours after use.`}
+                      </p>
+                    </div>
+
+                    {billing.plan.tier === "free" && (
+                      billing.controls.subscriptionsPaused ? (
+                        <span className="rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-zinc-400">
+                          Subscriptions Paused
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={checkoutBusy}
+                          onClick={() => void startProCheckout()}
+                          className="min-h-10 rounded-xl bg-red-600 px-4 text-xs font-bold text-white shadow-[0_0_20px_-6px_rgba(239,68,68,0.8)] transition hover:bg-red-500 disabled:opacity-50"
+                        >
+                          {checkoutBusy
+                            ? "Opening Paystack..."
+                            : `Upgrade to Pro · $${billing.plans[0]?.priceUsd ?? 45} / R${billing.plans[0]?.priceZar ?? 833} (ZAR)`}
+                        </button>
+                      )
+                    )}
+                  </div>
+                  {checkoutError && (
+                    <p role="alert" className="mt-3 text-xs text-red-300">{checkoutError}</p>
+                  )}
+                </section>
+              )}
 
               {/* Inline Live Market Scanner Preview */}
               <section className="rounded-2xl border border-red-500/30 bg-gradient-to-b from-[#150b0e] to-[#0e0e12] p-5">
