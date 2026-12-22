@@ -1,0 +1,789 @@
+{
+  "schemaVersion": 1,
+  "generatedUtc": "2026-12-22T00:00:00Z",
+  "googleDriveFolder": {
+    "name": "Coyn Booster Strategy Library",
+    "folderId": "1psIb7BwL_6_E4Q6o7uXR5M9zZuRnf0kx",
+    "url": "https://drive.google.com/drive/folders/1psIb7BwL_6_E4Q6o7uXR5M9zZuRnf0kx"
+  },
+  "totalSources": 31,
+  "independentExecutableFamilies": [
+    {
+      "id": "market_structure",
+      "name": "Market Structure & BOS/CHoCH",
+      "description": "3-bar fractal swings, candle-body close BOS/CHoCH, protected swing highs/lows, 50% dealing-range premium/discount."
+    },
+    {
+      "id": "liquidity_sweep",
+      "name": "Liquidity Sweep & Stop-Run Reversal",
+      "description": "Wick sweep beyond a prior fractal extreme with candle body closing back inside the level."
+    },
+    {
+      "id": "order_block_sd",
+      "name": "Order Block, FVG & Supply/Demand Zone",
+      "description": "Last opposing candle before impulsive displacement (OB/S&D) + 3-bar FVG/IFVG + directional confirmation close."
+    },
+    {
+      "id": "break_retest_crt",
+      "name": "Break & Retest / Candle Range (CRT)",
+      "description": "M5 candle-range sweep-and-close-inside or clean structural breakout + retest with directional close."
+    },
+    {
+      "id": "failure_wave_momentum",
+      "name": "Failure Wave & Momentum Impulse",
+      "description": "Minimum 2-bar corrective pullback taking longer than impulse, followed by resumption close."
+    },
+    {
+      "id": "measured_move_ote",
+      "name": "Measured Move & OTE (50%-79% Retracement)",
+      "description": "Retracement into 50%-79% discount/premium OTE zone of active M5 impulse leg with measured-move target."
+    }
+  ],
+  "deferredOrMethodologyFamilies": [
+    {
+      "id": "methodology_validation",
+      "name": "Validation Methodology",
+      "description": "Out-of-sample, cost-aware, anti-curve-fitting rules (Andrea Unger)."
+    },
+    {
+      "id": "cross_asset_smt",
+      "name": "Cross-Asset SMT Divergence",
+      "description": "Requires synchronized dual-symbol feed (e.g. NQ vs ES); deferred until multi-symbol engine support."
+    }
+  ],
+  "documents": [
+    {
+      "filename": "AMD_1797932626254.pdf",
+      "title": "AMD (Accumulation, Manipulation, Distribution)",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "break_retest_crt"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 4,
+      "bytes": 275394,
+      "sha256": "f6c1dab62a5253ed17e01fa98c6b503e2c0df2cbf69b2872e2ad21a4102ea6da",
+      "googleDrive": {
+        "fileId": "1WC3LwO8E-LiWd9kUtNsj3HKhphFbR-8E",
+        "webViewLink": "https://drive.google.com/file/d/1WC3LwO8E-LiWd9kUtNsj3HKhphFbR-8E/view?usp=drivesdk",
+        "size": 275394
+      },
+      "objectiveRules": [
+        "Accumulation range forms first, followed by a Manipulation false breakout (stop sweep) outside the range, then Distribution expansion in the opposite direction [PDF PAGE 1-4]."
+      ],
+      "automationGaps": [
+        "Short 4-page conceptual schematic; no numeric range duration, stop, or risk parameters."
+      ]
+    },
+    {
+      "filename": "Abraham_Perez_-_Nasdaq_ICT_and_Order_Flow_Scalping_Strategy_(1_1797932626086.pdf",
+      "title": "Nasdaq ICT & Order Flow Scalping Strategy (Abraham Perez / Chart Fanatics)",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "order_block_sd",
+        "break_retest_crt"
+      ],
+      "reviewStatus": "visually_reviewed_scan",
+      "pages": 24,
+      "bytes": 13051093,
+      "sha256": "0311aaea2d42c37c4c1c20fac49b71cae6d1b1691812ed58720d2fd43cd83cd8",
+      "googleDrive": {
+        "fileId": "1aw7f51cL41ZJ3ZztZQmMlbbm7iAQECql",
+        "webViewLink": "https://drive.google.com/file/d/1aw7f51cL41ZJ3ZztZQmMlbbm7iAQECql/view?usp=drivesdk",
+        "size": 13051093
+      },
+      "objectiveRules": [
+        "HTF context on Daily/4H; secondary structure confirmation on 1H/15m; execution on 5m/1m [PDF PAGE 3, 5, 6].",
+        "Three entry models: Inverted Fair Value Gap (IFVG), Change in State of Delivery (CISD), Break and Retest [PDF PAGE 6].",
+        "Two losses end the trading day; 50% partial at first technical target then stop to breakeven [PDF PAGE 13, 14, 21]."
+      ],
+      "automationGaps": [
+        "Requires Bookmap / real-time futures order-flow confirmation unavailable on standard MT5 CFD feeds [PDF PAGE 2].",
+        "Contains mixed editorial slides (Stage 1-4 stock moving-average text on p.7-8 and Dhesi examples on p.12-22); treat as discretionary reference."
+      ]
+    },
+    {
+      "filename": "Alchemist_MSNR_1797932626163.pdf",
+      "title": "Alchemist MSNR (Malaysian Support & Resistance)",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "break_retest_crt"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 41,
+      "bytes": 11629499,
+      "sha256": "68a0eed86c8c09dd5d5fe71890e1b11d1661c3dd3c2bccb16c209e62c8e96889",
+      "googleDrive": {
+        "fileId": "1uWXAFhjEkwJFGt27WH9QGNGuK0bL3NE2",
+        "webViewLink": "https://drive.google.com/file/d/1uWXAFhjEkwJFGt27WH9QGNGuK0bL3NE2/view?usp=drivesdk",
+        "size": 11629499
+      },
+      "objectiveRules": [
+        "Marks key HTF support/resistance flip levels (A/V-shape and engulfing S/R zones) and waits for LTF reaction.",
+        "Requires clean structural break before treating a zone as a flip level."
+      ],
+      "automationGaps": [
+        "Visual zone drawing and 'clean' level selection are discretionary; no fixed numeric stop or target distances."
+      ]
+    },
+    {
+      "filename": "Ali_Crooks_-_Trendline_Break_Pocket_Playbook_1797932626205.pdf",
+      "title": "Trendline Break Pocket Playbook (Ali Crooks)",
+      "primaryFamily": "failure_wave_momentum",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 13,
+      "bytes": 3700549,
+      "sha256": "1cfbb3d5832d176d206936221adce494dc9767d5ecc0639402a521f39b5fdd09",
+      "googleDrive": {
+        "fileId": "1nxd99pC_i8_a-du8BCt1JHMTUaWBLLAd",
+        "webViewLink": "https://drive.google.com/file/d/1nxd99pC_i8_a-du8BCt1JHMTUaWBLLAd/view?usp=drivesdk",
+        "size": 3700549
+      },
+      "objectiveRules": [
+        "Identifies counter-trend pullback trendline inside a dominant trend and enters on a clean break of the pullback trendline.",
+        "Invalidation placed beyond the pullback extreme; targets prior swing liquidity."
+      ],
+      "automationGaps": [
+        "Pullback trendline anchor selection is visual/discretionary without fixed pivot-width parameters."
+      ]
+    },
+    {
+      "filename": "Andrea_Unger_-_Mechanical_&_Automated_Trading_Strategy_Develop_1797932626299.pdf",
+      "title": "Mechanical & Automated Trading Strategy Development (Andrea Unger)",
+      "primaryFamily": "methodology_validation",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 30,
+      "bytes": 11850318,
+      "sha256": "f68048c6105663c9849c19dfc8eee2a0a714cc0a7aa88c7cd0c0faf35c04f269",
+      "googleDrive": {
+        "fileId": "1G8NiqJgcKCDQavT-YLoVPMDZsjMdQEsD",
+        "webViewLink": "https://drive.google.com/file/d/1G8NiqJgcKCDQavT-YLoVPMDZsjMdQEsD/view?usp=drivesdk",
+        "size": 11850318
+      },
+      "objectiveRules": [
+        "Validation methodology: build simple mechanical rules, test out-of-sample, include realistic spread/commission/slippage, avoid over-optimization and curve fitting."
+      ],
+      "automationGaps": [
+        "Methodology guide rather than a single-pair entry signal; governs our Stage 1-3 validation discipline."
+      ]
+    },
+    {
+      "filename": "Break-and-Retest-Trading-strategy_1797932811477.pdf",
+      "title": "Break and Retest Trading Strategy",
+      "primaryFamily": "break_retest_crt",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 9,
+      "bytes": 435769,
+      "sha256": "91086f051cc89b5417e45af126e664ef11fed4b0aabe4069ba695104c392c8e9",
+      "googleDrive": {
+        "fileId": "12SIOholLs6sPESvP41VrpSj2cAQDYB2y",
+        "webViewLink": "https://drive.google.com/file/d/12SIOholLs6sPESvP41VrpSj2cAQDYB2y/view?usp=drivesdk",
+        "size": 435769
+      },
+      "objectiveRules": [
+        "Identify support/resistance level, wait for breakout, wait for retest of broken level, confirm with reversal candle close (e.g., engulfing/hammer) [PDF PAGE 5-7].",
+        "Stop-loss beyond retested level; risk capped at 1-2% [PDF PAGE 4]."
+      ],
+      "automationGaps": [
+        "Subjective definition of 'significant' S/R and 'successful' retest; no fixed target formula."
+      ]
+    },
+    {
+      "filename": "Candace_-_NQ_Liquidity_Sweep_and_Reversal_Playbook_1797932811540.pdf",
+      "title": "NQ Liquidity Sweep & Reversal Playbook (Candace)",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 27,
+      "bytes": 7745630,
+      "sha256": "ffd62ed04252eea6cdded28538921804e9af8774aad428a4ba3e468ac18dbc40",
+      "googleDrive": {
+        "fileId": "1n-7JzwkcM3lOTyEGmUAiI9ttSHtc8FVU",
+        "webViewLink": "https://drive.google.com/file/d/1n-7JzwkcM3lOTyEGmUAiI9ttSHtc8FVU/view?usp=drivesdk",
+        "size": 7745630
+      },
+      "objectiveRules": [
+        "Map Daily/1H liquidity pools; wait for sweep of swing high/low, equal highs/lows, or session extreme [PDF PAGE 3, 6, 8].",
+        "Confirm reversal with FVG/IFVG displacement and candle-body close through FVG [PDF PAGE 9-12].",
+        "Minimum 1:2 risk-to-reward; stop beyond invalidation swing; daily loss limit [PDF PAGE 13, 17, 20]."
+      ],
+      "automationGaps": [
+        "Discretionary mapping of liquidity pools and visual evaluation of displacement speed."
+      ]
+    },
+    {
+      "filename": "Carles_Cluti_-_Candle_Range_Trading_Strategy_-_Chart_Fanatics_1797932811602.pdf",
+      "title": "Candle Range Trading Strategy (Carles Cluti / Chart Fanatics)",
+      "primaryFamily": "break_retest_crt",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 47,
+      "bytes": 16305015,
+      "sha256": "694407353daaa65d45cadb5d0f5bba5d49733430d5cdfaca45bbe1c9a066e63e",
+      "googleDrive": {
+        "fileId": "1CoATyrYAwYuHzdsCancb12oLZcshO6X8",
+        "webViewLink": "https://drive.google.com/file/d/1CoATyrYAwYuHzdsCancb12oLZcshO6X8/view?usp=drivesdk",
+        "size": 16305015
+      },
+      "objectiveRules": [
+        "HTF bias via candle ranges; bullish entry when price sweeps prior HTF candle low and closes back inside, confirmed by LTF order-block close [PDF PAGE 7, 14-16].",
+        "Stop beyond range sweep extreme; target opposite extreme of the range; minimum ~1R [PDF PAGE 17-18]."
+      ],
+      "automationGaps": [
+        "Discretionary alignment across monthly/weekly/daily/4H/1H/15m ranges."
+      ]
+    },
+    {
+      "filename": "Eagle_way_by_Bacardi_Fx_(3)_1797932811650.docx",
+      "title": "Eagle Way by Bacardi Fx",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "docx_extracted",
+      "pages": null,
+      "bytes": 1049749,
+      "sha256": "203e8e700971e323d3aa8a8df865b43f7dc89aacdb7b8a15530081d399c09095",
+      "googleDrive": {
+        "fileId": "1E5kx30idPu8VhQDtiFZmnFDJLj5bJqh0",
+        "webViewLink": "https://docs.google.com/document/d/1E5kx30idPu8VhQDtiFZmnFDJLj5bJqh0/edit?usp=drivesdk&ouid=101790040491660662394&rtpof=true&sd=true",
+        "size": 1049749
+      },
+      "objectiveRules": [
+        "Liquidity-based price-action notes focusing on stop hunts at prior highs/lows and structural shift confirmation."
+      ],
+      "automationGaps": [
+        "Informal notes without complete numeric entry, stop, or risk-sizing rules."
+      ]
+    },
+    {
+      "filename": "FREE_SD_1797933035610.pdf",
+      "title": "Supply and Demand (S/D) Flip",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 4,
+      "bytes": 277793,
+      "sha256": "7ed4c19f89092353ddc1ca723295e83c163f7a5e2d89e0291a649f7ea8c5020a",
+      "googleDrive": {
+        "fileId": "1xD7xGbzG8EnVKpczT_s7msaZxTEn3upc",
+        "webViewLink": "https://drive.google.com/file/d/1xD7xGbzG8EnVKpczT_s7msaZxTEn3upc/view?usp=drivesdk",
+        "size": 277793
+      },
+      "objectiveRules": [
+        "Demand zone fails to produce a new higher high, breaks impulsively, and price retests the newly created supply zone [PDF PAGE 1-4]."
+      ],
+      "automationGaps": [
+        "No stop-loss, target, timeframe, or numeric impulse threshold specified."
+      ]
+    },
+    {
+      "filename": "Fibo_+_AMD_1797932811688.pdf",
+      "title": "Fibonacci + AMD (Thai Image Playbook)",
+      "primaryFamily": "measured_move_ote",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "visually_reviewed_scan",
+      "pages": 6,
+      "bytes": 453704,
+      "sha256": "9a6b15e55138df7f09a2e7d76d31f063ac96abbe5571fc9cff7f48d158be612c",
+      "googleDrive": {
+        "fileId": "1bGAnuDx4XKZRxoq9duECK5kyJ3mepth5",
+        "webViewLink": "https://drive.google.com/file/d/1bGAnuDx4XKZRxoq9duECK5kyJ3mepth5/view?usp=drivesdk",
+        "size": 453704
+      },
+      "objectiveRules": [
+        "Draws Fib retracement across the Accumulation box (0 to 1) [PDF PAGE 1-6].",
+        "Manipulation entry zone marked at -0.23, -0.27, -0.30 beyond the box; distribution targets at 1.55, 1.65, 3.09, 3.19 [PDF PAGE 3-6]."
+      ],
+      "automationGaps": [
+        "Image-only scan with Thai captions; accumulation box boundaries and stop-loss placement are visual."
+      ]
+    },
+    {
+      "filename": "ICT_advance_structure_s⁷__1797933035676.pdf",
+      "title": "Market Structure For Precision Technicians (ICT Advance Structure)",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "measured_move_ote"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 19,
+      "bytes": 3730536,
+      "sha256": "c04d4791ed5d097be9d92b73d8e3cfe75c022f417e5754ac8319555c3656004d",
+      "googleDrive": {
+        "fileId": "1Cl1iWuxRx35MtefbYlJ5lgd_XtW2w-9E",
+        "webViewLink": "https://drive.google.com/file/d/1Cl1iWuxRx35MtefbYlJ5lgd_XtW2w-9E/view?usp=drivesdk",
+        "size": 3730536
+      },
+      "objectiveRules": [
+        "Intermediate-Term Low/High (ITL/ITH): short-term swing flanked by higher/lower short-term swings on both sides [PDF PAGE 2, 5].",
+        "Market Structure Break (BMS/MSB) occurs when an ITL/ITH is broken; targets projected using -2.0 Fib standard deviation [PDF PAGE 17-19]."
+      ],
+      "automationGaps": [
+        "Daily bias and market narrative remain qualitative [PDF PAGE 7-10]."
+      ]
+    },
+    {
+      "filename": "ICt_Snipers_1797933035719.pdf",
+      "title": "ICT Snipers",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "measured_move_ote"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 35,
+      "bytes": 6080193,
+      "sha256": "a20f39c50f8e24eb1e541fe7da8cf92dd8fa9ed65124b23471e2d7bf782f0dac",
+      "googleDrive": {
+        "fileId": "1fNQmtQ0GiUxfc0FNWzATxhSafXMy4v2i",
+        "webViewLink": "https://drive.google.com/file/d/1fNQmtQ0GiUxfc0FNWzATxhSafXMy4v2i/view?usp=drivesdk",
+        "size": 6080193
+      },
+      "objectiveRules": [
+        "ICT OTE retracement zone: 62% to 79% [PDF PAGE 11].",
+        "Mean Threshold (50% of OB), Consequent Encroachment (50% of FVG/wick), Quadrants (0.25 and 0.75) [PDF PAGE 16].",
+        "Scalp trade max duration noted as 20 minutes [PDF PAGE 31]."
+      ],
+      "automationGaps": [
+        "Institutional order-flow bias and session narrative require discretion; COT data not available in MT5 ticks."
+      ]
+    },
+    {
+      "filename": "Liqudity_by_Trader_Zed_1797933035760.pdf",
+      "title": "Liquidity by Trader Zed",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 10,
+      "bytes": 3674152,
+      "sha256": "96c9f9cb090c4da8a7048badb4fffc91946edbf387af0a386de61248d9184964",
+      "googleDrive": {
+        "fileId": "1pucM39nHRwD-nfF13QzsrsJiwcbOGCHF",
+        "webViewLink": "https://drive.google.com/file/d/1pucM39nHRwD-nfF13QzsrsJiwcbOGCHF/view?usp=drivesdk",
+        "size": 3674152
+      },
+      "objectiveRules": [
+        "Wait for liquidity sweep + reaction to HTF PD array + displacement away, then enter on resulting FVG [PDF PAGE 6-8].",
+        "Stop-loss at the new sweep high/low; target nearest opposing liquidity [PDF PAGE 8]."
+      ],
+      "automationGaps": [
+        "Displacement strength and liquidity context are not numerically defined."
+      ]
+    },
+    {
+      "filename": "Marci_Silfrain_-_Measured_Move_Trend_Strategy_1797933035802.pdf",
+      "title": "Measured Move Trend Strategy (Marci Silfrain)",
+      "primaryFamily": "measured_move_ote",
+      "secondaryFamilies": [
+        "failure_wave_momentum"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 12,
+      "bytes": 11005485,
+      "sha256": "e5765702d79e4c214ed5318418fd5b93c86211fc718c797a071cf9d9747ec00a",
+      "googleDrive": {
+        "fileId": "1Lwjlb0cQhQZLb1vaUH9B38NybALqgdSq",
+        "webViewLink": "https://drive.google.com/file/d/1Lwjlb0cQhQZLb1vaUH9B38NybALqgdSq/view?usp=drivesdk",
+        "size": 11005485
+      },
+      "objectiveRules": [
+        "Measures pullback distance from extreme to pullback trendline and projects equal measured move in trend direction as target [PDF PAGE 4, 6, 11].",
+        "Invalidated if price closes beyond the trendline; stop beyond recent swing/trendline [PDF PAGE 7-8]."
+      ],
+      "automationGaps": [
+        "Trend classification and visual trendline drawing are discretionary."
+      ]
+    },
+    {
+      "filename": "Marco_Trades_-_Liquidity_Playbook_1797933035850.pdf",
+      "title": "Marco Trade's Liquidity Playbook",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 8,
+      "bytes": 3702277,
+      "sha256": "42bfb29ac9d06c8a7430488bc6ac9857e57b75fc6c12cee876be538ec92ad303",
+      "googleDrive": {
+        "fileId": "1wfBzffRihliaLwofKvCVkSp4pKyzQC4D",
+        "webViewLink": "https://drive.google.com/file/d/1wfBzffRihliaLwofKvCVkSp4pKyzQC4D/view?usp=drivesdk",
+        "size": 3702277
+      },
+      "objectiveRules": [
+        "Buy after stop-run below a respected low and close back above; sell after stop-run above a respected high and close back below [PDF PAGE 2-3, 6].",
+        "Stop must cover the swept high/low; no break-even stop before taking partials at liquidity targets [PDF PAGE 3-4]."
+      ],
+      "automationGaps": [
+        "Identifying 'respected' highs/lows and session window selection are discretionary."
+      ]
+    },
+    {
+      "filename": "Market_Structure_(Basic)_1797933035892.pdf",
+      "title": "Market Structure (Basic)",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 21,
+      "bytes": 6604681,
+      "sha256": "160f880d9a5efb7b11b39a4babf0bdf00bc34e1445e6e0823d1aa8df69d3e688",
+      "googleDrive": {
+        "fileId": "13DdG68LYd0ILO4_88kW7MxaB_6-ntGLz",
+        "webViewLink": "https://drive.google.com/file/d/13DdG68LYd0ILO4_88kW7MxaB_6-ntGLz/view?usp=drivesdk",
+        "size": 6604681
+      },
+      "objectiveRules": [
+        "Strong (protected) low is a low that produces a new BOS high; strong high is a high that produces a new BOS low [PDF PAGE 16].",
+        "BOS indicates trend continuation; CHoCH indicates reversal; enter near strong points, target weak points [PDF PAGE 9, 16]."
+      ],
+      "automationGaps": [
+        "No explicit entry trigger, stop buffer, or risk sizing."
+      ]
+    },
+    {
+      "filename": "Market_Structure_1797933035936.pdf",
+      "title": "Market Structure (RefinedFX)",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 12,
+      "bytes": 2173371,
+      "sha256": "e6271d66e39125a5e6a7f420df5d8ea6c1ae637ec56ed8e874b3cdfe617e731e",
+      "googleDrive": {
+        "fileId": "1DqAeZBfmmPLEjAXPQ4AVtHnh73AfcRfc",
+        "webViewLink": "https://drive.google.com/file/d/1DqAeZBfmmPLEjAXPQ4AVtHnh73AfcRfc/view?usp=drivesdk",
+        "size": 2173371
+      },
+      "objectiveRules": [
+        "BOS requires a clear candle-body close beyond structure; a wick alone is a liquidity grab, not a break [PDF PAGE 7].",
+        "3-candle fractal high/low definition [PDF PAGE 10].",
+        "Stop-hunt rule: raid of a fractal high/low without a valid body close beyond it [PDF PAGE 12]."
+      ],
+      "automationGaps": [
+        "No position sizing or target ratio defined."
+      ]
+    },
+    {
+      "filename": "Momentum_1797933035995.pdf",
+      "title": "Momentum (RefinedFX)",
+      "primaryFamily": "failure_wave_momentum",
+      "secondaryFamilies": [],
+      "reviewStatus": "text_extracted",
+      "pages": 5,
+      "bytes": 346303,
+      "sha256": "6b920a0de2d8320f12b003b6f9b6f1164b042846a44667f1da7009311ebfa416",
+      "googleDrive": {
+        "fileId": "1hkKoV1pVvZYVw6Gqk7sKcJ6eZdcFVXz0",
+        "webViewLink": "https://drive.google.com/file/d/1hkKoV1pVvZYVw6Gqk7sKcJ6eZdcFVXz0/view?usp=drivesdk",
+        "size": 346303
+      },
+      "objectiveRules": [
+        "Corrective pullback taking longer (more bars / slower slope) than the preceding impulsive move confirms the entry zone is likely to hold [PDF PAGE 2]."
+      ],
+      "automationGaps": [
+        "Short 5-page filter; no standalone stop or target rules."
+      ]
+    },
+    {
+      "filename": "Rajan_Dhall_-_Nasdaq_Market_Open_Failure_Wave_Scalping_Strateg_1797933036049.pdf",
+      "title": "Nasdaq Market Open Failure Wave Scalping Strategy (Rajan Dhall)",
+      "primaryFamily": "failure_wave_momentum",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 31,
+      "bytes": 10235683,
+      "sha256": "69312e571884425959f01312b9ddf5f31cb29e5cfa1bbf27f433a375a0a7f57f",
+      "googleDrive": {
+        "fileId": "1mW4Mm7NbsHlIywPlE3bI5JTGw-DOYRol",
+        "webViewLink": "https://drive.google.com/file/d/1mW4Mm7NbsHlIywPlE3bI5JTGw-DOYRol/view?usp=drivesdk",
+        "size": 10235683
+      },
+      "objectiveRules": [
+        "Failure wave requires a retracement of at least two M1 candles; a single-candle pullback is rejected [PDF PAGE 9].",
+        "Mark opening-candle high/low once closed; enter after failure wave completes into liquidity [PDF PAGE 5, 12, 20].",
+        "Risk/reward targets of 1.2:1 to 1.7:1 [PDF PAGE 14, 29]."
+      ],
+      "automationGaps": [
+        "Originally framed around Nasdaq market open; requires session-window configuration for universal pairs."
+      ]
+    },
+    {
+      "filename": "SMART_MONEY_CONCEPT_1797933036135.pdf",
+      "title": "Market Makers Algorithmic Pricing Systems (M.A.P.S)",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 44,
+      "bytes": 633866,
+      "sha256": "6899b55c487ba0c1b26afed9c9b761e6d3fd170f1f273b1ad3a224f4ea18ee48",
+      "googleDrive": {
+        "fileId": "1ABYoTI0TIedleSKdo4r520tD8-pzksT9",
+        "webViewLink": "https://drive.google.com/file/d/1ABYoTI0TIedleSKdo4r520tD8-pzksT9/view?usp=drivesdk",
+        "size": 633866
+      },
+      "objectiveRules": [
+        "Bullish OB: lowest down-close candle near HTF support; Bearish OB: highest up-close candle near HTF resistance [PDF PAGE 8].",
+        "Minimum Risk/Reward 1:3; stop placed beyond OB [PDF PAGE 4, 8]."
+      ],
+      "automationGaps": [
+        "Discretionary HTF zone selection; note that loss-recovery re-entry sizing must remain strictly bounded and never martingale."
+      ]
+    },
+    {
+      "filename": "Smart-Money-Concept-trading-strategy-PDF_1797933036175.pdf",
+      "title": "Smart Money Concept (SMC) Trading Strategy",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 11,
+      "bytes": 1215728,
+      "sha256": "89f5130d3183c3f18c4dfb13e3493ff5f659dabd8aab25828ea3b0804f64237a",
+      "googleDrive": {
+        "fileId": "1micAgFgqNTx2IiQiioraohy6rFCCroFJ",
+        "webViewLink": "https://drive.google.com/file/d/1micAgFgqNTx2IiQiioraohy6rFCCroFJ/view?usp=drivesdk",
+        "size": 1215728
+      },
+      "objectiveRules": [
+        "Trend defined by HH/HL (bullish) or LH/LL (bearish); CHoCH signals reversal [PDF PAGE 6-7].",
+        "Entry at OB, stop just beyond OB, target structural high/low [PDF PAGE 9]."
+      ],
+      "automationGaps": [
+        "Introductory overview without numeric filters."
+      ]
+    },
+    {
+      "filename": "Smart_money_entry_types_1797933036092.pdf",
+      "title": "Smart Money Entry Types",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 15,
+      "bytes": 1018721,
+      "sha256": "2492135b20afc0c02eafb1fc8dd3d1b7d65f585390bffe9680b012f8fde45844",
+      "googleDrive": {
+        "fileId": "1eaqxX2eIVS7SPBKy0Pt6_ZGgfn7_GJaq",
+        "webViewLink": "https://drive.google.com/file/d/1eaqxX2eIVS7SPBKy0Pt6_ZGgfn7_GJaq/view?usp=drivesdk",
+        "size": 1018721
+      },
+      "objectiveRules": [
+        "Distinguishes Risk Entry (direct POI entry) vs Confirmation Entry (3-timeframe matrix: HTF POI + LTF structure shift) [PDF PAGE 5-8]."
+      ],
+      "automationGaps": [
+        "HTF POI quality is discretionary."
+      ]
+    },
+    {
+      "filename": "Supply_&_Demand_ebook_1797933343822.pdf",
+      "title": "Mangoe Official Playbook (LSD Model)",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 16,
+      "bytes": 597515,
+      "sha256": "92b4db0503c5113a315c1a00829fda2f4fdd5381a003ceac40433d38fe469377",
+      "googleDrive": {
+        "fileId": "1gleoOtcSb8xoTLC_HYUc3bV47KNxZn4j",
+        "webViewLink": "https://drive.google.com/file/d/1gleoOtcSb8xoTLC_HYUc3bV47KNxZn4j/view?usp=drivesdk",
+        "size": 597515
+      },
+      "objectiveRules": [
+        "Demand zone = bearish candle before move up; Supply zone = bullish candle before move down [PDF PAGE 9].",
+        "Directional Close entry: enter only after candle closes in trade direction after tapping zone [PDF PAGE 11].",
+        "Zone invalidated if candle body closes inside the zone; stop placed beyond deepest wick entering zone [PDF PAGE 13]."
+      ],
+      "automationGaps": [
+        "Author explicitly notes accuracy zones behave differently on XAUUSD 5m and NAS100 5m [PDF PAGE 10]."
+      ]
+    },
+    {
+      "filename": "Tradable_Order_Blocks(1)_1797933343858.pdf",
+      "title": "Tradable vs Non-Tradable Order Blocks",
+      "primaryFamily": "order_block_sd",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 26,
+      "bytes": 1277581,
+      "sha256": "bcd598ee37fda502a1f9bee43accec94eb09345822f26b7300ca5a2ca87623ef",
+      "googleDrive": {
+        "fileId": "1P_M0KSCdpFLgKhHpOiHt1Tcr9bRX7goK",
+        "webViewLink": "https://drive.google.com/file/d/1P_M0KSCdpFLgKhHpOiHt1Tcr9bRX7goK/view?usp=drivesdk",
+        "size": 1277581
+      },
+      "objectiveRules": [
+        "Tradable OB must break market structure (BMS), produce >= 2x OB imbalance (ERC candles closing >= 80% of range), and offer >= 3:1 RR [PDF PAGE 2, 5].",
+        "Stop beyond OB extreme; entry at OB high/open [PDF PAGE 2]."
+      ],
+      "automationGaps": [
+        "Confluence checklist allows subjective selection of top 2 criteria [PDF PAGE 20]."
+      ]
+    },
+    {
+      "filename": "Trader_Kane_-_SMT_Divergence_1797933343901.pdf",
+      "title": "Trader Kane's Playbook (SMT Divergence + PO3)",
+      "primaryFamily": "cross_asset_smt",
+      "secondaryFamilies": [
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 11,
+      "bytes": 11929570,
+      "sha256": "74d682820f5399fdb3a424d9868ec6118e3ee4c2668f80782a2b13d820be5edb",
+      "googleDrive": {
+        "fileId": "1xC-w-xa3ibfHqbiXiw3fr8AjQMLukNJT",
+        "webViewLink": "https://drive.google.com/file/d/1xC-w-xa3ibfHqbiXiw3fr8AjQMLukNJT/view?usp=drivesdk",
+        "size": 11929570
+      },
+      "objectiveRules": [
+        "SMT divergence compares correlated instruments (e.g., NQ vs ES) failing to make matching highs/lows [PDF PAGE 4].",
+        "50% dealing-range midpoint used as target; stop beyond sweep extreme; move to breakeven on structure break [PDF PAGE 4, 10]."
+      ],
+      "automationGaps": [
+        "Requires synchronized dual-symbol tick feed (not available in single-symbol backtester); deferred until multi-symbol feed is added."
+      ]
+    },
+    {
+      "filename": "Trader_Mayne_-_Structure_&_OTE_1797933343946.pdf",
+      "title": "Trader Mayne's Playbook (Structure & OTE)",
+      "primaryFamily": "measured_move_ote",
+      "secondaryFamilies": [
+        "market_structure",
+        "liquidity_sweep"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 10,
+      "bytes": 12946929,
+      "sha256": "f9755aac72a0f4634b1424a66afc2c2a32f11af36839a81706fb826c82336300",
+      "googleDrive": {
+        "fileId": "11eZzMygRQkeCrHM_ZGxdf6WadMCYIPhx",
+        "webViewLink": "https://drive.google.com/file/d/11eZzMygRQkeCrHM_ZGxdf6WadMCYIPhx/view?usp=drivesdk",
+        "size": 12946929
+      },
+      "objectiveRules": [
+        "HTF trend defined by clear MSB; mark 50% midpoint of HTF range; buy only in discount (lower 50%), sell only in premium (upper 50%) [PDF PAGE 3].",
+        "LTF entry requires liquidity sweep + MSB/breaker; stop beyond swept extreme; target HTF external liquidity; minimum 2:1 RR [PDF PAGE 3-4]."
+      ],
+      "automationGaps": [
+        "Breaker block refinement requires discretionary adjustment per asset."
+      ]
+    },
+    {
+      "filename": "Understanding_Liquidity_1797933343993.pdf",
+      "title": "Understanding Liquidity",
+      "primaryFamily": "liquidity_sweep",
+      "secondaryFamilies": [
+        "market_structure"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 7,
+      "bytes": 232738,
+      "sha256": "8eb0671d3173300e3aa6d9645f86b04148765ab335ab701f207c6ca1a67f2f85",
+      "googleDrive": {
+        "fileId": "13Ki8fuq447a10zaT7chvyZWJcrdIkueT",
+        "webViewLink": "https://drive.google.com/file/d/13Ki8fuq447a10zaT7chvyZWJcrdIkueT/view?usp=drivesdk",
+        "size": 232738
+      },
+      "objectiveRules": [
+        "Maps BSL (prior high, EQH) and SSL (prior low, EQL); waits for Stop Hunt (false breakout) + BMS aligned with HTF trend [PDF PAGE 1-3]."
+      ],
+      "automationGaps": [
+        "No numeric stop or target distances."
+      ]
+    },
+    {
+      "filename": "VERTEX_FREE_PLAYBOOK_1797933344033.pdf",
+      "title": "Vertex Free Playbook",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 10,
+      "bytes": 7429455,
+      "sha256": "3227374081cba80c92ea998c6b48c55b4c45207ebc85b57d4a5cd2ae7e1a7811",
+      "googleDrive": {
+        "fileId": "1b8SXMTDvZFZHrzQcNHpaUA-iXS1Tzely",
+        "webViewLink": "https://drive.google.com/file/d/1b8SXMTDvZFZHrzQcNHpaUA-iXS1Tzely/view?usp=drivesdk",
+        "size": 7429455
+      },
+      "objectiveRules": [
+        "2-step trend confirmation + trading range boundaries; abort if range is violated [PDF PAGE 4-7].",
+        "OB entry at open/50%; stop beyond OB; minimum 2:1 RR [PDF PAGE 5-6]."
+      ],
+      "automationGaps": [
+        "OB refinement across timeframes is discretionary [PDF PAGE 11]."
+      ]
+    },
+    {
+      "filename": "Vertex_Trade_Story_1797933344078.pdf",
+      "title": "Vertex Trade Story",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 15,
+      "bytes": 2253404,
+      "sha256": "4d891d70991ab14ad6b04d125dd73eba4ddcf0bceb4192a3c7b776e32e2d4898",
+      "googleDrive": {
+        "fileId": "1GTJ9O1ZCiMN0dzUbnkDpChX5qZfza4Ed",
+        "webViewLink": "https://drive.google.com/file/d/1GTJ9O1ZCiMN0dzUbnkDpChX5qZfza4Ed/view?usp=drivesdk",
+        "size": 2253404
+      },
+      "objectiveRules": [
+        "BOS requires candle body to break prior wick; trading range runs from structure-breaking retrace to new extreme; OB open/50% entry [PDF PAGE 3-11]."
+      ],
+      "automationGaps": [
+        "Closely duplicates Vertex Free Playbook; collapsed into the same Market Structure family to prevent double-counting."
+      ]
+    },
+    {
+      "filename": "WWA_1797933344129.pdf",
+      "title": "WWA Day 1 & Day 2",
+      "primaryFamily": "market_structure",
+      "secondaryFamilies": [
+        "order_block_sd"
+      ],
+      "reviewStatus": "text_extracted",
+      "pages": 8,
+      "bytes": 1140885,
+      "sha256": "c1bfce1b417065f42dbda24d9179f7cc80d67d0a0111c250b958748610ea9146",
+      "googleDrive": {
+        "fileId": "1cs2EHFvwWrkDOhkigfumf3cZjU_dEDjc",
+        "webViewLink": "https://drive.google.com/file/d/1cs2EHFvwWrkDOhkigfumf3cZjU_dEDjc/view?usp=drivesdk",
+        "size": 1140885
+      },
+      "objectiveRules": [
+        "Structure break counts only when candle body breaks body; LH valid only after producing a new LL [PDF PAGE 2].",
+        "Institutional Funded Candle (IFC) entry at 50% level; stop beyond IFC [PDF PAGE 4]."
+      ],
+      "automationGaps": [
+        "Notes FVG reliability varies (50%, 100%, or run-through) and requires timeframe flexibility [PDF PAGE 3, 6]."
+      ]
+    }
+  ]
+}
