@@ -32,6 +32,10 @@ try {
   }
   const tickwire = await fetch(`${origin}/api/tickwire-status`);
   assert.equal(tickwire.status, 401, "Tickwire account status must require owner authentication");
+  assert.match(tickwire.headers.get("content-type") ?? "", /application\/json/);
+  const tickwireBody = await tickwire.json();
+  assert.equal(tickwireBody.state, "blocked");
+  assert.equal(tickwireBody.errorCode, "SIGN_IN_REQUIRED");
   console.log("PASS Tickwire status requires authentication");
   const legacy = await fetch(`${origin}/api/__clerk/v1/environment`);
   assert.equal(legacy.status, 503);

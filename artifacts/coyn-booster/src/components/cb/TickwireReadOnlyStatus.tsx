@@ -28,7 +28,15 @@ export function TickwireReadOnlyStatus({ preview = false }: { preview?: boolean 
       const response = await memberFetch("/api/tickwire-status", { method: "GET" });
       const value = (await response.json().catch(() => null)) as TickwireStatus | null;
       if (!value || !["not_configured", "connected", "blocked"].includes(value.state)) {
-        throw new Error("The website returned an unreadable Tickwire status.");
+        const detail =
+          response.status === 404
+            ? "The Tickwire status endpoint is missing from this deployment. Deploy the latest merged code."
+            : response.status === 401
+              ? "Your sign-in session may have expired. Sign out, sign in again, and retry."
+              : response.status === 403
+                ? "This signed-in account is not authorized to check Tickwire."
+                : `The website returned HTTP ${response.status} instead of a Tickwire status.`;
+        throw new Error(detail);
       }
       setStatus(value);
     } catch (error) {
