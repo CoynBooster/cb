@@ -1,5 +1,16 @@
 import { SESSION_DDL } from "./scalping-session.server";
 import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, executionModeSchema, getOwnerExecutionMode, setOwnerExecutionMode } from "./execution-mode.server";
+import {
+  SUBSCRIPTIONS_DDL,
+  confirmPaystackCallback,
+  consumeTrialSeconds,
+  getDisplayPlans,
+  getMemberPlanStatus,
+  getSiteControls,
+  setMemberTier,
+  startPaystackProCheckout,
+  updateSiteControls,
+} from "./subscriptions-policy.server";
 import { savedAccountState } from "./saved-account-state";
 import { buildLiveScannerPayload } from "./live-scanner.server";
 import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
@@ -60,6 +71,7 @@ async function ensureWebsiteSchema() {
     await database().query(VPS_DDL);
     await database().query(SESSION_DDL);
     await database().query(EXECUTION_MODE_DDL);
+    await database().query(SUBSCRIPTIONS_DDL);
   })().catch((error) => { schemaReady = undefined; throw error; });
   await schemaReady;
 }
@@ -87,7 +99,20 @@ export async function siteApi(request: Request): Promise<Response> {
     return json({ website: true, authConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY), databaseReachable: db, tradingEnabled: false }, db ? 200 : 503);
   }
   if (path === "/api/cb/site/availability" && request.method === "GET") {
-    try { await ensureWebsiteSchema(); const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"); return json({ maintenance: r.rows[0]?.maintenance === true }); }
+    try {
+      await ensureWebsiteSchema();
+      const [r, controls] = await Promise.all([
+        database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"),
+        getSiteControls(database()),
+      ]);
+      return json({
+        maintenance: r.rows[0]?.maintenance === true,
+        maintenanceAllowPro: controls.maintenanceAllowPro,
+        maintenanceMessage: controls.maintenanceMessage,
+        subscriptionsPaused: controls.subscriptionsPaused,
+        freeTrialEnabled: controls.freeTrialEnabled,
+      });
+    }
     catch { return json({ maintenance: false, unavailable: true }, 503); }
   }
   if (path === "/api/cb/vps/poll") {
@@ -130,7 +155,10 @@ export async function siteApi(request: Request): Promise<Response> {
   try { await ensureWebsiteSchema(); delegatedAdmin = (await database().query("SELECT 1 FROM public.cb_site_admins WHERE user_id=$1", [owner])).rows.length > 0; }
   catch { return json({ error: "Account permissions could not be verified." }, 503); }
   const siteOwner = permanentOwner || delegatedAdmin;
-  if (path === "/api/cb/account/access" && request.method === "GET") return json({ role: permanentOwner ? "owner" : delegatedAdmin ? "admin" : "member" });
+  if (path === "/api/cb/account/access" && request.method === "GET") {
+    const plan = await getMemberPlanStatus(database(), owner, siteOwner);
+    return json({ role: permanentOwner ? "owner" : delegatedAdmin ? "admin" : "member", tier: plan.tier });
+  }
   if (path.startsWith("/api/cb/owner/")) {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
@@ -187,11 +215,30 @@ export async function siteApi(request: Request): Promise<Response> {
       const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
       const admin = serviceKey ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
       if (path === "/api/cb/owner/maintenance") {
-        if (request.method === "GET") { const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"); return json({ maintenance: r.rows[0]?.maintenance === true }); }
+        if (request.method === "GET") {
+          const [r, controls] = await Promise.all([
+            database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"),
+            getSiteControls(database()),
+          ]);
+          return json({ maintenance: r.rows[0]?.maintenance === true, ...controls });
+        }
         if (request.method === "PATCH") {
-          const input = z.object({ maintenance: z.boolean() }).strict().safeParse(await request.json().catch(() => null));
-          if (!input.success) return json({ error: "Invalid maintenance setting." }, 400);
-          await database().query("UPDATE public.cb_site_settings SET maintenance=$1 WHERE id=1", [input.data.maintenance]); return json({ maintenance: input.data.maintenance });
+          const input = z.object({
+            maintenance: z.boolean().optional(),
+            maintenanceAllowPro: z.boolean().optional(),
+            maintenanceMessage: z.string().trim().min(5).max(280).optional(),
+            subscriptionsPaused: z.boolean().optional(),
+            freeTrialEnabled: z.boolean().optional(),
+            freeTrialMinutes: z.number().int().min(5).max(600).optional(),
+            freeTrialCooldownHours: z.number().int().min(1).max(48).optional(),
+          }).strict().safeParse(await request.json().catch(() => null));
+          if (!input.success) return json({ error: "Invalid site control setting." }, 400);
+          if (typeof input.data.maintenance === "boolean") {
+            await database().query("UPDATE public.cb_site_settings SET maintenance=$1 WHERE id=1", [input.data.maintenance]);
+          }
+          const controls = await updateSiteControls(database(), input.data);
+          const r = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
+          return json({ maintenance: r.rows[0]?.maintenance === true, ...controls });
         }
       }
       if (path === "/api/cb/owner/execution-mode") {
@@ -219,8 +266,22 @@ export async function siteApi(request: Request): Promise<Response> {
         const page = Math.max(1, Math.min(1000, Number(new URL(request.url).searchParams.get("page")) || 1));
         const result = await admin.auth.admin.listUsers({ page, perPage: 50 });
         if (result.error) throw result.error;
-        const admins = new Set((await database().query("SELECT user_id FROM public.cb_site_admins")).rows.map((r) => r.user_id));
-        return json({ members: result.data.users.map((u) => ({ id: u.id, email: u.email, createdAt: u.created_at, bannedUntil: u.banned_until, owner: isVerifiedSiteOwner(u), admin: admins.has(u.id) })), page, total: result.data.total, canDelegate: permanentOwner });
+        const [adminsRes, plansRes] = await Promise.all([
+          database().query("SELECT user_id FROM public.cb_site_admins"),
+          database().query("SELECT user_id, tier FROM public.cb_site_member_plans"),
+        ]);
+        const admins = new Set(adminsRes.rows.map((r) => r.user_id));
+        const tiers = new Map(plansRes.rows.map((r) => [r.user_id, r.tier === "pro" ? "pro" : "free"]));
+        return json({ members: result.data.users.map((u) => ({ id: u.id, email: u.email, createdAt: u.created_at, bannedUntil: u.banned_until, owner: isVerifiedSiteOwner(u), admin: admins.has(u.id), tier: isVerifiedSiteOwner(u) || admins.has(u.id) ? "pro" : (tiers.get(u.id) ?? "free") })), page, total: result.data.total, canDelegate: permanentOwner });
+      }
+      const memberPlanMatch = path.match(/^\/api\/cb\/owner\/members\/([0-9a-f-]{36})\/plan$/i);
+      if (memberPlanMatch && request.method === "PATCH" && admin) {
+        const input = z.object({ tier: z.enum(["free", "pro"]) }).strict().safeParse(await request.json().catch(() => null));
+        if (!input.success || !z.string().uuid().safeParse(memberPlanMatch[1]).success) return json({ error: "Invalid plan update." }, 400);
+        const target = await admin.auth.admin.getUserById(memberPlanMatch[1]);
+        if (target.error || !target.data.user) return json({ error: "Member not found." }, 404);
+        await setMemberTier(database(), memberPlanMatch[1], input.data.tier);
+        return json({ updated: true, tier: input.data.tier });
       }
       if (path === "/api/cb/owner/invite" && request.method === "POST" && admin) {
         const input = z.object({ email: z.string().email().max(254) }).strict().safeParse(await request.json().catch(() => null));
@@ -270,9 +331,55 @@ export async function siteApi(request: Request): Promise<Response> {
 
   try {
     await ensureWebsiteSchema();
-    const result = await database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    if (result.rows[0]?.maintenance && !siteOwner) return json({ error: "Coyn Booster is temporarily paused for maintenance.", maintenance: true }, 503);
+    const [result, controls] = await Promise.all([
+      database().query("SELECT maintenance FROM public.cb_site_settings WHERE id=1"),
+      getSiteControls(database()),
+    ]);
+    if (result.rows[0]?.maintenance && !siteOwner) {
+      const plan = await getMemberPlanStatus(database(), owner, false, controls);
+      if (!(controls.maintenanceAllowPro && plan.tier === "pro")) {
+        return json({ error: controls.maintenanceMessage, maintenance: true }, 503);
+      }
+    }
   } catch { return json({ error: "Workspace availability could not be verified." }, 503); }
+  if (path === "/api/cb/billing/status" && request.method === "GET") {
+    try {
+      const controls = await getSiteControls(database());
+      const plan = await getMemberPlanStatus(database(), owner, siteOwner, controls);
+      return json({ plan, controls, plans: getDisplayPlans() });
+    } catch { return json({ error: "Billing status is temporarily unavailable." }, 503); }
+  }
+  if (path === "/api/cb/billing/checkout" && request.method === "POST") {
+    try {
+      if (!data.user.email) return json({ error: "Account email is required for Paystack checkout." }, 400);
+      const body = await request.json().catch(() => ({}));
+      const planParse = z.object({ planId: z.enum(["lite", "pro", "unlimited"]).optional() }).safeParse(body ?? {});
+      const planId = planParse.success ? planParse.data.planId : "pro";
+      const origin = new URL(request.url).origin;
+      const checkout = await startPaystackProCheckout({ db: database(), userId: owner, email: data.user.email, origin, planId });
+      return json(checkout);
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : "Could not start Paystack ZAR checkout." }, 400);
+    }
+  }
+  if (path === "/api/cb/billing/verify" && request.method === "POST") {
+    try {
+      const parsed = z.object({ reference: z.string().trim().min(4).max(160) }).strict().safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return json({ error: "Invalid Paystack reference." }, 400);
+      const confirmed = await confirmPaystackCallback(database(), owner, parsed.data.reference);
+      return json(confirmed);
+    } catch (err) {
+      return json({ error: err instanceof Error ? err.message : "Payment verification failed." }, 400);
+    }
+  }
+  if (path === "/api/cb/billing/trial/tick" && request.method === "POST") {
+    try {
+      const parsed = z.object({ seconds: z.number().int().min(1).max(300) }).strict().safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return json({ error: "Invalid trial usage tick." }, 400);
+      const plan = await consumeTrialSeconds(database(), owner, parsed.data.seconds, siteOwner);
+      return json({ plan });
+    } catch { return json({ error: "Could not record free trial usage." }, 503); }
+  }
   if (path === "/api/cb/client/connection-options" && request.method === "GET") {
     return json({ passwordVerificationConfigured: siteOwner && Boolean(brokerWorkerConfiguration(process.env)),
       personalDemoOnly: true, monitoringTokenPreserved: true, executionEnabled: false });

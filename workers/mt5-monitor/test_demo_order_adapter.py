@@ -48,7 +48,7 @@ class AdapterTests(unittest.TestCase):
     def test_dry_run_default_never_submits(self):
         result = self.adapter.submit(plan())
         self.assertEqual(result["status"], "DRY_RUN"); self.assertEqual(self.broker.sent, [])
-        self.assertEqual(result["request"]["comment"], "COYN BOOSTER 1.0 DEMO")
+        self.assertEqual(result["request"]["comment"], "POWERED BY COYN BOOSTER 1.0")
         self.assertGreater(result["request"]["sl"], 0); self.assertGreater(result["request"]["tp"], 0)
 
     def test_explicit_demo_submission_and_duplicate_block(self):

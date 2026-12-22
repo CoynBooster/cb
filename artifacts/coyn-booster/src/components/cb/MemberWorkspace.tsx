@@ -154,6 +154,73 @@ export function MemberWorkspace({
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerNotice, setWorkerNotice] = useState("");
   const [clock, setClock] = useState(0);
+  const [billing, setBilling] = useState<{
+    plan: {
+      tier: "free" | "pro";
+      trialRemainingSeconds: number;
+      trialLimitSeconds: number;
+      trialCreditsRemaining: number;
+      trialCreditsTotal: number;
+      trialCooldownUntil: string | null;
+      trialExhausted: boolean;
+      canRunBot: boolean;
+      blockReason: string | null;
+    };
+    controls: {
+      subscriptionsPaused: boolean;
+      freeTrialEnabled: boolean;
+      freeTrialMinutes: number;
+      freeTrialCooldownHours: number;
+    };
+    plans: {
+      id: "lite" | "pro" | "unlimited";
+      name: string;
+      priceUsd: number;
+      priceZar: number;
+      durationLabel: string;
+      billingCurrency: string;
+      popular?: boolean;
+    }[];
+  } | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState("");
+
+  const refreshBilling = useCallback(async () => {
+    if (preview) return;
+    try {
+      const r = await memberFetch(api("/billing/status"));
+      if (r.ok) setBilling(await r.json());
+    } catch { /* Non-fatal if billing endpoint is momentarily unreachable. */ }
+  }, [preview]);
+
+  async function startProCheckout(planId: "lite" | "pro" | "unlimited" = "pro") {
+    if (preview) return;
+    setCheckoutBusy(planId);
+    setCheckoutError("");
+    try {
+      const r = await memberFetch(api("/billing/checkout"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data.authorizationUrl) throw new Error(data.error || "Could not start Paystack ZAR checkout.");
+      window.location.href = data.authorizationUrl;
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : "Could not start Paystack checkout.");
+      setCheckoutBusy(null);
+    }
+  }
+
+  function formatCooldown(untilIso: string | null): string | null {
+    if (!untilIso) return null;
+    const diff = Math.max(0, Math.floor((Date.parse(untilIso) - clock) / 1000));
+    if (diff <= 0) return "Resetting now...";
+    const h = Math.floor(diff / 3600);
+    const m = Math.floor((diff % 3600) / 60);
+    const s = diff % 60;
+    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  }
 
   const connected = !preview && account.connected && account.bridgeLive;
   const selectedRobot = robots.find((r) => r.id === selectedRobotId) ?? robots[0];
@@ -190,12 +257,13 @@ export function MemberWorkspace({
   useEffect(() => {
     setClock(Date.now());
     void refreshWorker();
+    void refreshBilling();
     const id = window.setInterval(() => {
       setClock(Date.now());
       void refreshWorker();
     }, 5000);
     return () => window.clearInterval(id);
-  }, [refreshWorker]);
+  }, [refreshWorker, refreshBilling]);
 
   useEffect(() => {
     if (preview) return;
@@ -551,6 +619,80 @@ export function MemberWorkspace({
                   )}
                 </div>
               </section>
+
+              {/* Plan & Free Trial Status Card */}
+              {billing && (
+                <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                          billing.plan.tier === "pro"
+                            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                            : "border border-red-500/40 bg-red-500/15 text-red-300"
+                        }`}>
+                          {billing.plan.tier === "pro" ? "Pro Plan Active" : "Free Trial"}
+                        </span>
+                        {billing.plan.tier === "free" && billing.controls.freeTrialEnabled && (
+                          <span className="font-mono text-xs font-semibold text-white">
+                            {billing.plan.trialCreditsRemaining} / {billing.plan.trialCreditsTotal} Credits
+                          </span>
+                        )}
+                        {billing.plan.tier === "free" && billing.plan.trialCooldownUntil && (
+                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-200">
+                            Resets in {formatCooldown(billing.plan.trialCooldownUntil)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs text-zinc-400">
+                        {billing.plan.tier === "pro"
+                          ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
+                          : billing.plan.blockReason
+                            ? billing.plan.blockReason
+                            : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) — resets automatically every ${billing.controls.freeTrialCooldownHours}h after use.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {billing.plan.tier === "free" && (
+                    billing.controls.subscriptionsPaused ? (
+                      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-zinc-400">
+                        Subscriptions are temporarily paused by the administrator.
+                      </p>
+                    ) : (
+                      <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                        {billing.plans.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            disabled={checkoutBusy !== null}
+                            onClick={() => void startProCheckout(p.id)}
+                            className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                              p.popular
+                                ? "border-red-500/60 bg-gradient-to-b from-red-600/20 to-black/60 hover:border-red-400"
+                                : "border-white/15 bg-black/45 hover:border-red-500/45"
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-white">{p.name}</span>
+                              <span className="text-[10px] font-semibold text-zinc-400">{p.durationLabel}</span>
+                            </div>
+                            <p className="mt-1.5 font-display text-base font-bold text-white">
+                              R{p.priceZar.toLocaleString()} <span className="text-xs font-normal text-zinc-400">(~${p.priceUsd})</span>
+                            </p>
+                            <span className="mt-1 text-[10px] font-semibold text-red-300">
+                              {checkoutBusy === p.id ? "Opening Paystack..." : "Pay in ZAR →"}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  )}
+                  {checkoutError && (
+                    <p role="alert" className="mt-3 text-xs text-red-300">{checkoutError}</p>
+                  )}
+                </section>
+              )}
 
               {/* Inline Live Market Scanner Preview */}
               <section className="rounded-2xl border border-red-500/30 bg-gradient-to-b from-[#150b0e] to-[#0e0e12] p-5">

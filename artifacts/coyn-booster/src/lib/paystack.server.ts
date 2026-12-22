@@ -17,7 +17,7 @@ export const PLAN_PRICES_USD: Record<PaystackProduct, number> = {
 };
 
 export function getCurrency(): string {
-  return process.env.PAYSTACK_CURRENCY || "USD";
+  return (process.env.PAYSTACK_CURRENCY || "ZAR").toUpperCase();
 }
 
 function requireSecretKey(): string {

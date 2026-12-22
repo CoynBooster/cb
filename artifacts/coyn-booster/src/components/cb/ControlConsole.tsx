@@ -98,7 +98,57 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         {tab === "overview" && <><MonitorOverview preview={preview} onSetup={() => selectTab("connection")} /><div className="cw-metrics">{[["Members", overview?.members], ["Support tickets", overview?.supportTickets], ["Open tickets", overview?.openTickets], ["Website", overview ? overview.maintenance ? "Paused" : "Open" : null]].map(([label, value]) => <article className="cw-metric" key={String(label)}><div>{label}</div><strong>{value ?? "—"}</strong><small>{preview ? "No sample totals" : "Current website records"}</small></article>)}</div><section className="cw-panel"><h2>Administration</h2><div className="cw-actions"><button className="cw-secondary" onClick={() => selectTab("members")}>Users, roles & website availability</button><button className="cw-secondary" onClick={() => selectTab("support")}>Support tickets</button><Link to="/home" className="cw-secondary">Dashboard, broker connection & profile</Link></div><p className="cw-help">Legacy RFG/EazyXPro records have not been imported. Counts come from the current database, not your reference screenshots.</p></section></>}
         {tab === "members" && <section className="cw-panel">{preview ? <p>Member management is private. Sign in as a verified owner to view real members.</p> : <OwnerManagement />}</section>}
         {tab === "support" && <section className="cw-panel"><h2>Support tickets</h2>{tickets.length ? tickets.map((ticket) => <article key={ticket.id} className="mt-5 rounded-lg border border-white/15 p-4"><h3>{ticket.subject}</h3><p className="my-3 whitespace-pre-wrap text-sm text-zinc-300">{ticket.message}</p><label className="cw-field"><span>Status</span><select value={ticket.status} onChange={async (event) => { try { const r = await memberFetch(`/api/cb/owner/tickets/${ticket.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: event.target.value }) }); if (!r.ok) throw new Error(); await loadTickets(); } catch { setError("Ticket update was not confirmed."); } }}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label></article>) : <p className="cw-help">{preview ? "No private ticket data in layout preview." : "No tickets loaded."}</p>}</section>}
-        {tab === "plans" && <section className="cw-panel"><span className="cw-tag">COMING SOON</span><h2 className="mt-4">Subscriptions & payments</h2><p className="cw-help">No checkout, subscription enforcement or payment collection is enabled. Administrators retain website access without buying a plan.</p></section>}
+        {tab === "plans" && <section className="cw-panel space-y-5 cb-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="cw-tag">PAYSTACK · ZAR BILLING</span>
+            <button type="button" className="cw-secondary" onClick={() => selectTab("members")}>
+              Pause Subscriptions / Toggle Free Trial →
+            </button>
+          </div>
+          <h2>Subscriptions &amp; Paystack Plans</h2>
+          <p className="cw-help">
+            Plans display both USD and ZAR together so international and South African traders know the exact price, while Paystack always processes checkout in <strong>ZAR</strong>. Administrators always keep full access without buying a plan.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Free Trial</p>
+              <h3 className="mt-1 text-lg font-bold text-white">100 Credits</h3>
+              <p className="mt-1 text-[11px] text-zinc-400">1 hr runtime · 5 hr auto-reset</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                Cumulative 1-hour usage with live cooldown timer. Toggle ON/OFF anytime under Users &amp; Access.
+              </p>
+            </article>
+            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">LITE · 1 Month</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R1,000 <span className="text-xs font-normal text-zinc-400">(~$54)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                Full 1-month robot access with no 5-hour cooldown.
+              </p>
+            </article>
+            <article className="rounded-2xl border border-red-500/45 bg-gradient-to-b from-[#1a0c10] to-[#0d0d11] p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">PRO · 2 Months 5 Days</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R2,500 <span className="text-xs font-normal text-zinc-400">(~$135)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                2 months 5 days access + priority support &amp; optional Under Construction bypass.
+              </p>
+            </article>
+            <article className="rounded-2xl border border-amber-500/35 bg-black/40 p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">UNLIMITED · 6 Months</p>
+              <h3 className="mt-1 text-lg font-bold text-white">R10,000 <span className="text-xs font-normal text-zinc-400">(~$541)</span></h3>
+              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+              <p className="mt-2 text-xs leading-5 text-zinc-300">
+                6 months uninterrupted full robot access and priority support.
+              </p>
+            </article>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-black/40 p-4 text-xs text-zinc-300">
+            <p className="font-semibold text-white">Verified Paystack Live Endpoints</p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400">Callback: https://cb-3gcb.onrender.com/payment/callback</p>
+            <p className="mt-1 font-mono text-[11px] text-zinc-400">Webhook: https://cb-3gcb.onrender.com/api/paystack-webhook</p>
+          </div>
+        </section>}
         {tab === "ai" && <TradingAiStatus preview={preview} />}
         {tab === "connection" && <div className="space-y-5 cb-fade-in">
           <section className="cw-panel">

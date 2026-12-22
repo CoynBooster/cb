@@ -412,10 +412,10 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             "radial-gradient(60% 55% at 50% 0%, rgba(220,38,38,0.18), rgba(220,38,38,0.03) 55%, transparent 100%)",
         }}
       />
-      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-7">
-        <div className="flex items-center gap-3">
-          <CBMark />
-          <span className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-5 sm:px-7">
+        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+          <CBMark compact />
+          <span className="whitespace-nowrap font-display text-base font-extrabold tracking-[0.09em] text-white sm:text-xl">
             COYN BOOSTER
           </span>
         </div>
@@ -425,9 +425,9 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             <Link to="/legal/terms" className="transition hover:text-white">Terms</Link>
             <Link to="/legal/refund" className="transition hover:text-white">Refund Policy</Link>
           </nav>
-          <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-semibold text-red-200">
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-red-200 sm:px-3.5 sm:text-[11px]">
             <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
-            MT5 · Demo Testing Ready
+            MT5 Ready
           </span>
         </div>
       </header>
@@ -447,7 +447,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             <p className="mt-5 max-w-lg text-base leading-7 text-zinc-300">
               Connect your MT5 broker account, monitor live market setups across your active pairs, and control your trading robot from one clean mobile-first dashboard.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 data-testid="button-create-account"
@@ -455,8 +455,16 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
                 disabled={!onCreateAccount}
                 className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-gradient-to-b from-red-500 via-red-600 to-red-700 px-6 py-3.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_14px_34px_-10px_rgba(239,68,68,0.85)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Create account
+                Sign up
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onCreateAccount}
+                disabled={!onCreateAccount}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-5 py-3.5 text-sm font-bold text-red-200 transition hover:bg-red-500/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Free Trial · 100 Credits
               </button>
               <button
                 type="button"
@@ -486,13 +494,13 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
           <div className="relative flex flex-col items-center gap-5">
             <AnimatedMascot variant="home" />
             <div className="relative w-full overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div>
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
                   <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
                 </div>
-                <span className="rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
-                  READY 🥇
+                <span className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1.5 text-[11px] font-extrabold leading-none tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
+                  🤖 CB READY
                 </span>
               </div>
               <ul className="mt-5 space-y-4">
