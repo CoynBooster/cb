@@ -6,11 +6,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   CircleHelp,
   CreditCard,
-  Eye,
   Menu,
   RefreshCw,
   ShieldCheck,
@@ -52,7 +49,7 @@ type WorkerState = {
       mt5Connected: boolean;
       localOrdersEnabled: boolean;
       capabilities?: string[];
-      snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;positions:unknown[] } | null;
+      snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;floatingProfit:number;positions:unknown[] } | null;
     };
   };
   scanSession: null | {
@@ -179,7 +176,6 @@ export function MemberWorkspace({
   const [verificationBinding, setVerificationBinding] = useState<null | { account_number: string; server: string; symbol: string }>(null);
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectMsg, setConnectMsg] = useState("");
-  const [showAccountInfo, setShowAccountInfo] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [automaticSizing, setAutomaticSizing] = useState(true);
   const [riskModalOpen, setRiskModalOpen] = useState(false);
@@ -604,11 +600,20 @@ export function MemberWorkspace({
                   </span>
                 </div>
 
-                {(w || account.accountNumber) && !switchingAccount && <div className="mt-4 rounded-2xl border border-white/10 bg-black/40 p-4">
-                  <p className="text-sm font-semibold">Account ••••{(w?.account_number || account.accountNumber || '').slice(-4)} · {w?.server || account.server}</p>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs"><p>Balance<br/><strong>{money(displayedSnapshot?.balance ?? null)}</strong></p><p>Equity<br/><strong>{money(displayedSnapshot?.equity ?? null)}</strong></p></div>
-                  <button type="button" disabled={botRunning || workerBusy} className="cw-secondary cw-full mt-3" onClick={()=>{setPassword('');setSwitchingAccount(true);}}>Switch account</button>
-                </div>}
+                {(w || account.accountNumber) && !switchingAccount && <section aria-label="Trading account summary" className="mt-4 rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Trading account</p><p className="mt-1 text-sm font-semibold text-white">••••{(w?.account_number || account.accountNumber || '').slice(-4)}</p><p className="mt-1 break-words text-xs text-zinc-400">{w?.server || account.server}</p></div>
+                    <button type="button" disabled={botRunning || workerBusy} className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-red-500/50 hover:text-white disabled:opacity-40" onClick={()=>{setPassword('');setSwitchingAccount(true);}}>Switch account</button>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-white/[0.06] pt-4">
+                    {[
+                      ['Balance',money(displayedSnapshot?.balance ?? null)],
+                      ['Equity',money(displayedSnapshot?.equity ?? null)],
+                      ['Floating P&L',money(displayedSnapshot?.floatingProfit ?? null)],
+                      ['Open trades',displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'],
+                    ].map(([label,value])=><div key={label} className="min-w-0"><dt className="text-[11px] text-zinc-500">{label}</dt><dd className="mt-1 break-words text-sm font-bold tabular-nums text-white sm:text-base">{value}</dd></div>)}
+                  </dl>
+                </section>}
                 {/* Saved accounts do not repeatedly ask for broker credentials. */}
                 {(!(w || account.accountNumber) || switchingAccount) && <form onSubmit={handlePasswordVerification} className="mt-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -729,47 +734,6 @@ export function MemberWorkspace({
                   )}
                   {switchingAccount && <button type="button" className="cw-secondary cw-full" onClick={()=>{setPassword('');setSwitchingAccount(false);setConnectMsg('');}}>Keep current account</button>}
                 </form>}
-
-                {/* View Account Info Toggle */}
-                <button
-                  type="button"
-                  onClick={() => setShowAccountInfo((prev) => !prev)}
-                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
-                >
-                  <Eye className="h-4 w-4 text-red-400" />
-                  View Account Info
-                  {showAccountInfo ? (
-                    <ChevronUp className="h-4 w-4 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-zinc-400" />
-                  )}
-                </button>
-
-                {showAccountInfo && (
-                  <div className="mt-3 space-y-3 rounded-2xl border border-white/10 bg-black/60 p-4">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {[
-                        ["Balance", money(account.balance)],
-                        ["Equity", money(account.equity)],
-                        ["Floating P&L", money(account.floatingProfit)],
-                        ["Open Trades", isConnected ? String(account.positions.length) : "—"],
-                      ].map(([label, val]) => (
-                        <div
-                          key={label}
-                          className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5"
-                        >
-                          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
-                          <p className="mt-1 font-display text-sm font-bold text-white">{val}</p>
-                        </div>
-                      ))}
-                    </div>
-                    {account.accountNumber && (
-                      <p className="font-mono text-[11px] text-zinc-400">
-                        Account: ••••{account.accountNumber.slice(-4)} · {account.server || server || "Saved server"}
-                      </p>
-                    )}
-                  </div>
-                )}
 
                 {/* COYN BOOSTER BOT: ON / OFF Card (Right on the same page!) */}
                 <div

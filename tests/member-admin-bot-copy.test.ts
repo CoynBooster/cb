@@ -27,3 +27,12 @@ test('member source cannot render raw backend blocker messages or references; ad
  assert.ok(admin.includes('/api/cb/owner/vps/reconcile'));assert.ok(admin.includes('block.commandId'));
  assert.ok(admin.includes('Verify closed test in MT5 history'));
 });
+
+test('connected account uses one summary, not an expandable duplicate balance panel',()=>{
+ const member=readFileSync(new URL('../artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx',import.meta.url),'utf8');
+ assert.equal((member.match(/aria-label="Trading account summary"/g)||[]).length,1);
+ assert.ok(!member.includes('View Account Info'));
+ assert.ok(!member.includes('showAccountInfo'));
+ for(const label of ["['Balance'","['Equity'","['Floating P&L'","['Open trades'"])assert.ok(member.includes(label),label);
+ assert.ok(member.includes("displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'"));
+});

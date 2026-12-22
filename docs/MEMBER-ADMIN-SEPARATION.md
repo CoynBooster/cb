@@ -15,3 +15,8 @@ Fixed-message and source-boundary tests added; built preview SSR checks reject d
 No complete autonomous/HFT promise, other broker provisioning or password service installed. This only relocates technical management and packages current reviewed history-check worker. PR contains exact test/build results; request owner external read-only acceptance before claims that old trade was reconciled.
 
 Local evidence:130 TypeScript tests PASS,81 worker Python tests PASS, full workspace typechecks/build and both built-server route/auth/assets + isolated member-preview SSR checks PASS. Package source hashes/Python syntax/ASCII launcher verified; versioned artifact contains START-HERE.txt. No live/user/Windows acceptance claimed.
+
+
+### One account card follow-up
+
+Owner reported duplicate balance/equity and identity. Consolidated the saved-account summary and expanded View Account Info into ONE compact card: masked account + exact server + Switch account + Balance/Equity/Floating P&L/Open trades. Removed separate expansion/toggle/duplicate identity and stale independent account figures. All four metrics use the same already freshness-checked displayedSnapshot; offline shows em dashes, not stale balances or a fake zero-position count. No redesign of approved branding or execution/credentials changes. Regression asserts one summary and no duplicate expandable state. Private signed-in visual/browser acceptance remains unverified as above.
