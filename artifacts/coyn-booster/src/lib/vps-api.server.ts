@@ -62,7 +62,7 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
         await db.query("UPDATE public.cb_vps_commands SET result=result || $1::jsonb WHERE id=$2 AND user_id=$3",[JSON.stringify({lifecycle:'CLOSED',reconciledBy:result.commandId,positionId:result.positionId,closedAtMs:result.closedAtMs,closedVolume:result.closedVolume,netProfit:result.netProfit}),target,w.user_id]);
       }
       // ACK may be repeated after lost HTTP response. Never overwrite a finished result.
-      await db.query("UPDATE public.cb_vps_commands SET state='finished',result=$1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
+      await db.query("UPDATE public.cb_vps_commands SET state='finished',result=coalesce(result,'{}'::jsonb) || $1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
     }
     const pause = await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
     let stopped = w.stopped || pause.rows[0]?.maintenance === true;
@@ -162,7 +162,7 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
       if(active.rows.length){await db.query('ROLLBACK');return json({error:'Pending or uncertain instruction must be inspected first. No reconciliation dispatched.'},409);}
       const old=await db.query("SELECT result FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND result->>'status'='ACKNOWLEDGED' FOR UPDATE",[parsed.data.targetCommandId,user]);
       if(!old.rows[0] || old.rows[0].result?.lifecycle==='CLOSED') {await db.query('ROLLBACK');return json({error:'Select an unreconciled acknowledged trade belonging to this account.'},409);}
-      const quota=await db.query("SELECT count(*)::int n FROM public.cb_vps_commands WHERE user_id=$1 AND created_at>now()-interval '1 hour'",[user]);
+      const quota=await db.query("SELECT count(*)::int n FROM public.cb_vps_commands WHERE user_id=$1 AND created_at>now()-interval '1 hour' AND NOT (kind='RECONCILE' AND coalesce(result->>'watchOpen','false')='true')",[user]);
       if(quota.rows[0]?.n>=10){await db.query('ROLLBACK');return json({error:'Hourly instruction limit reached. No reconciliation sent.'},429);}
       await db.query("UPDATE public.cb_vps_scan_sessions SET state='stopped' WHERE user_id=$1",[user]);
       await db.query("UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1",[user]);
@@ -222,7 +222,7 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
         if (tested.rows.length) { await db.query("ROLLBACK"); return json({ error: "One-shot demo entry already acknowledged. Reconcile it before any further execution development." }, 409); }
       }
       const pending = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status'='UNKNOWN') LIMIT 1", [user]);
-      const quota = await db.query("SELECT count(*)::int n FROM public.cb_vps_commands WHERE user_id=$1 AND created_at>now()-interval '1 hour'", [user]);
+      const quota = await db.query("SELECT count(*)::int n FROM public.cb_vps_commands WHERE user_id=$1 AND created_at>now()-interval '1 hour' AND NOT (kind='RECONCILE' AND coalesce(result->>'watchOpen','false')='true')", [user]);
       if (pending.rows.length || quota.rows[0].n >= 10) { await db.query("ROLLBACK"); return json({ error: "Pending/uncertain instruction or hourly instruction limit blocks dispatch." }, 409); }
       const row = await db.query("INSERT INTO public.cb_vps_commands(user_id,generation,kind,reviewed,expires_at) VALUES($1,$2,$3,$4,now()+interval '30 seconds') RETURNING id", [user, w.generation, parsed.data.kind, parsed.data.sessionAndNewsReviewed]);
       await db.query("UPDATE public.cb_vps_workers SET stopped=false WHERE user_id=$1", [user]);

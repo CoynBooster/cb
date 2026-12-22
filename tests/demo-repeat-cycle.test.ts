@@ -18,7 +18,7 @@ test('server cycle schedules one entry, watches open position, verifies close, t
    if(sql.includes('SELECT result FROM public.cb_vps_commands')){const c=cmds.find(c=>c.id===p[0]);return {rows:c?[{result:c.result}]:[]};}
    if(sql.includes("kind='RECONCILE'")){return {rows:cmds.filter(c=>c.id===p[0]&&c.kind==='RECONCILE')};}
    if(sql.startsWith("UPDATE public.cb_vps_commands SET result=result ||")){Object.assign(cmds.find(c=>c.id===p[1])!.result,JSON.parse(p[0]));return {rows:[]};}
-   if(sql.startsWith("UPDATE public.cb_vps_commands SET state='finished'")){const c=cmds.find(c=>c.id===p[1]);if(c?.state==='delivered'){c.state='finished';c.result=JSON.parse(p[0]);}return {rows:[]};}
+   if(sql.startsWith("UPDATE public.cb_vps_commands SET state='finished'")){const c=cmds.find(c=>c.id===p[1]);if(c?.state==='delivered'){c.state='finished';c.result={...c.result,...JSON.parse(p[0])};}return {rows:[]};}
    if(sql.startsWith('INSERT INTO public.cb_vps_commands')){
     const kind=sql.includes("'RECONCILE'")?'RECONCILE':'DEMO_ENTRY';
     const id=`00000000-0000-4000-8000-${String(++counter).padStart(12,'0')}`;
@@ -43,7 +43,7 @@ test('server cycle schedules one entry, watches open position, verifies close, t
   const entry=(await poll()).command;assert.equal(entry.kind,'DEMO_ENTRY');
   const watch=(await poll({commandId:entry.id,status:'ACKNOWLEDGED',reason:'BROKER_ACK',order:'11',deal:'12',volume:.01})).command;
   assert.equal(watch.kind,'RECONCILE');assert.equal(watch.targetCommandId,entry.id);assert.equal(watch.watchOpen,true);
-  const wait=await poll({commandId:watch.id,status:'WAIT',reason:'POSITION_OPEN',order:'',deal:''});assert.equal(wait.command,null);assert.equal(session.state,'scanning');
+  const wait=await poll({commandId:watch.id,status:'WAIT',reason:'POSITION_OPEN',order:'',deal:''});assert.equal(wait.command,null);assert.equal(session.state,'scanning');assert.equal(cmds.find(c=>c.id===watch.id)!.result.watchOpen,true);
   time+=11000;
   const closing=(await poll()).command;assert.equal(closing.kind,'RECONCILE');
   const closed=await poll({commandId:closing.id,status:'RECONCILED',reason:'CLOSED_BROKER_HISTORY',targetCommandId:entry.id,order:'11',deal:'12',positionId:'99',closedVolume:.01,closedAtMs:time-1,netProfit:-.26});
@@ -79,4 +79,21 @@ test('active repeat status does not call its own delivered position watcher a pa
  }};
  const r=await vpsOwner(new Request('https://app.invalid/api/cb/owner/vps'),pool as unknown as pg.Pool,'owner');
  const value=await r.json();assert.equal(value.startBlock,null);assert.equal(matchedScope,true);
+});
+
+test('automatic history watches do not consume manual reconciliation quota after Stop',async()=>{
+ let excluded=false,queued=false;
+ const target='22222222-2222-4222-8222-222222222222';
+ const db={query:async(sql:string)=>{
+  if(sql.includes('SELECT * FROM public.cb_vps_workers'))return {rows:[{generation:1,received_at:new Date(),stopped:true,report:{mt5Connected:true,capabilities:['closed-trade-v1']}}]};
+  if(sql.includes("SELECT result FROM public.cb_vps_commands"))return {rows:[{result:{status:'ACKNOWLEDGED',order:'11',deal:'12'}}]};
+  if(sql.includes('SELECT count(*)::int')){
+   excluded=sql.includes("NOT (kind='RECONCILE' AND coalesce(result->>'watchOpen','false')='true')");
+   // e.g.360automatic watches vs zero manual checks in the last hour.
+   return {rows:[{n:excluded?0:360}]};
+  }
+  if(sql.startsWith('INSERT INTO public.cb_vps_commands')){queued=true;return {rows:[{id:boot}]};}
+  return {rows:[]};},release:()=>{}};
+ const r=await vpsOwner(new Request('https://app.invalid/api/cb/owner/vps/reconcile',{method:'POST',body:JSON.stringify({targetCommandId:target})}),{connect:async()=>db} as unknown as pg.Pool,'owner');
+ assert.equal(r.status,202);assert.equal(excluded,true);assert.equal(queued,true);
 });
