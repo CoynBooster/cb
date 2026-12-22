@@ -53,8 +53,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       setExecMode(data.mode);
       setExecModeNote(
         data.mode === "hft_tick"
-          ? "Saved: HFT Tick Mode (Admin/Mentor only · Demo protected). Strategy rules will activate once Stage 4 PDF confluence is loaded."
-          : "Saved: Standard Scalping (Closed-candle deterministic engine · Demo protected).",
+          ? "Saved preference: HFT Tick Mode. HFT execution is not implemented; saving this preference does not change the current worker strategy."
+          : "Saved preference: Standard Scalping. Starting a session still requires the matching connected worker and verified account state.",
       );
     } catch (err) {
       setExecModeNote(err instanceof Error ? err.message : "Could not save execution mode.");
@@ -175,7 +175,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">Deterministic · $0 AI API Credits</span>
           </div>
           <h2>Robot Execution Mode</h2>
-          <p className="cw-help">Switch your saved execution profile below. Clients never see mode switches or HFT labels. Both modes run deterministic local code on your Windows VPS (no paid AI API key or credits needed) and stay strictly demo-protected.</p>
+          <p className="cw-help">Switch your saved execution profile below. Clients never see mode switches or HFT labels. The current worker implements the closed-M1 scalping candidate only. HFT is a saved future preference, not an available execution engine. No external AI API controls orders.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -186,7 +186,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-sm text-white">Standard Scalping</strong>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "standard_scalping" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
-                  {execMode === "standard_scalping" ? "Active" : "Select"}
+                  {execMode === "standard_scalping" ? "Selected" : "Select"}
                 </span>
               </div>
               <p className="mt-2 text-xs text-zinc-300">Closed-candle deterministic engine on your demo account. Evaluates trend, momentum, spread, and protective SL/TP rules.</p>
@@ -200,10 +200,10 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-sm text-white">HFT Tick Mode</strong>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
-                  {execMode === "hft_tick" ? "Active" : "Select"}
+                  {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Admin &amp; Mentor-only fast tick profile (1s active check-in). Ready for your Stage 4 PDF multi-timeframe confluence rules once uploaded &amp; backtested.</p>
+              <p className="mt-2 text-xs text-zinc-300">Not implemented. Faster worker polling is not tick-level HFT, a different strategy, or a guarantee of an order within 60 seconds.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}

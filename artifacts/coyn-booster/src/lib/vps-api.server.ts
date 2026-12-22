@@ -1,6 +1,7 @@
 import { blockingCommandSql, executionBlock } from "./vps-start-status";
 import { sessionTransition, startSessionSchema } from "./scalping-session.server";
 import type pg from "pg";
+import { z } from "zod";
 import { newVpsCredential, resultSchema, vpsBindingSchema, vpsCommandSchema, vpsPollSchema, vpsTokenHash, workerFresh } from "./vps-protocol.server";
 
 export const VPS_DDL = `CREATE TABLE IF NOT EXISTS public.cb_vps_workers (
@@ -47,6 +48,19 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
     if (w.received_at && Date.now()-new Date(w.received_at).getTime()<minPollGapMs) { await db.query("ROLLBACK"); return json({ error: "Slow down worker polling." }, 429); }
     if (input.result) {
       const result = resultSchema.parse(input.result);
+      if (result.status === "RECONCILED") {
+        // Never trust browser screenshots or a free-form target receipt. This is
+        // the dedicated bound worker answering a server-issued reconciliation.
+        const issued=await db.query("SELECT * FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND generation=$3 AND kind='RECONCILE' AND state IN ('delivered','finished') FOR UPDATE",[result.commandId,w.user_id,w.generation]);
+        const expected=issued.rows[0];
+        const target=expected?.state === 'finished' ? expected.result?.targetCommandId : expected?.result?.reconcileTarget;
+        if (!target || target!==result.targetCommandId || !result.positionId || !result.closedVolume || !result.closedAtMs || result.closedAtMs>Date.now() || result.netProfit===undefined || result.reason!=="CLOSED_BROKER_HISTORY") throw new Error('Invalid reconciliation receipt');
+        if (expected.state === 'finished' && ['targetCommandId','order','deal','positionId','closedVolume','closedAtMs','netProfit'].some(key => expected.result?.[key] !== result[key as keyof typeof result])) throw new Error('Conflicting reconciliation replay');
+        const original=await db.query("SELECT result FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND result->>'status'='ACKNOWLEDGED' FOR UPDATE",[target,w.user_id]);
+        const old=original.rows[0]?.result;
+        if (!old || old.order!==result.order || old.deal!==result.deal || old.volume!==result.closedVolume) throw new Error('Mismatched acknowledged trade');
+        await db.query("UPDATE public.cb_vps_commands SET result=result || $1::jsonb WHERE id=$2 AND user_id=$3",[JSON.stringify({lifecycle:'CLOSED',reconciledBy:result.commandId,positionId:result.positionId,closedAtMs:result.closedAtMs,closedVolume:result.closedVolume,netProfit:result.netProfit}),target,w.user_id]);
+      }
       // ACK may be repeated after lost HTTP response. Never overwrite a finished result.
       await db.query("UPDATE public.cb_vps_commands SET state='finished',result=$1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
     }
@@ -80,12 +94,12 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
       }
     }
     let command = null;
-    if (input.mt5Connected && !stopped) {
+    if (input.mt5Connected) {
       const pending = await db.query(`SELECT * FROM public.cb_vps_commands WHERE user_id=$1 AND generation=$2 AND state IN ('delivered','queued') ORDER BY created_at LIMIT 1 FOR UPDATE`, [w.user_id, w.generation]);
       const cmd = pending.rows[0];
-      if (cmd && new Date(cmd.expires_at).getTime() > Date.now()) {
+      if (cmd && (!stopped || cmd.kind === 'RECONCILE') && new Date(cmd.expires_at).getTime() > Date.now()) {
         await db.query("UPDATE public.cb_vps_commands SET state='delivered',delivered_at=coalesce(delivered_at,now()) WHERE id=$1", [cmd.id]);
-        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(session?.state === "scanning" ? { requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
+        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(cmd.kind === "RECONCILE" ? {targetCommandId:cmd.result?.reconcileTarget} : {}), ...(session?.state === "scanning" && cmd.kind === "DEMO_ENTRY" ? { requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
       }
     }
     await db.query("COMMIT");
@@ -111,6 +125,22 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
   try {
     await db.query("BEGIN"); await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`vps:${user}`]);
     const found = await db.query("SELECT * FROM public.cb_vps_workers WHERE user_id=$1 FOR UPDATE", [user]); const w = found.rows[0];
+    if (path.endsWith("/reconcile") && request.method === "POST") {
+      const parsed=z.object({targetCommandId:z.string().uuid()}).strict().safeParse(raw);
+      if(!parsed.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.capabilities?.includes('closed-trade-v1')){
+        await db.query('ROLLBACK');return json({error:'A fresh reconciliation-capable worker is required. No order or saved credentials changed.'},409);
+      }
+      const active=await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status'='UNKNOWN') LIMIT 1",[user]);
+      if(active.rows.length){await db.query('ROLLBACK');return json({error:'Pending or uncertain instruction must be inspected first. No reconciliation dispatched.'},409);}
+      const old=await db.query("SELECT result FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND result->>'status'='ACKNOWLEDGED' FOR UPDATE",[parsed.data.targetCommandId,user]);
+      if(!old.rows[0] || old.rows[0].result?.lifecycle==='CLOSED') {await db.query('ROLLBACK');return json({error:'Select an unreconciled acknowledged trade belonging to this account.'},409);}
+      const quota=await db.query("SELECT count(*)::int n FROM public.cb_vps_commands WHERE user_id=$1 AND created_at>now()-interval '1 hour'",[user]);
+      if(quota.rows[0]?.n>=10){await db.query('ROLLBACK');return json({error:'Hourly instruction limit reached. No reconciliation sent.'},429);}
+      await db.query("UPDATE public.cb_vps_scan_sessions SET state='stopped' WHERE user_id=$1",[user]);
+      await db.query("UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1",[user]);
+      const queued=await db.query("INSERT INTO public.cb_vps_commands(user_id,generation,kind,reviewed,expires_at,result) VALUES($1,$2,'RECONCILE',false,now()+interval '30 seconds',$3::jsonb) RETURNING id",[user,w.generation,JSON.stringify({reconcileTarget:parsed.data.targetCommandId})]);
+      await db.query('COMMIT');return json({queued:true,id:queued.rows[0].id,notice:'Read-only closed-trade check queued. No order will be sent and trading remains stopped.'},202);
+    }
     if (path.endsWith("/session") && request.method === "POST") {
       const input=startSessionSchema.safeParse(raw);
       if (!input.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.localOrdersEnabled || !w.report?.capabilities?.includes("bounded-scan-v1") || !w.report?.bootId) {
@@ -159,7 +189,7 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
       const isOrderCmd = parsed.data.kind === "DEMO_ENTRY" || parsed.data.kind === "DEMO_TEST_ORDER";
       if (isOrderCmd && !w.report?.localOrdersEnabled) { await db.query("ROLLBACK"); return json({ error: "VPS local demo execution is disarmed." }, 409); }
       if (isOrderCmd) {
-        const tested = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND kind IN ('DEMO_ENTRY','DEMO_TEST_ORDER') AND result->>'status'='ACKNOWLEDGED' LIMIT 1", [user]);
+        const tested = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND kind IN ('DEMO_ENTRY','DEMO_TEST_ORDER') AND result->>'status'='ACKNOWLEDGED' AND coalesce(result->>'lifecycle','')!='CLOSED' LIMIT 1", [user]);
         if (tested.rows.length) { await db.query("ROLLBACK"); return json({ error: "One-shot demo entry already acknowledged. Reconcile it before any further execution development." }, 409); }
       }
       const pending = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status'='UNKNOWN') LIMIT 1", [user]);

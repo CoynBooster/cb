@@ -10,8 +10,8 @@ export const vpsCommandSchema = z.object({ kind: z.enum(commandKinds), confirmDe
   sessionAndNewsReviewed: z.boolean().default(false) }).strict()
   .refine((v) => !["DEMO_ENTRY", "DEMO_TEST_ORDER"].includes(v.kind) || v.sessionAndNewsReviewed, "Demo entry requires explicit current session/news review.");
 export const resultSchema = z.object({ commandId: z.string().uuid(),
-  status: z.enum(["PROBE_OK", "WAIT", "DRY_RUN", "ACKNOWLEDGED", "UNKNOWN", "BLOCKED", "ERROR"]),
-  reason: z.enum(["READ_ONLY_OK", "NO_SIGNAL", "RISK_REJECTED", "LOCAL_DISARMED", "EXPIRED", "DUPLICATE_OR_UNCERTAIN", "CHECKED_NO_ORDER", "BROKER_ACK", "UNCERTAIN", "FAILED", "STOPPED"]),
+  status: z.enum(["PROBE_OK", "WAIT", "DRY_RUN", "ACKNOWLEDGED", "UNKNOWN", "BLOCKED", "ERROR", "RECONCILED"]),
+  reason: z.enum(["READ_ONLY_OK", "NO_SIGNAL", "RISK_REJECTED", "LOCAL_DISARMED", "EXPIRED", "DUPLICATE_OR_UNCERTAIN", "CHECKED_NO_ORDER", "BROKER_ACK", "UNCERTAIN", "FAILED", "STOPPED", "RECONCILIATION_REQUIRED", "CLOSED_BROKER_HISTORY"]),
   order: z.string().regex(/^[0-9]{0,30}$/).default(""), deal: z.string().regex(/^[0-9]{0,30}$/).default(""),
   side: z.enum(["BUY", "SELL"]).optional(), volume: finite.positive().optional(), sl: finite.positive().optional(), tp: finite.positive().optional(),
   analysisMs: finite.nonnegative().optional(),
@@ -25,10 +25,12 @@ export const resultSchema = z.object({ commandId: z.string().uuid(),
   priorHigh: finite.nullable().optional(),
   priorLow: finite.nullable().optional(),
   submissionMs: finite.nonnegative().optional(),
+  targetCommandId: z.string().uuid().optional(), positionId: z.string().regex(/^[1-9][0-9]{0,29}$/).optional(),
+  closedAtMs: finite.positive().optional(), closedVolume: finite.positive().optional(), netProfit: finite.optional(),
 }).strict();
 const bar = z.object({ time: z.number().int().positive(), open: finite.positive(), high: finite.positive(), low: finite.positive(), close: finite.positive() }).strict();
 export const vpsPollSchema = z.object({ version: z.literal(1), ...vpsBindingSchema.shape,
-  bootId: z.string().uuid().optional(), capabilities: z.array(z.enum(["bounded-scan-v1"])).max(1).optional(),
+  bootId: z.string().uuid().optional(), capabilities: z.array(z.enum(["bounded-scan-v1","closed-trade-v1"])).max(2).optional(),
   mt5Connected: z.boolean(), localOrdersEnabled: z.boolean(), observedStopped: z.boolean().default(true),
   communicationError: z.enum(["NONE", "NETWORK_OR_TERMINAL", "HTTP_REJECTED"]).default("NONE"),
   error: z.enum(["NONE", "TERMINAL_UNAVAILABLE", "ACCOUNT_MISMATCH", "REAL_ACCOUNT_BLOCKED", "MARKET_DATA_UNAVAILABLE", "LOCAL_CONFIGURATION", "RECONCILIATION_REQUIRED"]),
