@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { newVpsCredential, vpsCommandSchema, vpsPollSchema, workerFresh, vpsTokenHash } from "../artifacts/coyn-booster/src/lib/vps-protocol.server";
-import { VPS_DDL, vpsPoll, vpsOwner } from "../artifacts/coyn-booster/src/lib/vps-api.server";
+import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "../artifacts/coyn-booster/src/lib/vps-api.server";
 
 const report = () => ({ version: 1, accountNumber: "123", server: "ExactDemo", symbol: "XAUUSD", broker: "Exness", mt5Connected: false, localOrdersEnabled: false,
   error: "TERMINAL_UNAVAILABLE", snapshot: null, market: null, result: null });
@@ -61,4 +61,21 @@ test("VPS schema is server-only, migration matches, and chart source is preserve
 
 test("browser status expires cached online data without a successful refresh",()=>{
   const at=new Date(1000).toISOString();assert.equal(vpsReportFresh(at,2000),true);assert.equal(vpsReportFresh(at,46000),false);assert.equal(vpsReportFresh(at,999),false);assert.equal(vpsReportFresh(undefined,2000),false);
+});
+
+test("co-owner with empty/stale worker row resolves live verified co-owner worker for same account while non-owners stay isolated", async () => {
+  const freshNow = new Date().toISOString();
+  const fakePool = {
+    query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes("WHERE user_id=$1") && params?.[0] === "owner-b") {
+        return { rows: [{ user_id: "owner-b", account_number: "486509839", server: "Exness-MT5Trial10", symbol: "XAUUSD", received_at: null }] };
+      }
+      if (sql.includes("JOIN auth.users u ON u.id=w.user_id")) {
+        return { rows: [{ user_id: "owner-a", received_at: freshNow }] };
+      }
+      return { rows: [] };
+    },
+  };
+  assert.equal(await resolveOwnerWorkerUserId(fakePool, "owner-b", true), "owner-a");
+  assert.equal(await resolveOwnerWorkerUserId(fakePool, "member-c", false), "member-c");
 });

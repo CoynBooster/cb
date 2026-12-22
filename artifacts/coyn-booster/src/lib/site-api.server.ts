@@ -13,7 +13,7 @@ import {
 } from "./subscriptions-policy.server";
 import { savedAccountState } from "./saved-account-state";
 import { buildLiveScannerPayload } from "./live-scanner.server";
-import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
+import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
@@ -163,7 +163,7 @@ export async function siteApi(request: Request): Promise<Response> {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
       await ensureWebsiteSchema();
-      if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner);
+      if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner, permanentOwner);
       if (path === "/api/cb/owner/monitor") {
         if (request.method === "GET") {
           const r = await database().query("SELECT account_number,server,symbol,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
@@ -416,12 +416,14 @@ export async function siteApi(request: Request): Promise<Response> {
   }
   if (path === "/api/cb/brokers" && request.method === "GET") return json({ servers: [] });
   if (path === "/api/cb/client/state" && request.method === "GET") {
-    const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
-    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [owner]);
+    const workerOwner = await resolveOwnerWorkerUserId(database(), owner, permanentOwner);
+    const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [workerOwner]);
+    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [workerOwner]);
     return json(savedAccountState(monitor.rows[0], worker.rows[0]));
   }
   if (path === "/api/cb/scanner/live" && request.method === "GET") {
-    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [owner]);
+    const workerOwner = await resolveOwnerWorkerUserId(database(), owner, permanentOwner);
+    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [workerOwner]);
     return json(buildLiveScannerPayload(worker.rows[0]));
   }
 

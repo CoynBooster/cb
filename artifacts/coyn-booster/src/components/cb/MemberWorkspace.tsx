@@ -18,6 +18,7 @@ import {
 import { AccountActions } from "./AccountActions";
 import { CBMark } from "./shared";
 import { AnimatedMascot } from "./AnimatedMascot";
+import { TargetHitCertificate } from "./TargetHitCertificate";
 import { CBSupportQuickActions } from "./SocialLinks";
 import { memberFetch } from "./SiteAuth";
 import type { ClientBotState } from "./CBMemberPages";
@@ -182,6 +183,10 @@ export function MemberWorkspace({
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [automaticSizing, setAutomaticSizing] = useState(true);
   const [riskModalOpen, setRiskModalOpen] = useState(false);
+  const [profitTargetInput, setProfitTargetInput] = useState<string>("50");
+  const [sessionStartEquity, setSessionStartEquity] = useState<number | null>(null);
+  const [certModal, setCertModal] = useState<null | { profit: number; target: number; isPreview: boolean; achievedAt: string }>(null);
+  const targetStopFired = useRef(false);
 
   // Live worker & billing state
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
@@ -207,9 +212,11 @@ export function MemberWorkspace({
       const savedLot = window.localStorage.getItem(`cb-lot-v1:${user.id}`);
       const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
       const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
+      const savedTarget = window.localStorage.getItem(`cb-target-v1:${user.id}`);
       if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) setLotSize(Number(savedLot));
       if (savedSym) setSymbol(savedSym);
       if (savedBroker) setBroker(savedBroker);
+      if (savedTarget !== null) setProfitTargetInput(savedTarget);
     } catch {
       // ignore storage restrictions
     }
@@ -424,6 +431,13 @@ export function MemberWorkspace({
       });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
+      if (kind === "session") {
+        targetStopFired.current = false;
+        const eq = workerOnline ? report?.snapshot?.equity : account.equity;
+        setSessionStartEquity(typeof eq === "number" && Number.isFinite(eq) ? eq : null);
+      } else {
+        setSessionStartEquity(null);
+      }
       setWorkerNotice(kind === "session" ? "" : "Stop requested. Existing positions are not closed.");
       await refreshWorker();
     } catch (err) {
@@ -460,6 +474,26 @@ export function MemberWorkspace({
   };
 
   const displayedSnapshot = workerOnline ? report?.snapshot : (!w || account.accountNumber === w.account_number) && connected ? account : null;
+  const parsedProfitTarget = Number(profitTargetInput);
+  const activeProfitTarget = Number.isFinite(parsedProfitTarget) && parsedProfitTarget > 0 ? parsedProfitTarget : 0;
+  const sessionProfit =
+    botRunning && sessionStartEquity !== null && displayedSnapshot && typeof displayedSnapshot.equity === "number"
+      ? displayedSnapshot.equity - sessionStartEquity
+      : null;
+
+  useEffect(() => {
+    if (!botRunning || activeProfitTarget <= 0 || sessionProfit === null || targetStopFired.current) return;
+    if (sessionProfit >= activeProfitTarget) {
+      targetStopFired.current = true;
+      setCertModal({
+        profit: sessionProfit,
+        target: activeProfitTarget,
+        isPreview: false,
+        achievedAt: new Date().toISOString(),
+      });
+      void triggerBot("stop");
+    }
+  }, [botRunning, activeProfitTarget, sessionProfit]);
   const money = (value: number | null) =>
     isConnected && value !== null && Number.isFinite(value)
       ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${(workerOnline ? report?.snapshot?.currency : account.currency) ?? "USD"}`
@@ -775,6 +809,43 @@ export function MemberWorkspace({
                   {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-4 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
                   <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade. Gaps and slippage can exceed this estimate.</p>
                   {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
+                  <div className="mt-3 flex items-end gap-2">
+                    <label className="grid flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
+                      <span>Session Profit Target ({displayedSnapshot?.currency || "USD"})</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        disabled={botRunning}
+                        value={profitTargetInput}
+                        onChange={(e) => {
+                          setProfitTargetInput(e.target.value);
+                          try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
+                        }}
+                        placeholder="e.g. 50 (0 = off)"
+                        className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCertModal({
+                          profit: activeProfitTarget > 0 ? activeProfitTarget : 50,
+                          target: activeProfitTarget > 0 ? activeProfitTarget : 50,
+                          isPreview: true,
+                          achievedAt: new Date().toISOString(),
+                        })
+                      }
+                      className="h-10 shrink-0 rounded-xl border border-red-500/35 bg-red-500/10 px-3 text-[11px] font-bold text-red-200 transition hover:bg-red-500/20"
+                    >
+                      View Certificate
+                    </button>
+                  </div>
+                  {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
+                    <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
+                      Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
+                    </p>
+                  )}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
                   <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One position at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
@@ -930,6 +1001,19 @@ export function MemberWorkspace({
           </footer>
         </main>
       </div>
+
+      {/* Prop-Firm Style Target Hit Achievement Certificate */}
+      <TargetHitCertificate
+        open={Boolean(certModal)}
+        traderName={user.displayName || "Coyn Booster Trader"}
+        profitAmount={certModal?.profit ?? 50}
+        targetAmount={certModal?.target ?? 50}
+        currency={displayedSnapshot?.currency || "USD"}
+        symbol={w?.symbol || symbol}
+        isPreview={certModal?.isPreview ?? false}
+        achievedAt={certModal?.achievedAt}
+        onClose={() => setCertModal(null)}
+      />
 
       {/* High-Risk Lot Size Warning Modal */}
       {riskModalOpen && (
