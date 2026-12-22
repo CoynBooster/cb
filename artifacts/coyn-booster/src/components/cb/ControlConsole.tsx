@@ -76,10 +76,10 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <AdminMonitorSetup preview={preview} />
               <div className="border-t border-white/10 pt-4">
                 <h3 className="font-semibold text-white">Desktop MetaTrader 5 WebRequest URL</h3>
-                <p className="cw-help">Only needed if you use the standalone MT5 Chart Monitor EA. In MT5 Options → Experts, enable Allow WebRequest for listed URL and add:</p>
-                <div className="cw-webrequest mt-2">https://www.coynbooster.site</div>
-                <button className="cw-secondary mt-3" onClick={async () => { try { await navigator.clipboard.writeText("https://www.coynbooster.site"); setError("Trusted MT5 URL copied."); } catch { setError("Copy the displayed URL manually."); } }}>Copy MT5 URL</button>
-                <ol className="cw-mt5-steps mt-4"><li>Keep Algo Trading and DLL imports off for the monitoring-only EA.</li><li>Heartbeat: <code>https://www.coynbooster.site/api/cb/bridge/heartbeat</code></li><li>Generate a private monitoring token above and paste it into the EA Inputs, then press Check connection.</li></ol>
+                <p className="cw-help">Only needed if you use the standalone MT5 Chart Monitor EA (not needed if your Python outbound VPS worker is already online). In MT5 Options → Experts, enable Allow WebRequest for listed URL and add:</p>
+                <div className="cw-webrequest mt-2">https://cb-3gcb.onrender.com</div>
+                <button className="cw-secondary mt-3" onClick={async () => { try { await navigator.clipboard.writeText("https://cb-3gcb.onrender.com"); setError("Trusted MT5 URL copied."); } catch { setError("Copy the displayed URL manually."); } }}>Copy MT5 URL</button>
+                <ol className="cw-mt5-steps mt-4"><li>Keep DLL imports OFF.</li><li>Heartbeat: <code>https://cb-3gcb.onrender.com/api/cb/bridge/heartbeat</code></li><li>Generate a private monitoring token above and paste it into the EA Inputs, then press Check connection.</li></ol>
               </div>
             </div>
           </details>

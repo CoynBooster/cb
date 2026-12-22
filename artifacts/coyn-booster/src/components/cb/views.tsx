@@ -434,7 +434,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               Multi-Pair · Deterministic Engine
             </p>
             <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
-              Precision robots.<br />
+              Precision robot.<br />
               <span className="bg-gradient-to-r from-red-400 via-red-500 to-rose-400 bg-clip-text text-transparent">
                 Direct MT5 control.
               </span>
@@ -448,7 +448,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
                 data-testid="button-create-account"
                 onClick={onCreateAccount}
                 disabled={!onCreateAccount}
-                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_30px_-6px_rgba(239,68,68,0.8)] transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-gradient-to-b from-red-500 via-red-600 to-red-700 px-6 py-3.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_14px_34px_-10px_rgba(239,68,68,0.85)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Create account
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -458,7 +458,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
                 data-testid="button-public-sign-in"
                 onClick={onSignIn}
                 disabled={!onSignIn}
-                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/15 bg-[#101014] px-6 py-3.5 text-sm font-semibold text-white transition hover:border-red-500/50 hover:bg-[#171114] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/15 bg-gradient-to-b from-[#1a1a20] to-[#0d0d11] px-6 py-3.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_-12px_rgba(0,0,0,0.8)] transition hover:border-red-500/50 hover:from-[#221518] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Sign in
               </button>
@@ -469,7 +469,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-300">
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-red-500" />
-                Exness MT5 server search &amp; verification
+                MT5 broker &amp; server verification
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-red-500" />
@@ -478,11 +478,11 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             </div>
           </div>
 
-          <div className="relative overflow-hidden rounded-3xl border border-red-500/25 bg-gradient-to-b from-[#140c0f] to-[#0b0b0e] p-6 shadow-[0_24px_70px_-36px_rgba(220,38,38,0.45)]">
+          <div className="relative overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
-                <p className="mt-1 text-base font-semibold text-white">From Exness to Robot Control</p>
+                <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
               </div>
               <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200">
                 Demo First
@@ -490,12 +490,12 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             </div>
             <ul className="mt-5 space-y-4">
               <li className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
                   <PlugZap className="h-4 w-4" />
                 </span>
                 <div>
-                  <p className="text-sm font-semibold text-white">1. Select Exness &amp; exact MT5 server</p>
-                  <p className="text-xs leading-5 text-zinc-400">Search your Exness MT5 server or enter a custom exact server name, then verify your account directly.</p>
+                  <p className="text-sm font-semibold text-white">1. Connect your MT5 broker &amp; server</p>
+                  <p className="text-xs leading-5 text-zinc-400">Choose your MT5 broker, search or enter your exact server name, and verify your account directly.</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
