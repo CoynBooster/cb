@@ -479,14 +479,14 @@ export function MemberWorkspace({
 
                 <div className="relative flex flex-col items-center">
                   {/* Robot Emblem */}
-                  <div className="relative grid h-24 w-24 place-items-center rounded-full border-2 border-red-500/70 bg-black/90 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_44px_-6px_rgba(239,68,68,0.85)]">
+                  <div className="relative grid h-28 w-28 place-items-center">
                     <img
-                      src={`${import.meta.env.BASE_URL}coyn-booster-coin-3d.png`}
+                      src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
                       alt="Coyn Booster"
-                      className="cb-coin-mark h-full w-full rounded-full object-cover"
+                      className="h-full w-full object-contain drop-shadow-[0_10px_28px_rgba(239,68,68,0.45)]"
                     />
                     <span
-                      className={`absolute -bottom-1 right-1 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
+                      className={`absolute bottom-1 right-1 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
                         botRunning
                           ? "bg-emerald-400"
                           : workerOnline || connected

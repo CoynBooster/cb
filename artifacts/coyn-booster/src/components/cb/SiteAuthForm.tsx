@@ -8,6 +8,7 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const signup = mode === "sign-up";
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [name, setName] = useState(""); const [busy, setBusy] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState(""); const [message, setMessage] = useState("");
   const [googleEnabled, setGoogleEnabled] = useState(false);
   useEffect(() => { let active = true; fetch("/api/cb/auth/settings").then((r) => r.json()).then((value) => { if (active) setGoogleEnabled(value.googleEnabled === true); }).catch(() => {}); return () => { active = false; }; }, []);
@@ -20,6 +21,10 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     }
   }, []);
   async function google() {
+    if (signup && !acceptedTerms) {
+      setError("Please agree to the Terms & Conditions and Refund Policy before creating your account.");
+      return;
+    }
     setBusy(true); setError(""); setMessage("");
     try {
       const redirectTo = `${window.location.origin}/home`;
@@ -44,7 +49,12 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     } catch (error) { setError(error instanceof Error ? error.message : "Google sign-in is unavailable."); setBusy(false); }
   }
   async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    event.preventDefault();
+    if (signup && !acceptedTerms) {
+      setError("Please agree to the Terms & Conditions and Refund Policy before creating your account.");
+      return;
+    }
+    setBusy(true); setError(""); setMessage("");
     try {
       const result = signup
         ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: name.trim() }, emailRedirectTo: `${window.location.origin}/home` } })
@@ -67,6 +77,36 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       <label className="grid gap-2 text-sm text-zinc-300">Email<input className={input} required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
       <label className="grid gap-2 text-sm text-zinc-300">Password<input className={input} required type="password" minLength={signup ? 12 : 1} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={signup ? "new-password" : "current-password"} /></label>
       {signup && <p className="text-xs text-zinc-500">Use at least 12 characters. Never use your broker or VPS password.</p>}
+      {signup && (
+        <label className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs leading-5 text-zinc-300">
+          <input
+            type="checkbox"
+            required
+            checked={acceptedTerms}
+            onChange={(e) => setAcceptedTerms(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+          />
+          <span>
+            I agree to the{" "}
+            <Link to="/legal/terms" className="font-semibold text-red-400 underline hover:text-red-300">
+              Terms &amp; Conditions
+            </Link>
+            ,{" "}
+            <Link to="/legal/refund" className="font-semibold text-red-400 underline hover:text-red-300">
+              Refund Policy
+            </Link>
+            ,{" "}
+            <Link to="/legal/privacy" className="font-semibold text-red-400 underline hover:text-red-300">
+              Privacy Policy
+            </Link>
+            , and{" "}
+            <Link to="/legal/disclaimer" className="font-semibold text-red-400 underline hover:text-red-300">
+              Risk Disclaimer
+            </Link>
+            .
+          </span>
+        </label>
+      )}
       {error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
       {message && <p role="status" className="rounded-lg border border-emerald-400/30 p-3 text-sm text-emerald-200">{message}</p>}
       <button disabled={busy} className="min-h-12 rounded-xl bg-red-600 p-3 font-bold text-white shadow-[0_0_24px_-6px_rgba(239,68,68,0.75)] transition hover:bg-red-500 disabled:opacity-50">{busy ? "Please wait…" : signup ? "Create account" : "Sign in"}</button>

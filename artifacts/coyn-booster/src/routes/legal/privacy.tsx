@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalLayout } from "@/components/LegalLayout";
+import { SUPPORT_EMAIL, TELEGRAM_HANDLE, TELEGRAM_URL } from "@/components/cb/SocialLinks";
 
 export const Route = createFileRoute("/legal/privacy")({
   head: () => ({ meta: [{ title: "Privacy Policy — Coyn Booster" }] }),
@@ -8,107 +9,85 @@ export const Route = createFileRoute("/legal/privacy")({
 
 function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated="19 July 2026">
+    <LegalLayout title="Privacy Policy" updated="22 December 2026">
       <p>
-        This Privacy Policy explains what information Coyn Booster ("we," "us") collects, why, and how
-        it's handled. By using the Service you agree to this Policy.
+        This Privacy Policy explains what information Coyn Booster (&quot;we,&quot; &quot;us&quot;)
+        collects, how we use it, and how we protect it. By creating an account or using Coyn
+        Booster, you agree to this Policy.
       </p>
 
       <h2>1. Information We Collect</h2>
       <ul>
         <li>
-          <strong>Account information:</strong> email address, and if you sign in with Google, your
-          name and profile photo as provided by Google.
+          <strong>Account information:</strong> your display name, email address, and (if you use
+          Google Sign-In) basic profile details provided by Google.
         </li>
         <li>
-          <strong>Chart images you upload:</strong> processed to generate your AI analysis. Analysis
-          results and image data are stored in your scan history under your account.
+          <strong>MT5 connection &amp; telemetry data:</strong> broker name, server name, account
+          number, connection status, robot start/stop logs, and risk settings needed to display your
+          dashboard and enforce safety limits.
         </li>
         <li>
-          <strong>Usage data:</strong> scan counts, timestamps, and plan/subscription status, used
-          to enforce trial and plan limits and to operate the Service.
+          <strong>Usage &amp; verification logs:</strong> timestamps of robot activation, trade
+          activity flags, and subscription status used to operate the Service and verify refund
+          eligibility.
         </li>
         <li>
-          <strong>Device signals:</strong> a browser-generated device fingerprint and IP address,
-          used only to detect free-trial abuse (e.g. one person creating many accounts). This is
-          never used to identify you personally beyond that purpose.
-        </li>
-        <li>
-          <strong>Payment information:</strong> processed directly by Paystack. We store the payment
-          status, amount, and a transaction reference — never your card details.
-        </li>
-        <li>
-          <strong>Testimonials you submit:</strong> your display name (optional), comment, and any
-          screenshots you choose to attach.
+          <strong>Payment information:</strong> processed directly by Paystack. We store only your
+          payment status, plan, amount, and transaction reference — never your card numbers.
         </li>
       </ul>
 
       <h2>2. How We Use Information</h2>
       <ul>
-        <li>To provide the chart-scanning Service and generate your AI analysis.</li>
-        <li>To enforce free-trial and subscription plan limits.</li>
-        <li>To detect and reduce free-trial abuse.</li>
-        <li>To process payments and manage your subscription.</li>
-        <li>
-          To send you Service-related notifications via email or optional notification channels when
-          you opt in.
-        </li>
-        <li>To improve the Service and investigate misuse or security issues.</li>
+        <li>To authenticate your account and deliver your MT5 dashboard and robot controls.</li>
+        <li>To enforce subscription access, risk caps, and fair-use / refund policies.</li>
+        <li>To process billing through Paystack and provide customer support.</li>
+        <li>To maintain platform security and prevent fraud or abuse.</li>
       </ul>
 
-      <h2>3. Third-Party Services</h2>
-      <p>We rely on the following processors to operate the Service:</p>
+      <h2>3. Third-Party Service Providers</h2>
       <ul>
         <li>
-          <strong>Supabase</strong> — database, authentication, and storage.
+          <strong>Supabase</strong> — account authentication and encrypted database storage.
         </li>
         <li>
-          <strong>Google</strong> — AI chart analysis (Gemini) and, if you choose, Google Sign-In.
+          <strong>Paystack</strong> — secure payment processing.
         </li>
         <li>
-          <strong>Paystack</strong> — payment processing.
-        </li>
-        <li>
-          <strong>Notification providers</strong> — optional notifications and public
-          testimonial/signal posts you or an admin choose to publish.
+          <strong>Google</strong> — optional Google Sign-In when you choose to sign in with Google.
         </li>
       </ul>
+
+      <h2>4. Data Retention &amp; Deletion</h2>
       <p>
-        Each of these processors has its own privacy practices governing data they process on our
-        behalf.
+        We retain your account information while your account remains active and as needed to comply
+        with legal, billing, and anti-fraud obligations. You may request account and data deletion
+        at any time by contacting{" "}
+        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> or Telegram{" "}
+        <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
+          {TELEGRAM_HANDLE}
+        </a>
+        .
       </p>
 
-      <h2>4. Data Retention</h2>
+      <h2>5. Security</h2>
       <p>
-        We keep your account and scan history for as long as your account is active. If you never
-        convert from a free trial to a paid plan, your account and associated scan data may be
-        automatically removed approximately 30 days after your trial ends. Paying customers' data is
-        retained for as long as the account remains active.
+        We use encrypted HTTPS connections, server-side authorization checks, and database row-level
+        security to protect your data. No online service can guarantee absolute security, so always
+        use a strong unique password for Coyn Booster and never reuse your broker password.
       </p>
 
-      <h2>5. Your Choices</h2>
+      <h2>6. Age Restriction</h2>
       <p>
-        You can request deletion of your account and associated data at any time. Contact us through
-        eazyxpro@support.com to make this request.
+        Coyn Booster is intended strictly for users aged 18 and older. We do not knowingly collect
+        personal information from anyone under 18.
       </p>
 
-      <h2>6. Security</h2>
+      <h2>7. Policy Updates</h2>
       <p>
-        We use industry-standard measures (encrypted connections, row-level database security,
-        server-side enforcement of access rules) to protect your data. No system is perfectly
-        secure, and we can't guarantee absolute security.
-      </p>
-
-      <h2>7. Children</h2>
-      <p>
-        The Service is not directed at anyone under 18. We do not knowingly collect data from
-        minors.
-      </p>
-
-      <h2>8. Changes to This Policy</h2>
-      <p>
-        We may update this Policy from time to time. Material changes will be reflected by updating
-        the date above.
+        We may update this Privacy Policy from time to time. Material updates will be reflected by
+        updating the date at the top of this page.
       </p>
     </LegalLayout>
   );

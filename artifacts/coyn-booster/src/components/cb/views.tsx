@@ -1,4 +1,6 @@
 import { CertificateShowcase } from "./CertificateShowcase";
+import { CBSocialLinks, SUPPORT_EMAIL, TELEGRAM_HANDLE, TELEGRAM_URL, TelegramIcon } from "./SocialLinks";
+import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
@@ -421,17 +423,24 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             </span>
           </div>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-semibold text-red-200">
-          <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
-          MT5 · Demo Protected
-        </span>
+        <div className="flex items-center gap-3">
+          <nav aria-label="Primary links" className="hidden items-center gap-5 text-xs font-medium text-zinc-300 md:flex">
+            <Link to="/about" className="transition hover:text-white">About Us</Link>
+            <Link to="/legal/terms" className="transition hover:text-white">Terms</Link>
+            <Link to="/legal/refund" className="transition hover:text-white">Refund Policy</Link>
+          </nav>
+          <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-semibold text-red-200">
+            <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
+            MT5 · Demo Testing Ready
+          </span>
+        </div>
       </header>
       <main className="relative mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-7 sm:pt-12">
         <section className="grid items-center gap-10 lg:grid-cols-[1.1fr_.9fr] lg:gap-14">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[.17em] text-red-300">
               <Radio className="h-3.5 w-3.5 text-red-400" />
-              Multi-Pair · Deterministic Engine
+              Multi-Pair · Automated MT5 Trading
             </p>
             <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
               Precision robot.<br />
@@ -464,7 +473,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               </button>
             </div>
             <p className="mt-5 text-xs leading-6 text-zinc-400">
-              Real-money automation is locked until demo execution passes validation. No external AI API key required for trade decisions.
+              Start on a demo account first. Your funds always stay with your own MT5 broker.
             </p>
             <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-300">
               <span className="inline-flex items-center gap-2">
@@ -473,61 +482,98 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-red-500" />
-                Live market scanner · Zero mock data
+                Live multi-pair market scanner
               </span>
             </div>
           </div>
 
-          <div className="relative overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
-                <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
+          <div className="relative flex flex-col items-center gap-5">
+            <img
+              src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
+              alt="Coyn Booster Mascot"
+              className="h-44 w-44 object-contain drop-shadow-[0_18px_36px_rgba(239,68,68,0.32)] sm:h-52 sm:w-52"
+            />
+            <div className="relative w-full overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
+                  <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
+                </div>
+                <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200">
+                  Demo First
+                </span>
               </div>
-              <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200">
-                Demo First
-              </span>
+              <ul className="mt-5 space-y-4">
+                <li className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+                    <PlugZap className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-white">1. Connect your MT5 broker &amp; server</p>
+                    <p className="text-xs leading-5 text-zinc-400">Choose your MT5 broker, enter your exact server name, and verify your account directly.</p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                    <Activity className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-white">2. Monitor Live Market Scanner</p>
+                    <p className="text-xs leading-5 text-zinc-400">Track live MT5 prices and structured multi-timeframe setups across your active pairs.</p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                    <Bot className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-white">3. Control your robot on one screen</p>
+                    <p className="text-xs leading-5 text-zinc-400">Adjust lot size, open-trade limits, risk caps, and Start/Stop controls from one clean dashboard.</p>
+                  </div>
+                </li>
+              </ul>
             </div>
-            <ul className="mt-5 space-y-4">
-              <li className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-                  <PlugZap className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">1. Connect your MT5 broker &amp; server</p>
-                  <p className="text-xs leading-5 text-zinc-400">Choose your MT5 broker, search or enter your exact server name, and verify your account directly.</p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
-                  <Activity className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">2. Monitor Live Market Scanner</p>
-                  <p className="text-xs leading-5 text-zinc-400">Continuously evaluate live MT5 quotes and closed candles across your active pairs using deterministic rules.</p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
-                  <Bot className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">3. Control your robot on one screen</p>
-                  <p className="text-xs leading-5 text-zinc-400">Adjust lot size, open-trade limits, risk caps, and real Start/Stop commands wired to your Windows MT5 worker.</p>
-                </div>
-              </li>
-            </ul>
           </div>
         </section>
 
         <CertificateShowcase />
 
-        <footer className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-5 text-xs text-zinc-500 sm:flex-row sm:items-center">
-          <span className="inline-flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-red-400" />
-            Trading involves risk. No guaranteed returns. Real-money automated trading is locked.
-          </span>
-          <span>© 2026 Coyn Booster</span>
+        <footer className="mt-12 space-y-6 border-t border-white/10 pt-7 text-xs text-zinc-400">
+          <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+            <div className="space-y-2.5">
+              <nav aria-label="Footer policies" className="flex flex-wrap gap-x-5 gap-y-2 font-medium text-zinc-300">
+                <Link to="/about" className="transition hover:text-red-300">About Us</Link>
+                <Link to="/legal/terms" className="transition hover:text-red-300">Terms &amp; Conditions</Link>
+                <Link to="/legal/refund" className="transition hover:text-red-300">Refund Policy</Link>
+                <Link to="/legal/privacy" className="transition hover:text-red-300">Privacy Policy</Link>
+                <Link to="/legal/disclaimer" className="transition hover:text-red-300">Risk Disclaimer</Link>
+              </nav>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-zinc-400">
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex items-center gap-1.5 transition hover:text-white">
+                  <Mail className="h-3.5 w-3.5 text-red-400" />
+                  {SUPPORT_EMAIL}
+                </a>
+                <a
+                  href={TELEGRAM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sky-300 transition hover:text-sky-200"
+                >
+                  <TelegramIcon className="h-3.5 w-3.5 text-sky-400" />
+                  Telegram Support ({TELEGRAM_HANDLE})
+                </a>
+              </div>
+            </div>
+            <CBSocialLinks />
+          </div>
+
+          <div className="flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-4 text-[11px] text-zinc-500 sm:flex-row sm:items-center">
+            <span className="inline-flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-red-400" />
+              Trading involves risk. No guaranteed returns. See our Terms &amp; Conditions and Risk Disclaimer before trading.
+            </span>
+            <span className="shrink-0">© 2026 Coyn Booster</span>
+          </div>
         </footer>
       </main>
     </CBPageFrame>
