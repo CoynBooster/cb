@@ -158,8 +158,27 @@ class OutboundWorker:
         analysis=analyze_m1(market["m1"],now)
         if analysis["signal"]=="WAIT":
             bars=market["m1"]
-            breakout=len(bars)>=11 and (bars[-1]["close"]>max(b["high"] for b in bars[-11:-1]) or bars[-1]["close"]<min(b["low"] for b in bars[-11:-1]))
-            return {"status":"WAIT","reason":"NO_SIGNAL","detail":"TREND_OR_RSI_FILTER" if breakout else "NO_BREAKOUT","analysisMs":round((time.perf_counter()-began)*1000,3)}
+            prior=bars[-11:-1] if len(bars)>=11 else []
+            prior_high=max(b["high"] for b in prior) if prior else None
+            prior_low=min(b["low"] for b in prior) if prior else None
+            last_close=bars[-1]["close"] if bars else None
+            breakout=bool(prior and last_close is not None and (last_close>prior_high or last_close<prior_low))
+            detail="TREND_OR_RSI_FILTER" if breakout else "NO_BREAKOUT"
+            if analysis.get("reason") and "No aligned closed-bar breakout" not in analysis["reason"]:
+                detail="DATA_OR_FRESHNESS_CHECK"
+            return {
+                "status":"WAIT",
+                "reason":"NO_SIGNAL",
+                "detail":detail,
+                "analysisReason":analysis.get("reason",""),
+                "ema9":analysis.get("ema9"),
+                "ema21":analysis.get("ema21"),
+                "rsi14":analysis.get("rsi14"),
+                "lastClose":last_close,
+                "priorHigh":prior_high,
+                "priorLow":prior_low,
+                "analysisMs":round((time.perf_counter()-began)*1000,3),
+            }
         positions,orders=m.positions_get(),m.orders_get()
         if positions is None or orders is None:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
         daily,weekly,drawdown=self._risk(account.equity)
@@ -171,7 +190,7 @@ class OutboundWorker:
             "volumeMax":spec.volume_max,"volumeStep":spec.volume_step,"stopsLevelPoints":spec.trade_stops_level,"commissionRoundTurnPerLot":commission}
         plan=plan_demo_order(policy=ScalpingPolicy(),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
             account={"demo":True,"connected":True,"equity":account.equity},controls=controls,now_ms=now)
-        if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
+        if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":plan.get("reason","")}
         if "requestedLots" in command:
             capped=math.floor((min(plan["volume"],command["requestedLots"])+1e-12)/spec.volume_step)*spec.volume_step
             if capped < spec.volume_min:return {"status":"BLOCKED","reason":"RISK_REJECTED","detail":"RISK_OR_BROKER_RULE"}
