@@ -611,7 +611,8 @@
   {
     "removed": ".migration-backup/src/routes/_authenticated/cb-control-no-acces.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/cb-control-no-acces.tsx",
-    "sha256": "97d4cfb0a4603c670f76512129816da6277f8200271a0c4fef2fb1b1d7ab6b83"
+    "sha256": "97d4cfb0a4603c670f76512129816da6277f8200271a0c4fef2fb1b1d7ab6b83",
+    "authoritativeSha256": "6cfad6a84cf9b742bb8112c37a8d73a6ea15b1e1bf7a6fe06f1d381ce95ec567"
   },
   {
     "removed": ".migration-backup/src/routes/_authenticated/history.tsx",
@@ -646,7 +647,8 @@
   {
     "removed": ".migration-backup/src/routes/api/admin-settings.ts",
     "authoritative": "artifacts/coyn-booster/src/routes/api/admin-settings.ts",
-    "sha256": "c8db69d14cbfc34375452797a49fd32c23fa99fd44dfeb9cd8bdf496f23a79dc"
+    "sha256": "c8db69d14cbfc34375452797a49fd32c23fa99fd44dfeb9cd8bdf496f23a79dc",
+    "authoritativeSha256": "226bf5ef2fac9ab77bcb98b65fd9bc14a5f89a09a17483cbbe308718b80fc1b6"
   },
   {
     "removed": ".migration-backup/src/routes/api/admin-signals.ts",
