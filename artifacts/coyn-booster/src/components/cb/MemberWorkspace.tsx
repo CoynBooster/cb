@@ -93,8 +93,90 @@ type BillingState = {
   }[];
 };
 
-const BROKERS = ["Exness", "XM", "Deriv", "IC Markets", "FBS", "Other"] as const;
-const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US30", "USTEC"] as const;
+const BROKERS = ["Exness", "Weltrade", "Deriv", "XM", "IC Markets", "FBS", "Other"] as const;
+const SYMBOLS = [
+  "XAUUSD",
+  "XAGUSD",
+  "USOIL",
+  "UKOIL",
+  "EURUSD",
+  "GBPUSD",
+  "USDJPY",
+  "USDCAD",
+  "AUDUSD",
+  "NZDUSD",
+  "USDCHF",
+  "EURJPY",
+  "GBPJPY",
+  "EURGBP",
+  "AUDJPY",
+  "EURAUD",
+  "BTCUSD",
+  "ETHUSD",
+  "SOLUSD",
+  "XRPUSD",
+  "US30",
+  "NAS100",
+  "USTEC",
+  "SPX500",
+  "GER40",
+  "UK100",
+  "AAPL",
+  "TSLA",
+  "NVDA",
+  "FX Vol 20",
+  "FX Vol 40",
+  "FX Vol 60",
+  "FX Vol 80",
+  "FX Vol 99",
+  "SFX Vol 20",
+  "SFX Vol 40",
+  "SFX Vol 60",
+  "SFX Vol 80",
+  "SFX Vol 99",
+  "FlipX 1",
+  "FlipX 2",
+  "FlipX 3",
+  "FlipX 4",
+  "FlipX 5",
+  "GainX 400",
+  "GainX 600",
+  "GainX 800",
+  "GainX 999",
+  "GainX 1200",
+  "PainX 400",
+  "PainX 600",
+  "PainX 800",
+  "PainX 999",
+  "PainX 1200",
+  "SwitchX 600",
+  "SwitchX 1200",
+  "SwitchX 1800",
+  "Volatility 10 Index",
+  "Volatility 25 Index",
+  "Volatility 50 Index",
+  "Volatility 75 Index",
+  "Volatility 100 Index",
+  "Volatility 10 (1s) Index",
+  "Volatility 25 (1s) Index",
+  "Volatility 50 (1s) Index",
+  "Volatility 75 (1s) Index",
+  "Volatility 100 (1s) Index",
+  "Boom 300 Index",
+  "Boom 500 Index",
+  "Boom 1000 Index",
+  "Crash 300 Index",
+  "Crash 500 Index",
+  "Crash 1000 Index",
+  "Step Index",
+  "Jump 10 Index",
+  "Jump 25 Index",
+  "Jump 50 Index",
+  "Jump 75 Index",
+  "Jump 100 Index",
+  "Range Break 100 Index",
+  "Range Break 200 Index",
+] as const;
 const LOT_SIZES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0] as const;
 const CURRENCY_FLAGS: Record<string, string> = {
   USD: "🇺🇸",
@@ -238,6 +320,10 @@ export function MemberWorkspace({
   const [highLotAccepted, setHighLotAccepted] = useState(false);
   const [riskCheckAccepted, setRiskCheckAccepted] = useState(false);
   const [aiProtectEnabled, setAiProtectEnabled] = useState(false);
+  const [aiAssistTrail, setAiAssistTrail] = useState(false);
+  const [multiSymbolMode, setMultiSymbolMode] = useState(false);
+  const [multiSymbols, setMultiSymbols] = useState<string[]>([]);
+  const [multiSymbolDraft, setMultiSymbolDraft] = useState("");
   const [tradePolicy, setTradePolicy] = useState<{
     defaultLotSize: number;
     maxOrders: number;
@@ -299,6 +385,17 @@ export function MemberWorkspace({
       }
       if (window.localStorage.getItem(`cb-ai-protect-v1:${user.id}`) === "1") {
         setAiProtectEnabled(true);
+      }
+      if (window.localStorage.getItem(`cb-ai-trail-v1:${user.id}`) === "1") {
+        setAiAssistTrail(true);
+      }
+      if (window.localStorage.getItem(`cb-multi-sym-on-v1:${user.id}`) === "1") {
+        setMultiSymbolMode(true);
+      }
+      const savedMulti = window.localStorage.getItem(`cb-multi-syms-v1:${user.id}`);
+      if (savedMulti) {
+        const parsedMulti = JSON.parse(savedMulti);
+        if (Array.isArray(parsedMulti)) setMultiSymbols(parsedMulti.filter((x) => typeof x === "string" && x.trim()));
       }
     } catch {
       // ignore storage restrictions
@@ -457,7 +554,7 @@ export function MemberWorkspace({
     Boolean(report?.localOrdersEnabled) &&
     !workerState?.startBlock &&
     lotSize >= 0.01 &&
-    lotSize <= 1;
+    lotSize <= 5;
 
   function formatCooldown(untilIso: string | null): string | null {
     if (!untilIso) return null;
@@ -685,7 +782,7 @@ export function MemberWorkspace({
       )}
 
       {/* Main Content */}
-      <div className="cw-main pb-24 md:pb-10">
+      <div className="cw-main pb-10">
         <header className="cw-topbar">
           <div className="cw-breadcrumb">
             <button
@@ -756,7 +853,7 @@ export function MemberWorkspace({
                     </span>
                   </div>
                   <span className="font-mono text-[11px] text-zinc-400">
-                    {w?.symbol || symbol} · {isRealServer ? "Real" : "Demo"}
+                    {isRealServer ? "Real" : "Demo"}
                   </span>
                 </div>
 
@@ -848,19 +945,15 @@ export function MemberWorkspace({
                   {/* Symbol & Lot Size side by side */}
                   <div className="grid grid-cols-2 gap-3">
                     <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                      Symbol
-                      <select
+                      Symbol (type or search)
+                      <input
+                        list="cb-symbols-datalist"
                         value={symbol}
                         disabled={botRunning}
                         onChange={(e) => updateSymbol(e.target.value)}
+                        placeholder="e.g. XAUUSD, FX Vol 20, EURUSD"
                         className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
-                      >
-                        {SYMBOLS.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </label>
 
                     <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
@@ -922,22 +1015,103 @@ export function MemberWorkspace({
                           </span>
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          {report?.fixedLots ? `${report.fixedLots.toFixed(2)} fixed demo lot` : automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`} · {w?.symbol || symbol}
+                          {report?.fixedLots ? `${report.fixedLots.toFixed(2)} fixed demo lot` : automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`}
                         </p>
                       </div>
                     </div>
+                  </div>
 
-                    {billing && (
-                      <button
-                        type="button"
-                        onClick={() => go("plans")}
-                        className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-200 hover:border-red-500/45"
-                      >
-                        {billing.plan.tier === "pro"
-                          ? "Pro"
-                          : `${billing.plan.trialCreditsRemaining} Credits`}
-                      </button>
+                  {/* Any-Symbol Searchable Input & Optional Multi-Symbol Watchlist */}
+                  <div className="mt-3 space-y-2 rounded-xl border border-white/10 bg-black/45 p-3">
+                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                      <span>Symbol / Pair (type any broker symbol or search Weltrade, Deriv, Forex, Crypto, Indices)</span>
+                      <input
+                        list="cb-symbols-datalist"
+                        value={symbol}
+                        disabled={botRunning}
+                        onChange={(e) => updateSymbol(e.target.value)}
+                        placeholder="Type any symbol e.g. FX Vol 20, FlipX 1, Volatility 75 Index, EURUSD, XAUUSD"
+                        className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={multiSymbolMode}
+                        disabled={botRunning}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setMultiSymbolMode(on);
+                          try { window.localStorage.setItem(`cb-multi-sym-on-v1:${user.id}`, on ? "1" : "0"); } catch {}
+                        }}
+                        className="accent-red-500"
+                      />
+                      <span>Multi-Symbol Watchlist (optional)</span>
+                    </label>
+                    {multiSymbolMode && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex gap-1.5">
+                          <input
+                            list="cb-symbols-datalist"
+                            value={multiSymbolDraft}
+                            disabled={botRunning}
+                            onChange={(e) => setMultiSymbolDraft(e.target.value)}
+                            placeholder="Add symbol to watchlist..."
+                            className="h-9 flex-1 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={botRunning || !multiSymbolDraft.trim()}
+                            onClick={() => {
+                              const cleaned = multiSymbolDraft.trim();
+                              if (!cleaned) return;
+                              setMultiSymbols((prev) => {
+                                const next = prev.includes(cleaned) ? prev : [...prev, cleaned].slice(0, 12);
+                                try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
+                                return next;
+                              });
+                              setMultiSymbolDraft("");
+                            }}
+                            className="rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-40"
+                          >
+                            Add
+                          </button>
+                        </div>
+                        {multiSymbols.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {multiSymbols.map((item) => (
+                              <span key={item} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">
+                                {item}
+                                {!botRunning && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${item}`}
+                                    onClick={() => {
+                                      setMultiSymbols((prev) => {
+                                        const next = prev.filter((x) => x !== item);
+                                        try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
+                                        return next;
+                                      });
+                                    }}
+                                    className="text-zinc-400 hover:text-red-400"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-[10px] leading-4 text-zinc-400">
+                          Your watchlist is saved. Note: the currently installed Windows demo worker scans its bound account symbol one at a time until a multi-symbol worker update is installed on Windows.
+                        </p>
+                      </div>
                     )}
+                    <datalist id="cb-symbols-datalist">
+                      {SYMBOLS.map((s) => (
+                        <option key={s} value={s} />
+                      ))}
+                    </datalist>
                   </div>
 
                   {/* Account Mode: Personal vs Prop Firm */}
@@ -1054,6 +1228,29 @@ export function MemberWorkspace({
                   <p className="mt-1 text-[10px] text-zinc-400">
                     Admin default for {currencyBadge(displayedSnapshot?.currency)}: {resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} · Max orders setting: {tradePolicy.maxOrders}
                   </p>
+
+                  {/* AI Trade Assist & Real-Time Profit Trail Preference */}
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3">
+                    <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-zinc-200">
+                      <input
+                        type="checkbox"
+                        checked={aiAssistTrail}
+                        disabled={botRunning}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setAiAssistTrail(on);
+                          try { window.localStorage.setItem(`cb-ai-trail-v1:${user.id}`, on ? "1" : "0"); } catch {}
+                        }}
+                        className="mt-0.5 accent-emerald-500"
+                      />
+                      <span>AI Trade Assist &amp; Real-Time Profit Trail</span>
+                    </label>
+                    <p className="mt-1 text-[10px] leading-4 text-zinc-400">
+                      {aiAssistTrail
+                        ? "Enabled preference: trail winning trades, lock profits, and exit early when conditions turn against open orders. Current Windows demo worker uses deterministic SL/TP until the trailing-exit update is installed."
+                        : "Optional: activate to prefer real-time profit trailing and early protection exits alongside your Session Profit Target."}
+                    </p>
+                  </div>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
                     <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
                       Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
@@ -1072,7 +1269,7 @@ export function MemberWorkspace({
                       <span>View →</span>
                     </button>
                   )}
-                  <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
+                  <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
                   <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One position at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
@@ -1383,60 +1580,7 @@ export function MemberWorkspace({
         </div>
       )}
 
-      {/* Clean 3-Item Mobile Bottom Bar (BOT · PLANS · ACCOUNT) */}
-      <nav
-        aria-label="Mobile workspace navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-red-500/25 bg-[#0c0c10]/95 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
-      >
-        <div className="mx-auto grid max-w-md grid-cols-3 items-center py-2">
-          <button
-            type="button"
-            onClick={() => go("plans")}
-            className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
-              section === "plans" ? "text-red-400" : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <CreditCard className="h-5 w-5" />
-            <span>Plans</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => go("dashboard")}
-            className="flex flex-col items-center gap-1"
-          >
-            <span
-              className={`-mt-6 grid h-12 w-12 place-items-center rounded-full border-2 transition ${
-                section === "dashboard"
-                  ? "border-red-400 bg-red-600 text-white shadow-[0_0_24px_-4px_rgba(239,68,68,0.9)]"
-                  : "border-white/15 bg-[#141418] text-zinc-300"
-              }`}
-            >
-              <Zap className="h-5 w-5" />
-            </span>
-            <span
-              className={`text-[10px] font-bold uppercase tracking-wider ${
-                section === "dashboard" ? "text-red-400" : "text-zinc-400"
-              }`}
-            >
-              Bot
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => go("account")}
-            className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
-              section === "account" || section === "support"
-                ? "text-red-400"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <User className="h-5 w-5" />
-            <span>Account</span>
-          </button>
-        </div>
-      </nav>
+      {/* Bottom mobile bar removed: clean standalone Bot screen, with Plans, Support, and Account in the top-left menu. */}
     </div>
   );
 }

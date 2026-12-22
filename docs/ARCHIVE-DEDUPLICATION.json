@@ -782,7 +782,7 @@
     "removed": ".migration-backup/src/routes/legal/terms.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/legal/terms.tsx",
     "sha256": "0aecaf6dcb42a79df64eaf5069ffae3094e25a6ee9f1b74e30b55c7e300af74f",
-    "authoritativeSha256": "cb7f1ae3cadd0afdfad664ecd08b9e864d3062ae7aa502bd6bec37751bec8e69"
+    "authoritativeSha256": "51c8278226dd19f855cdb110e80259253019558523ca3816e695fb9fa8613cbd"
   },
   {
     "removed": ".migration-backup/src/routes/reset-password.tsx",

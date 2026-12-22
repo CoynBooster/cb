@@ -46,10 +46,12 @@ function TermsPage() {
 
       <h2>4. Subscriptions &amp; Billing</h2>
       <p>
-        Paid plans are billed through our payment processor, Paystack. Subscriptions renew
-        automatically at the end of each billing cycle unless cancelled beforehand. We do not store
-        your payment card details — Paystack handles all card processing under its own security
-        standards.
+        Paid plans are currently processed through our payment processor, Paystack. As Coyn Booster
+        grows, we plan to add or upgrade to additional payment platforms and methods so members can
+        pay using the options that work best for them. Subscriptions renew automatically at the end
+        of each billing cycle unless cancelled beforehand. We do not store your payment card details
+        — Paystack (and any future payment processor we add) handles all payment processing under
+        its own security standards.
       </p>
 
       <h2>5. Refund Policy</h2>
