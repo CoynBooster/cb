@@ -35,7 +35,7 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
   const path = typeof window === "undefined" ? "" : window.location.pathname;
   const authPath = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/cb-control-10111-no-access"].some((p) => path.startsWith(p));
-  return <AuthContext.Provider value={{ user, loading, refresh }}>{paused && !authPath ? <main style={{ minHeight: "100vh", background: "#050505", color: "white", padding: 32, fontFamily: "system-ui" }}><h1>We’ll be back shortly</h1><p>Coyn Booster is temporarily paused for maintenance.</p><a href="/sign-in" style={{ color: "#34d399" }}>Owner sign in</a></main> : children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, refresh }}>{paused && !authPath ? <main style={{ minHeight: "100vh", background: "#050507", color: "white", padding: 32, fontFamily: "system-ui" }}><h1>We’ll be back shortly</h1><p>Coyn Booster is temporarily paused for maintenance.</p><a href="/sign-in" style={{ color: "#f87171" }}>Owner sign in</a></main> : children}</AuthContext.Provider>;
 }
 export const useSiteAuth = () => useContext(AuthContext);
 

@@ -393,7 +393,7 @@ export function Mt5AccountDashboard({ state, onSignOut, onReconnect }: { state: 
     <header className="flex flex-wrap items-center justify-between gap-4"><CBMark /><h1 className="text-xl font-bold">MT5 account dashboard</h1><button onClick={onSignOut}>Sign out</button></header>
     <CBPanel className="mt-6 p-5"><p className="font-semibold">{state.bridgeLive ? "Broker snapshot connected" : "Offline"} · {state.server} · {state.isDemo === null ? "Unknown account type" : state.isDemo ? "Demo" : "Real"} · ••••{state.accountIdLastFour}</p>
       <p className="mt-2 text-sm text-zinc-400">Read-only monitoring. Automated MT5 strategy execution, order entry and position closing are not enabled. Manage orders in your MT5 terminal.</p>
-      <button className="mt-3 rounded border border-emerald-400 p-2 text-sm" onClick={onReconnect}>Reconnect / change account</button></CBPanel>
+      <button className="mt-3 rounded-xl border border-red-500/45 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-200 hover:bg-red-500/20" onClick={onReconnect}>Reconnect / change account</button></CBPanel>
     <section className="my-5 grid grid-cols-2 gap-3 sm:grid-cols-3">{([
       ["Balance", state.balance], ["Equity", state.equity], ["Floating P&L", state.floatingProfit],
       ["Free margin", state.freeMargin], ["Used margin", state.usedMargin], ["Closed P&L (provider window)", state.stats.netClosedProfit],
@@ -429,7 +429,7 @@ export function ClientConnectStep({ onSignOut, onConnected, canReturn, onReturn,
     return () => { active = false; };
   }, []);
   const options = servers.filter((item) => item.broker === "exness" && item.env === mode && item.name.toLowerCase().includes(query.toLowerCase()));
-  const inputClass = "h-11 min-w-0 w-full rounded-lg border border-white/20 bg-[#050505] px-3 text-sm text-white outline-none focus:border-emerald-400";
+  const inputClass = "h-11 min-w-0 w-full rounded-xl border border-white/15 bg-[#050507] px-3 text-sm text-white outline-none focus:border-red-500";
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (previewOnly) { setError("Preview only: credentials are not sent and no account is connected. Use the Preview dashboard tab to inspect the layout."); return; }
@@ -450,7 +450,7 @@ export function ClientConnectStep({ onSignOut, onConnected, canReturn, onReturn,
       <div className="flex gap-3">{canReturn && <button onClick={onReturn}>Dashboard</button>}<button onClick={onSignOut}>Sign out</button></div>
     </header>
     <main className="mx-auto max-w-2xl px-4 py-8"><CBPanel className="p-5 sm:p-8">
-      <h1 className="text-2xl font-bold">Connect account</h1><p className="mt-1 text-xs text-emerald-400">Powered by COYN BOOSTER 1.0</p>
+      <h1 className="text-2xl font-bold">Connect account</h1><p className="mt-1 text-xs text-red-400">Powered by COYN BOOSTER</p>
       <p className="mt-3 text-sm text-zinc-400">{previewOnly ? "Preview only. Do not enter real credentials." : "Connect your Exness demo account."}</p>
       <form onSubmit={connect} className="mt-6 grid gap-5">
         <label className="grid gap-2 text-sm text-zinc-300">MT5 login number

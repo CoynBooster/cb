@@ -23,10 +23,28 @@
 .cw-theme-red .cw-topbar{background:rgba(9,9,12,.92);border-bottom-color:rgba(255,255,255,.08);backdrop-filter:blur(12px)}
 .cw-theme-red .cw-sidebar nav button.cw-nav-active{color:#fca5a5;background:rgba(220,38,38,.14);border-color:rgba(239,68,68,.45)}
 .cw-theme-red .cw-nav-dot{background:#ef4444}
+.cw-theme-red .cw-eyebrow{color:#f87171!important}
+.cw-theme-red .cw-primary{border-color:#ef4444;background:#dc2626;color:#ffffff;box-shadow:0 0 24px -8px rgba(239,68,68,.8)}
+.cw-theme-red .cw-primary:hover:not(:disabled){background:#ef4444}
+.cw-theme-red .cw-secondary{background:#121217;color:#e4e4e7;border-color:rgba(255,255,255,.14)}
+.cw-theme-red .cw-secondary:hover:not(:disabled){background:#1c1417;border-color:rgba(239,68,68,.45)}
+.cw-theme-red .cw-panel{background:#0d0d11;border-color:rgba(255,255,255,.1)}
+.cw-theme-red .cw-metric{background:linear-gradient(135deg,#150b0e,#0c0c10);border-color:rgba(239,68,68,.2)}
+.cw-theme-red .cw-metric>strong{color:#ffffff}
+.cw-theme-red .cw-metric>small{color:#a1a1aa}
+.cw-theme-red .cw-notice{background:rgba(127,29,29,.28);border-color:rgba(239,68,68,.42);color:#fecaca}
+.cw-theme-red .cw-tag{background:rgba(220,38,38,.12);color:#fca5a5;border-color:rgba(239,68,68,.32)}
+.cw-theme-red .cw-webrequest{color:#fca5a5;border-color:rgba(239,68,68,.3)}
+.cw-theme-red .cw-mt5-steps code{color:#fca5a5}
+.cw-theme-red .cw-form-status{color:#fecaca}
+.cw-theme-red .cw-check-field input{accent-color:#dc2626}
+.cw-theme-red .cw-field input:focus,.cw-theme-red .cw-field select:focus,.cw-theme-red .cw-field textarea:focus{border-color:#ef4444;outline:none}
 .cw-theme-red .cw-preview-card{border-color:rgba(239,68,68,.28);background:linear-gradient(135deg,rgba(127,29,29,.25),rgba(12,12,16,.9));color:#fecaca}
 .cw-theme-red .cw-preview-card strong{color:#fca5a5}
 .cw-theme-red .cw-preview-card p{color:#a1a1aa}
 .cw-theme-red .cw-avatar{background:rgba(220,38,38,.2);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
 @keyframes cbFadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cbFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 .cb-fade-in{animation:cbFadeIn .22s ease-out both}
-@media(prefers-reduced-motion:reduce){.cb-fade-in{animation:none}}
+.cb-coin-mark{animation:cbFloat 3.6s ease-in-out infinite;filter:drop-shadow(0 0 10px rgba(239,68,68,.38))}
+@media(prefers-reduced-motion:reduce){.cb-fade-in,.cb-coin-mark{animation:none}}

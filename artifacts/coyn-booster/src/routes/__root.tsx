@@ -42,8 +42,8 @@ function ErrorComponent({ error }: { error: Error; reset: () => void }) {
     <div style={{ maxWidth: 480, margin: "40px auto" }}><h1 style={{ fontSize: 26 }}>This page couldn't open</h1>
       <p style={{ color: "#a1a1aa", lineHeight: 1.8 }}>An application error occurred. This message does not mean your IP or account is banned.</p>
       <nav style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 24 }}>
-        <a href="/" style={{ color: "#34d399" }}>Open homepage</a>
-        <a href="/sign-in" style={{ color: "#34d399" }}>Open sign in</a>
+        <a href="/" style={{ color: "#f87171" }}>Open homepage</a>
+        <a href="/sign-in" style={{ color: "#f87171" }}>Open sign in</a>
         <button onClick={() => window.location.reload()} style={{ padding: "8px 14px" }}>Reload page</button>
       </nav>
     </div>
