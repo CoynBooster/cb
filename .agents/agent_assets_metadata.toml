@@ -14,3 +14,17 @@ mtime_ms = 1797959294770
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/03de7555-78a8-42f8-979c-afee74e70541/6993abfb-e1ba-46e2-b08a-26922afc29c1"
 storage_version_token = "1797959385380959"
 content_type = "image/png"
+
+[[outputs]]
+id = "CKBTYKIHGOPUiA39yZwoE"
+uri = "file://generated-artifacts/coyn-booster-profile-coin-1080.png"
+type = "image"
+title = "Coyn Booster Social Profile Coin — 1080×1080 PNG"
+description = "Square 1080×1080 full-size crimson metallic coin with the Coyn Booster mascot centered for Instagram and Facebook profile cropping."
+logical_id = "e3f3f4b1-0cb4-4346-959d-1ba2d6f5246c"
+content_hash = "sha256:83910cbc21a7f7fde80c73b23ea7586342845fd0a1400b4f05f8e0d1d5414c8a"
+size = 2201788
+mtime_ms = 1797959776934
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/e3f3f4b1-0cb4-4346-959d-1ba2d6f5246c/9f779928-fddc-42a6-8695-227d0aae3120"
+storage_version_token = "1797959999425316"
+content_type = "image/png"
