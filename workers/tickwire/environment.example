@@ -1,0 +1,10 @@
+# EXAMPLES ONLY. Enter actual values privately in the chosen host's secrets UI.
+# Do not place .env / credentials in Git, chat or command arguments.
+TICKWIRE_API_KEY=YOUR_READ_ONLY_tw_ro_KEY
+TICKWIRE_ACCOUNT_ID=YOUR_TICKWIRE_ACCOUNT_ID
+CB_TICKWIRE_EXPECTED_LOGIN=YOUR_EXNESS_DEMO_LOGIN
+CB_TICKWIRE_EXPECTED_SERVER=YOUR_EXACT_EXNESS_DEMO_SERVER
+# exact names from this account, gold first then bitcoin; suffixes allowed
+CB_TICKWIRE_SYMBOLS=XAUUSD,BTCUSD
+# 10 minute observer, NOT a trading session. 30..86400 seconds supported.
+CB_TICKWIRE_OBSERVE_SECONDS=600

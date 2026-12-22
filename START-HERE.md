@@ -1,5 +1,9 @@
 # Start here — Coyn Booster
 
+## Approved Tickwire migration — read-only checkpoint only
+
+See [docs/tickwire/MIGRATION.md](docs/tickwire/MIGRATION.md) for the approved plan, actual task ledger, hosting/cost gates and rollback. New isolated observer: [workers/tickwire/README.md](workers/tickwire/README.md). **No Tickwire trade capability, real account test, website cutover or Windows retirement is claimed.** It requires a privately entered read-only provider key and exact Exness demo binding. Current website/Windows/MQ5/Auth/DB remain unchanged. Pause at actual read-only acceptance before enabling any order path.
+
 ## Demo execution bundle increment
 
 [docs/DEMO-EXECUTION-BUNDLE.md](docs/DEMO-EXECUTION-BUNDLE.md) records opt-in local demo risk/fixed-lot settings and automated one-position entry→brokerSL/TP→closed-history→next-entry lifecycle. This is source/fake-tested only until actual matching website/worker versions are deployed and broker-tested; not a completed PDF/HFT/universal-account robot. Local risk defaults0.25%, repeatOFF; explicit local consent required, real funds remain blocked. Preserve existing keys/journals and negative performance evidence.

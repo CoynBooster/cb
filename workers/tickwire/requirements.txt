@@ -1,0 +1,3 @@
+# Isolated cross-platform checkpoint; no MetaTrader5/Windows dependency.
+httpx==0.28.1
+websockets==15.0.1
