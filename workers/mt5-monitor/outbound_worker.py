@@ -42,7 +42,7 @@ def command_valid(command, config, now, boot_id=None):
     return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"})
         and ("workerBootId" not in command or command["workerBootId"] == boot_id and type(command.get("requestedLots")) in (int,float) and math.isfinite(command["requestedLots"]) and .01 <= command["requestedLots"] <= 1)
         and isinstance(command["id"], str) and re.fullmatch(r"[0-9a-fA-F-]{36}", command["id"]) is not None
-        and command["kind"] in {"PROBE", "EVALUATE", "DEMO_ENTRY"}
+        and command["kind"] in {"PROBE", "EVALUATE", "DEMO_ENTRY", "DEMO_TEST_ORDER"}
         and type(command["expiresAtMs"]) in (int, float) and math.isfinite(command["expiresAtMs"])
         and now < command["expiresAtMs"] <= now + 31000
         and command["accountNumber"] == str(config["LOGIN"]) and command["server"] == config["SERVER"] and command["symbol"] == config["SYMBOL"]
@@ -144,12 +144,50 @@ class OutboundWorker:
                 report=self.collect()
                 if not report["mt5Connected"]: result["reason"]="FAILED"
                 elif command["kind"]=="PROBE": result.update(status="PROBE_OK",reason="READ_ONLY_OK")
+                elif command["kind"]=="DEMO_TEST_ORDER": result.update(self._demo_test_order(command, report))
                 else: result.update(self._evaluate(command, report))
         except Exception:
             # After execution exception, assume unknown and prohibit new entries.
             result.update(status="UNKNOWN",reason="UNCERTAIN")
         self.db.execute("UPDATE commands SET status=?,result=? WHERE id=?", (result["status"],json.dumps(result,allow_nan=False),identity)); self.db.commit()
         return result
+
+    def _demo_test_order(self, command, report):
+        """Explicit minimum-lot DEMO connectivity test order (NOT a strategy signal)."""
+        began=time.perf_counter();m=self.mt5;market=report["market"];account=m.account_info();symbol=self.config["SYMBOL"];spec=m.symbol_info(symbol)
+        if not self.allow:return {"status":"BLOCKED","reason":"LOCAL_DISARMED","detail":"CONNECTIVITY_TEST"}
+        if self.adapter.db.execute("SELECT 1 FROM intents WHERE status='ACKNOWLEDGED'").fetchone():
+            return {"status":"BLOCKED","reason":"DUPLICATE_OR_UNCERTAIN","detail":"CONNECTIVITY_TEST"}
+        positions,orders=m.positions_get(),m.orders_get()
+        if positions is None or orders is None:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":"Could not verify open positions."}
+        if len(positions)+len(orders)>0:return {"status":"BLOCKED","reason":"RISK_REJECTED","detail":"EXISTING_EXPOSURE","planReason":"Close existing open positions/orders before running a connectivity test."}
+        if self.clock()>=command["expiresAtMs"]:return {"status":"BLOCKED","reason":"EXPIRED"}
+        bid,ask=float(market["bid"]),float(market["ask"])
+        if bid<=0 or ask<bid or spec is None or spec.volume_min<=0 or spec.trade_tick_size<=0 or spec.point<=0:
+            return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":"Invalid broker quote or contract specification."}
+        spread=ask-bid;size=spec.trade_tick_size
+        distance=max(spec.trade_stops_level*spec.point+spread+5*size,spread*2+50*spec.point)
+        entry=ask
+        sl=math.floor((entry-distance)/size)*size
+        actual_distance=abs(entry-sl)
+        tp=math.ceil((entry+actual_distance*1.5)/size)*size
+        volume=round(float(spec.volume_min),8)
+        budget=round(float(account.equity)*0.005,8)
+        if min(sl,tp)<=0 or actual_distance<=0:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":"Invalid protective SL/TP levels."}
+        margin=m.order_calc_margin(m.ORDER_TYPE_BUY,symbol,volume,entry)
+        if margin is None or not math.isfinite(margin) or margin<0 or margin>account.margin_free:
+            return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":"Insufficient free margin for minimum demo lot."}
+        plan={"accepted":True,"side":"BUY","entry":entry,"sl":sl,"tp":tp,"volume":volume,"budget":budget,"signalId":f"demo-connectivity-test:{int(self.clock()//1000)-60}:BUY","reason":"Explicit demo execution connectivity test (not a strategy signal)"}
+        output={"side":"BUY","volume":volume,"sl":sl,"tp":tp,"detail":"CONNECTIVITY_TEST","analysisMs":round((time.perf_counter()-began)*1000,3)}
+        submitted=time.perf_counter()
+        response=self.adapter.submit(plan,allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},max_spread_points=100)
+        output["submissionMs"]=round((time.perf_counter()-submitted)*1000,3)
+        status="ACKNOWLEDGED" if response["status"]=="ACKNOWLEDGED" else "UNKNOWN"
+        if status=="ACKNOWLEDGED":
+            current=m.positions_get(symbol=symbol)
+            protected=current is not None and any(p.magic==self.adapter.magic and p.symbol==symbol and p.sl>0 and p.tp>0 for p in current)
+            if not protected:status="UNKNOWN"
+        return {**output,"status":status,"reason":"BROKER_ACK" if status=="ACKNOWLEDGED" else "UNCERTAIN","order":response.get("brokerOrder",""),"deal":response.get("brokerDeal","")}
 
     def _evaluate(self, command, report):
         began=time.perf_counter();m=self.mt5;now=self.clock();market=report["market"];account=m.account_info();symbol=self.config["SYMBOL"];spec=m.symbol_info(symbol)

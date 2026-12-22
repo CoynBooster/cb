@@ -5,17 +5,26 @@ import { monitorHeartbeatSchema } from "./chart-monitor.server";
 const finite = z.number().finite();
 export const vpsBindingSchema = z.object({ accountNumber: z.string().regex(/^[0-9]{1,20}$/),
   server: z.string().trim().min(2).max(128), symbol: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._#!+\-]{0,31}$/), broker: z.literal("Exness") }).strict();
-export const commandKinds = ["PROBE", "EVALUATE", "DEMO_ENTRY"] as const;
+export const commandKinds = ["PROBE", "EVALUATE", "DEMO_ENTRY", "DEMO_TEST_ORDER"] as const;
 export const vpsCommandSchema = z.object({ kind: z.enum(commandKinds), confirmDemo: z.literal(true),
   sessionAndNewsReviewed: z.boolean().default(false) }).strict()
-  .refine((v) => v.kind !== "DEMO_ENTRY" || v.sessionAndNewsReviewed, "Demo entry requires explicit current session/news review.");
+  .refine((v) => !["DEMO_ENTRY", "DEMO_TEST_ORDER"].includes(v.kind) || v.sessionAndNewsReviewed, "Demo entry requires explicit current session/news review.");
 export const resultSchema = z.object({ commandId: z.string().uuid(),
   status: z.enum(["PROBE_OK", "WAIT", "DRY_RUN", "ACKNOWLEDGED", "UNKNOWN", "BLOCKED", "ERROR"]),
   reason: z.enum(["READ_ONLY_OK", "NO_SIGNAL", "RISK_REJECTED", "LOCAL_DISARMED", "EXPIRED", "DUPLICATE_OR_UNCERTAIN", "CHECKED_NO_ORDER", "BROKER_ACK", "UNCERTAIN", "FAILED", "STOPPED"]),
   order: z.string().regex(/^[0-9]{0,30}$/).default(""), deal: z.string().regex(/^[0-9]{0,30}$/).default(""),
   side: z.enum(["BUY", "SELL"]).optional(), volume: finite.positive().optional(), sl: finite.positive().optional(), tp: finite.positive().optional(),
   analysisMs: finite.nonnegative().optional(),
-  detail: z.enum(["NO_BREAKOUT", "TREND_OR_RSI_FILTER", "MISSING_COST", "RISK_OR_BROKER_RULE", "ENTRY_VALIDATED"]).optional(), submissionMs: finite.nonnegative().optional(),
+  detail: z.enum(["NO_BREAKOUT", "TREND_OR_RSI_FILTER", "DATA_OR_FRESHNESS_CHECK", "MISSING_COST", "RISK_OR_BROKER_RULE", "EXISTING_EXPOSURE", "ENTRY_VALIDATED", "CONNECTIVITY_TEST"]).optional(),
+  analysisReason: z.string().max(240).optional(),
+  planReason: z.string().max(240).optional(),
+  ema9: finite.nullable().optional(),
+  ema21: finite.nullable().optional(),
+  rsi14: finite.nullable().optional(),
+  lastClose: finite.nullable().optional(),
+  priorHigh: finite.nullable().optional(),
+  priorLow: finite.nullable().optional(),
+  submissionMs: finite.nonnegative().optional(),
 }).strict();
 const bar = z.object({ time: z.number().int().positive(), open: finite.positive(), high: finite.positive(), low: finite.positive(), close: finite.positive() }).strict();
 export const vpsPollSchema = z.object({ version: z.literal(1), ...vpsBindingSchema.shape,

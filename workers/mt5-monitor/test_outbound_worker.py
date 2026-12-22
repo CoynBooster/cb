@@ -90,6 +90,16 @@ class OutboundTests(unittest.TestCase):
         result=self.worker.handle(self.command('EVALUATE'),stopped=False)
         self.assertEqual(result['status'],'WAIT');self.assertEqual(result['detail'],'NO_BREAKOUT');self.assertEqual(self.terminal.sent,[])
 
+    def test_demo_connectivity_test_order_requires_local_arm_and_blocks_duplicates(self):
+        disarmed=self.worker.handle(self.command('DEMO_TEST_ORDER'),stopped=False)
+        self.assertEqual(disarmed['reason'],'LOCAL_DISARMED');self.assertEqual(self.terminal.sent,[])
+        self.worker.allow=True
+        acked=self.worker.handle(self.command('DEMO_TEST_ORDER','33333333-3333-4333-8333-333333333333'),stopped=False)
+        self.assertEqual(acked['status'],'ACKNOWLEDGED');self.assertEqual(acked['detail'],'CONNECTIVITY_TEST');self.assertEqual(acked['volume'],0.01)
+        self.assertGreater(acked['sl'],0);self.assertGreater(acked['tp'],acked['sl']);self.assertEqual(len(self.terminal.sent),1)
+        dup=self.worker.handle(self.command('DEMO_TEST_ORDER','44444444-4444-4444-8444-444444444444'),stopped=False)
+        self.assertEqual(dup['reason'],'DUPLICATE_OR_UNCERTAIN');self.assertEqual(len(self.terminal.sent),1)
+
     def test_bad_transport_config_rejected(self):
         for url in ['http://app.invalid','https://x:y@app.invalid','https://app.invalid/path','https://app.invalid/?x=y']:
             with self.assertRaises(ValueError):validate_config({**self.config,'APP_URL':url})

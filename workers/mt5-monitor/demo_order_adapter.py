@@ -22,7 +22,7 @@ class DemoOrderAdapter:
     def close(self):
         self.db.close()
 
-    def submit(self, plan, *, allow_order_send=False, permit=None):
+    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30):
         # Never accept arbitrary MQL commands, account IDs or symbols in a plan.
         if not isinstance(plan, dict) or plan.get("accepted") is not True or plan.get("side") not in ("BUY", "SELL"):
             raise ValueError("An accepted, validated strategy plan is required.")
@@ -30,7 +30,7 @@ class DemoOrderAdapter:
             if not isinstance(plan.get(key), (int, float)) or isinstance(plan[key], bool) or not math.isfinite(plan[key]) or plan[key] <= 0:
                 raise ValueError("Order plan contains an invalid numeric field.")
         signal_id = plan.get("signalId", "")
-        if not isinstance(signal_id, str) or not signal_id.startswith("m1-breakout-v1:") or len(signal_id) > 150:
+        if not isinstance(signal_id, str) or not (signal_id.startswith("m1-breakout-v1:") or signal_id.startswith("demo-connectivity-test:")) or len(signal_id) > 150:
             raise ValueError("A stable strategy signal ID is required.")
         parts = signal_id.split(":")
         if len(parts) != 3 or parts[2] != plan["side"]:
@@ -61,7 +61,7 @@ class DemoOrderAdapter:
             raise ValueError("Broker data is incomplete or invalid.")
         if tick.time_msc > now or now - tick.time_msc > 2000:
             raise ValueError("Quote is stale or future-dated.")
-        if (tick.ask - tick.bid) / spec.point > 30:
+        if (tick.ask - tick.bid) / spec.point > max_spread_points:
             raise ValueError("Actual spread is above the adapter safety ceiling.")
         price = tick.ask if plan["side"] == "BUY" else tick.bid
         if abs(price - plan["entry"]) > 5 * spec.point + 1e-9:

@@ -149,9 +149,10 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
       if (running.rows.length) {await db.query("ROLLBACK");return json({error:"Stop the scanning session before queuing a separate instruction."},409);}
       const parsed = vpsCommandSchema.safeParse(raw);
       if (!parsed.success || !workerFresh(w.received_at) || w.report?.mt5Connected !== true) { await db.query("ROLLBACK"); return json({ error: "A fresh matching demo worker and valid manual instruction are required." }, 409); }
-      if (parsed.data.kind === "DEMO_ENTRY" && !w.report?.localOrdersEnabled) { await db.query("ROLLBACK"); return json({ error: "VPS local demo execution is disarmed." }, 409); }
-      if (parsed.data.kind === "DEMO_ENTRY") {
-        const tested = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND kind='DEMO_ENTRY' AND result->>'status'='ACKNOWLEDGED' LIMIT 1", [user]);
+      const isOrderCmd = parsed.data.kind === "DEMO_ENTRY" || parsed.data.kind === "DEMO_TEST_ORDER";
+      if (isOrderCmd && !w.report?.localOrdersEnabled) { await db.query("ROLLBACK"); return json({ error: "VPS local demo execution is disarmed." }, 409); }
+      if (isOrderCmd) {
+        const tested = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND kind IN ('DEMO_ENTRY','DEMO_TEST_ORDER') AND result->>'status'='ACKNOWLEDGED' LIMIT 1", [user]);
         if (tested.rows.length) { await db.query("ROLLBACK"); return json({ error: "One-shot demo entry already acknowledged. Reconcile it before any further execution development." }, 409); }
       }
       const pending = await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status'='UNKNOWN') LIMIT 1", [user]);
