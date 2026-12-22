@@ -1,3 +1,4 @@
+import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
@@ -5,11 +6,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   CircleHelp,
   CreditCard,
-  Eye,
   Menu,
   RefreshCw,
   ShieldCheck,
@@ -51,7 +49,7 @@ type WorkerState = {
       mt5Connected: boolean;
       localOrdersEnabled: boolean;
       capabilities?: string[];
-      snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;positions:unknown[] } | null;
+      snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;floatingProfit:number;positions:unknown[] } | null;
     };
   };
   scanSession: null | {
@@ -178,7 +176,6 @@ export function MemberWorkspace({
   const [verificationBinding, setVerificationBinding] = useState<null | { account_number: string; server: string; symbol: string }>(null);
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectMsg, setConnectMsg] = useState("");
-  const [showAccountInfo, setShowAccountInfo] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [automaticSizing, setAutomaticSizing] = useState(true);
   const [riskModalOpen, setRiskModalOpen] = useState(false);
@@ -370,15 +367,15 @@ export function MemberWorkspace({
     setConnectBusy(true); setConnectMsg("");
     try {
       const response = await memberFetch(api("/client/state"), { signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error("Could not refresh saved account. No password was checked or account switched.");
+      if (!response.ok) throw new Error("Could not refresh your account. Your saved account is unchanged.");
       const value = await response.json();
       onStateUpdated?.(value);
       const freshWorker = await refreshWorker();
       setConnectMsg(freshWorker?.online && freshWorker.worker?.report?.mt5Connected
-        ? "Existing execution worker reports MT5 connected. This refreshed status only; it did not verify a password or switch accounts."
-        : value.bridgeLive ? "Account monitor connected; execution-worker connection is not confirmed. No password checked."
-        : "No fresh worker report confirmed. Saved settings and tokens remain unchanged.");
-    } catch (error) { setConnectMsg(error instanceof Error ? error.message : "Saved-account refresh failed."); }
+        ? "Saved account status refreshed. No account was switched."
+        : value.bridgeLive ? "Account information is available, but trading is not ready. Please contact support."
+        : "Account connection is currently unavailable. Your saved account is unchanged.");
+    } catch (error) { setConnectMsg("Account status could not be refreshed. Please try again or contact support."); }
     finally { setConnectBusy(false); }
   }
 
@@ -398,14 +395,14 @@ export function MemberWorkspace({
       });
       const value = await response.json();
       if (!response.ok || value.verified !== true) throw new Error(value.error || "Password verification was not confirmed. Existing connection unchanged.");
-      setConnectMsg(`Password verified for your assigned demo account (${value.specifications?.symbol || symbol}). This does not switch the execution terminal or activate trading.`);
-    } catch (error) { setConnectMsg(error instanceof Error ? error.message : "Account verification failed."); }
+      setConnectMsg(`Account details verified (${value.specifications?.symbol || symbol}). Trading is not automatically activated.`);
+    } catch (error) { setConnectMsg("Account verification was not completed. Check your details or contact support. Your saved account is unchanged."); }
     finally { setPassword(""); setConnectBusy(false); }
   }
 
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
-      setWorkerNotice("Preview mode: no command sent to your Windows MT5 worker.");
+      setWorkerNotice("Layout preview. No action was sent.");
       return;
     }
     setWorkerBusy(true);
@@ -426,27 +423,14 @@ export function MemberWorkspace({
       });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
-      setWorkerNotice(v.notice || (kind === "session" ? "Bot started — analysing market." : "Bot stopped."));
+      setWorkerNotice(kind === "session" ? "Session requested. Waiting for confirmation." : "Stop requested. Existing positions are not closed.");
       await refreshWorker();
     } catch (err) {
-      setWorkerNotice(err instanceof Error ? err.message : "Worker command failed.");
+      setWorkerNotice("The request was not confirmed. Trading has not been enabled; please contact support.");
       await refreshWorker();
     } finally {
       setWorkerBusy(false);
     }
-  }
-
-  async function reconcileClosedTrade() {
-    const target=workerState?.startBlock?.commandId;
-    if(!target || preview)return;
-    setWorkerBusy(true);setWorkerNotice("");
-    try {
-      const response=await memberFetch(api('/owner/vps/reconcile'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({targetCommandId:target})});
-      const value=await response.json();
-      if(!response.ok)throw new Error(value.error||'Closed-trade check not confirmed.');
-      setWorkerNotice(value.notice);await refreshWorker();
-    }catch(error){setWorkerNotice(error instanceof Error?error.message:'Closed-trade check failed.');}
-    finally{setWorkerBusy(false);}
   }
 
   function handleBotToggle() {
@@ -455,20 +439,12 @@ export function MemberWorkspace({
       void triggerBot("stop");
       return;
     }
-    if (workerState?.startBlock) { setWorkerNotice(workerState.startBlock.message); return; }
+    if (workerState?.startBlock) { setWorkerNotice("Trading is paused pending an account review. Please contact support."); return; }
     if (!canStartBot) {
-      setWorkerNotice(
-        !workerOnline
-          ? "Connect your Windows VPS worker first (wait for MT5=connected)."
-          : !workerCompatible
-            ? "Update outbound_worker.py on your Windows VPS to enable Start."
-            : !report?.localOrdersEnabled
-              ? "Start your VPS worker with -AllowOneShotDemoOrders to arm trading."
-              : "Check your lot size (0.01 – 1.00) and try again.",
-      );
+      setWorkerNotice(memberBotNotice({online:workerOnline,unavailable:Boolean(workerFetchError),compatible:workerCompatible,armed:report?.localOrdersEnabled}));
       return;
     }
-    if (!window.confirm("Start a bounded demo session after reviewing the current broker session and relevant news? It may place one qualifying order. Stop prevents new dispatch, not closure of existing positions.")) return;
+    if (!window.confirm("Request a demo trading session after checking current market and news conditions? This version stops after its first entry. Stop prevents new entries but does not close existing positions.")) return;
     if (!automaticSizing && lotSize >= 0.1) {
       setRiskModalOpen(true);
       return;
@@ -534,7 +510,7 @@ export function MemberWorkspace({
           <div className="cw-preview-card">
             <ShieldCheck size={16} />
             <strong>{isRealServer ? "Real Server Entered" : "Demo Protected"}</strong>
-            <p>Demo connection and execution are separate checks. Real-money automation remains locked.</p>
+            <p>Trading involves risk. Availability depends on your account and service status.</p>
           </div>
         </div>
       </aside>
@@ -574,7 +550,7 @@ export function MemberWorkspace({
                   isConnected ? "bg-emerald-400" : "bg-red-400"
                 }`}
               />
-              {botRunning ? "BOT ON" : workerOnline ? "WORKER CONNECTED" : connected ? "MONITOR ONLY" : workerConnection.label}
+              {botRunning ? "BOT ON" : workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
             </span>
             <AccountActions preview={preview} />
           </div>
@@ -601,7 +577,7 @@ export function MemberWorkspace({
                     COYN BOOSTER
                   </h1>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    Smart MT5 Connector · One-Page Bot
+                    Your trading account
                   </p>
                 </div>
 
@@ -616,7 +592,7 @@ export function MemberWorkspace({
                       }`}
                     />
                     <span className="text-xs font-extrabold tracking-wide text-white">
-                      {workerOnline ? "WORKER CONNECTED" : connected ? "MONITOR ONLY" : workerConnection.label}
+                      {workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
                     </span>
                   </div>
                   <span className="font-mono text-[11px] text-zinc-400">
@@ -624,11 +600,20 @@ export function MemberWorkspace({
                   </span>
                 </div>
 
-                {(w || account.accountNumber) && !switchingAccount && <div className="mt-4 rounded-2xl border border-white/10 bg-black/40 p-4">
-                  <p className="text-sm font-semibold">Account ••••{(w?.account_number || account.accountNumber || '').slice(-4)} · {w?.server || account.server}</p>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs"><p>Balance<br/><strong>{money(displayedSnapshot?.balance ?? null)}</strong></p><p>Equity<br/><strong>{money(displayedSnapshot?.equity ?? null)}</strong></p></div>
-                  <button type="button" disabled={botRunning || workerBusy} className="cw-secondary cw-full mt-3" onClick={()=>{setPassword('');setSwitchingAccount(true);}}>Switch account</button>
-                </div>}
+                {(w || account.accountNumber) && !switchingAccount && <section aria-label="Trading account summary" className="mt-4 rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Trading account</p><p className="mt-1 text-sm font-semibold text-white">••••{(w?.account_number || account.accountNumber || '').slice(-4)}</p><p className="mt-1 break-words text-xs text-zinc-400">{w?.server || account.server}</p></div>
+                    <button type="button" disabled={botRunning || workerBusy} className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-red-500/50 hover:text-white disabled:opacity-40" onClick={()=>{setPassword('');setSwitchingAccount(true);}}>Switch account</button>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-white/[0.06] pt-4">
+                    {[
+                      ['Balance',money(displayedSnapshot?.balance ?? null)],
+                      ['Equity',money(displayedSnapshot?.equity ?? null)],
+                      ['Floating P&L',money(displayedSnapshot?.floatingProfit ?? null)],
+                      ['Open trades',displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'],
+                    ].map(([label,value])=><div key={label} className="min-w-0"><dt className="text-[11px] text-zinc-500">{label}</dt><dd className="mt-1 break-words text-sm font-bold tabular-nums text-white sm:text-base">{value}</dd></div>)}
+                  </dl>
+                </section>}
                 {/* Saved accounts do not repeatedly ask for broker credentials. */}
                 {(!(w || account.accountNumber) || switchingAccount) && <form onSubmit={handlePasswordVerification} className="mt-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -671,7 +656,7 @@ export function MemberWorkspace({
                       required
                       disabled={!passwordReady || preview}
                       maxLength={128}
-                      placeholder={passwordReady ? "Required for password verification" : "Verification service not configured"}
+                      placeholder={passwordReady ? "Required for password verification" : "Account sign-in unavailable"}
                       autoComplete="new-password"
                       className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
                     />
@@ -736,9 +721,9 @@ export function MemberWorkspace({
                     {connectBusy ? "Checking..." : "Verify MT5 password"}
                   </button>
 
-                  {!passwordReady && <p role="status" className="text-xs text-amber-300">Password verification for new accounts is not enabled here. Your saved MT5 connection is unchanged.</p>}
-                  <details className="text-[11px] text-zinc-400"><summary>Password privacy &amp; account access</summary><p>Verification is private to your signed-in account. The app does not save the password; it passes over the secure connection to your assigned verification terminal, not other members. Another broker account needs its own isolated assignment. Verification alone does not activate trading.</p></details>
-                  <button type="button" disabled={connectBusy || preview} onClick={() => void refreshSavedConnection()} className="cw-secondary cw-full">Refresh saved worker connection — no password</button>
+                  {!passwordReady && <p role="status" className="text-xs text-amber-300">New account sign-in is not available yet. Your saved account is unchanged.</p>}
+                  <details className="text-[11px] text-zinc-400"><summary>Password privacy &amp; account access</summary><p>Verification is private to your signed-in account. The app does not save your password or share it with other members. New accounts must be supported by the service. Verification alone does not activate trading.</p></details>
+                  <button type="button" disabled={connectBusy || preview} onClick={() => void refreshSavedConnection()} className="cw-secondary cw-full">Refresh saved account</button>
                   {connectMsg && (
                     <p
                       role="status"
@@ -749,65 +734,6 @@ export function MemberWorkspace({
                   )}
                   {switchingAccount && <button type="button" className="cw-secondary cw-full" onClick={()=>{setPassword('');setSwitchingAccount(false);setConnectMsg('');}}>Keep current account</button>}
                 </form>}
-
-                {/* View Account Info Toggle */}
-                <button
-                  type="button"
-                  onClick={() => setShowAccountInfo((prev) => !prev)}
-                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
-                >
-                  <Eye className="h-4 w-4 text-red-400" />
-                  View Account Info
-                  {showAccountInfo ? (
-                    <ChevronUp className="h-4 w-4 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 text-zinc-400" />
-                  )}
-                </button>
-
-                {showAccountInfo && (
-                  <div className="mt-3 space-y-3 rounded-2xl border border-white/10 bg-black/60 p-4">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {[
-                        ["Balance", money(account.balance)],
-                        ["Equity", money(account.equity)],
-                        ["Floating P&L", money(account.floatingProfit)],
-                        ["Open Trades", isConnected ? String(account.positions.length) : "—"],
-                      ].map(([label, val]) => (
-                        <div
-                          key={label}
-                          className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5"
-                        >
-                          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
-                          <p className="mt-1 font-display text-sm font-bold text-white">{val}</p>
-                        </div>
-                      ))}
-                    </div>
-                    {account.accountNumber && (
-                      <p className="font-mono text-[11px] text-zinc-400">
-                        Account: ••••{account.accountNumber.slice(-4)} · {account.server || server || "Saved server"}
-                      </p>
-                    )}
-                    {workerState?.commands && workerState.commands.length > 0 && (
-                      <div className="border-t border-white/10 pt-2.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                          Latest Activity
-                        </p>
-                        <div className="mt-1.5 space-y-1">
-                          {workerState.commands.slice(0, 3).map((cmd) => (
-                            <div
-                              key={cmd.id}
-                              className="flex items-center justify-between text-[11px] text-zinc-300"
-                            >
-                              <span className="truncate">{cmd.kind}</span>
-                              <span className="font-mono text-zinc-400">{cmd.result?.status || cmd.state}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 {/* COYN BOOSTER BOT: ON / OFF Card (Right on the same page!) */}
                 <div
@@ -846,50 +772,18 @@ export function MemberWorkspace({
                   </div>
 
                   <label className="mt-4 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>
-                  <p className="mt-1 text-[11px] text-zinc-400">The worker calculates size from equity, stop distance, costs and free margin. It never increases size to force an unaffordable trade.</p>
+                  <p className="mt-1 text-[11px] text-zinc-400">Size is calculated from equity and account risk limits.</p>
                   {!automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
-                  <p className="mt-3 text-xs leading-5 text-zinc-300">
-                    Start requests bounded scanning on the connected worker’s saved symbol, stopping after the first entry or rejection. Stop prevents new dispatch; it does not close an existing position.
-                  </p>
-
-                  <p
-                    className={`mt-2 text-xs font-semibold ${
-                      botRunning
-                        ? "text-emerald-400"
-                        : isConnected
-                          ? "text-amber-300"
-                          : "text-zinc-400"
-                    }`}
-                  >
-                    {botRunning
-                      ? `Bot is analysing ${symbol}...`
-                      : !workerOnline
-                        ? "Waiting for Windows VPS worker connection..."
-                        : !report?.localOrdersEnabled
-                          ? "Worker connected · Start with -AllowOneShotDemoOrders to arm"
-                          : workerState?.startBlock ? "Start blocked — see the reason below" : "Worker connected · Toggle ON to start"}
-                  </p>
-
+                  <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled})}</p>
+                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>This demo version scans for up to ten minutes and stops after one entry. Start does not guarantee a trade. Stop prevents new entries; existing positions remain open.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}
                     </p>
                   )}
 
-                  {workerFetchError && <p role="alert" className="mt-3 text-xs text-amber-300">{workerFetchError}</p>}
-                  <p className="mt-2 text-xs text-zinc-400">Execution worker: {workerConnection.label}. Last report: {w?.received_at ? new Date(w.received_at).toLocaleString() : "None"}.</p>
-                  {workerState?.startBlock && <div role="alert" className="mt-3 rounded-xl border border-amber-500/30 p-3 text-xs text-amber-200"><p>{workerState.startBlock.message}</p>{workerState.startBlock.order && <p>Order: {workerState.startBlock.order} · Deal: {workerState.startBlock.deal || "not reported"}</p>}<p className="break-all">Reference: {workerState.startBlock.commandId || workerState.startBlock.code}</p></div>}
-                  {workerState?.startBlock?.code==='ONE_SHOT_COMPLETE' && <button type="button" disabled={workerBusy||!workerOnline||!report?.capabilities?.includes('closed-trade-v1')} className="cw-secondary cw-full mt-3" onClick={()=>void reconcileClosedTrade()}>Verify closed test in MT5 history</button>}
-                  {workerState?.startBlock?.code==='ONE_SHOT_COMPLETE' && !report?.capabilities?.includes('closed-trade-v1') && <p className="mt-2 text-xs text-amber-300">Your Windows worker needs the closed-trade update to perform this check. No new key or account setup is needed.</p>}
-                  {workerNotice && workerNotice !== workerState?.startBlock?.message && (
-                    <p
-                      role="status"
-                      className="mt-3 rounded-xl border border-red-500/35 bg-red-950/35 px-3 py-2 text-xs text-red-200"
-                    >
-                      {workerNotice}
-                    </p>
-                  )}
+                  {workerNotice && <p role="status" className="mt-3 text-xs text-zinc-300">{workerNotice}</p>}
                 </div>
               </section>
 
@@ -901,7 +795,7 @@ export function MemberWorkspace({
                 >
                   <span className="flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-red-400" />
-                    Admin Portal · VPS Tokens, Users &amp; Site Controls
+                    Administration
                   </span>
                   <span className="text-red-400">Open →</span>
                 </a>
@@ -1020,7 +914,7 @@ export function MemberWorkspace({
                     </span>
                     <div>
                       <p className="text-sm font-semibold text-white">Admin Portal</p>
-                      <p className="text-xs text-zinc-400">VPS tokens, members &amp; website controls</p>
+                      <p className="text-xs text-zinc-400">Members and account settings</p>
                     </div>
                   </div>
                   <span className="text-xs font-bold text-red-400">Open →</span>

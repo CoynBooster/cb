@@ -1,3 +1,4 @@
+import { AdminWorkerTools } from "./AdminWorkerTools";
 import { VpsConnection } from "./VpsConnection";
 import { TradingAiStatus } from "./TradingAiStatus";
 import { AccountActions } from "./AccountActions";
@@ -155,6 +156,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             <p className="cw-help">Your existing tokens in the database are <strong>never deleted</strong> by website updates. If your Python Windows VPS worker is already connected, you do <strong>not</strong> need to generate a new MQ5 token — only generate a new token if you want to rotate credentials.</p>
           </section>
           <VpsConnection preview={preview} />
+          <AdminWorkerTools preview={preview} />
           <details className="cw-panel" open>
             <summary className="cursor-pointer font-semibold text-white">Optional: MQ5 Chart Monitor Token &amp; WebRequest Setup</summary>
             <div className="mt-4 space-y-5">
