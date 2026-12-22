@@ -1,3 +1,4 @@
+param([switch]$DisableDemoSpreadFilter)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:LOCALAPPDATA 'CoynBoosterOutbound'
 try {
@@ -8,8 +9,8 @@ try {
   $lockPath = Join-Path $config.STATE_DIRECTORY 'worker.lock'
   $guard = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
   $guard.Close()
-  $stage = Join-Path $root 'scan-update-staging'
-  if (Test-Path -LiteralPath $stage) { throw 'A previous staging update exists. Stop and request help; do not delete state.' }
+  # Never reuse or delete an incomplete earlier attempt; stage this update independently.
+  $stage = Join-Path $root ('scan-update-staging-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $stage | Out-Null
   Get-ChildItem -LiteralPath (Join-Path $root 'app') -Force | Copy-Item -Destination $stage -Recurse -Force
   $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'UPDATE-HASHES.json') -Raw | ConvertFrom-Json
@@ -25,7 +26,17 @@ try {
   Move-Item -LiteralPath (Join-Path $root 'app') -Destination $backup
   try { Move-Item -LiteralPath $stage -Destination (Join-Path $root 'app') }
   catch { Move-Item -LiteralPath $backup -Destination (Join-Path $root 'app'); throw }
-  Write-Host 'Updated worker. Private settings/key/state unchanged. Original app backed up.' -ForegroundColor Green
+  if ($DisableDemoSpreadFilter) {
+    # Explicitly requested DEMO ceiling override only; preserve all other values.
+    $configFile = Join-Path $root 'config.json'
+    Copy-Item -LiteralPath $configFile -Destination (Join-Path $root ('config-before-spread-' + [guid]::NewGuid().ToString('N') + '.json'))
+    $config | Add-Member -NotePropertyName SPREAD_FILTER_ENABLED -NotePropertyValue $false -Force
+    $nextConfig = Join-Path $root 'config-spread-next.json'
+    $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $nextConfig -Encoding UTF8
+    Move-Item -LiteralPath $nextConfig -Destination $configFile -Force
+    Write-Host 'Requested demo spread ceiling filter is OFF. Actual spread/costs, risk, margin, SL/TP and demo-account checks still apply.'
+  }
+  Write-Host 'Updated worker. Key, account, website and journals preserved; original app backed up.' -ForegroundColor Green
   Write-Host 'Next, type YES only if you authorize local demo instructions. Website Start is still separately required; no order starts from this update.'
   & (Join-Path $root 'app\Start-Outbound.ps1') -AllowOneShotDemoOrders
 } catch {

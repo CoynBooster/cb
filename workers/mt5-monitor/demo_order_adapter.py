@@ -22,7 +22,7 @@ class DemoOrderAdapter:
     def close(self):
         self.db.close()
 
-    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30):
+    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30, spread_filter_enabled=True):
         # Never accept arbitrary MQL commands, account IDs or symbols in a plan.
         if not isinstance(plan, dict) or plan.get("accepted") is not True or plan.get("side") not in ("BUY", "SELL"):
             raise ValueError("An accepted, validated strategy plan is required.")
@@ -61,7 +61,9 @@ class DemoOrderAdapter:
             raise ValueError("Broker data is incomplete or invalid.")
         if tick.time_msc > now or now - tick.time_msc > 2000:
             raise ValueError("Quote is stale or future-dated.")
-        if (tick.ask - tick.bid) / spec.point > max_spread_points:
+        if type(spread_filter_enabled) is not bool or type(max_spread_points) not in (int,float) or not math.isfinite(max_spread_points) or max_spread_points<=0:
+            raise ValueError("Explicit Boolean spread-filter policy and positive ceiling required.")
+        if spread_filter_enabled and (tick.ask - tick.bid) / spec.point > max_spread_points:
             raise ValueError("Actual spread is above the adapter safety ceiling.")
         price = tick.ask if plan["side"] == "BUY" else tick.bid
         if abs(price - plan["entry"]) > 5 * spec.point + 1e-9:

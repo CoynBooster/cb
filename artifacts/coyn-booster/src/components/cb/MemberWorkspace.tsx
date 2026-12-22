@@ -1,6 +1,6 @@
 import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
-import { workerConnectionStatus } from "../../lib/vps-health";
+import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -55,6 +55,7 @@ type WorkerState = {
   scanSession: null | {
     state: string;
     expires_at: string;
+    run_until_stop?: boolean;
     last_reason: string | null;
   };
   commands: WorkerCommandLog[];
@@ -315,10 +316,7 @@ export function MemberWorkspace({
   const workerConnection = workerConnectionStatus(workerState, workerRequest.current, monotonicNow, clock, Boolean(workerFetchError));
   const workerOnline = workerConnection.online;
   const isConnected = connected || workerOnline;
-  const botRunning =
-    workerState?.scanSession?.state === "scanning" &&
-    Date.parse(workerState.scanSession.expires_at) > (workerState.serverTimeMs === undefined ? clock : workerState.serverTimeMs + monotonicNow - (workerRequest.current ?? monotonicNow)) &&
-    workerOnline;
+  const botRunning = scanSessionActive(workerState?.scanSession,workerOnline,workerState?.serverTimeMs === undefined ? clock : workerState.serverTimeMs + monotonicNow - (workerRequest.current ?? monotonicNow));
   const workerCompatible = report?.capabilities?.includes("bounded-scan-v1") === true;
   const isRealServer = /real/i.test(server) || account.isDemo === false;
 
@@ -423,7 +421,7 @@ export function MemberWorkspace({
       });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
-      setWorkerNotice(kind === "session" ? "Session requested. Waiting for confirmation." : "Stop requested. Existing positions are not closed.");
+      setWorkerNotice(kind === "session" ? "" : "Stop requested. Existing positions are not closed.");
       await refreshWorker();
     } catch (err) {
       setWorkerNotice("The request was not confirmed. Trading has not been enabled; please contact support.");
@@ -444,7 +442,7 @@ export function MemberWorkspace({
       setWorkerNotice(memberBotNotice({online:workerOnline,unavailable:Boolean(workerFetchError),compatible:workerCompatible,armed:report?.localOrdersEnabled}));
       return;
     }
-    if (!window.confirm("Request a demo trading session after checking current market and news conditions? This version stops after its first entry. Stop prevents new entries but does not close existing positions.")) return;
+    if (!window.confirm("Start demo scanning after reviewing current market/news conditions? It continues if you leave this page. Stop, a confirmed entry, connection loss or risk check ends the session. Existing positions are not closed by Stop.")) return;
     if (!automaticSizing && lotSize >= 0.1) {
       setRiskModalOpen(true);
       return;
@@ -775,8 +773,8 @@ export function MemberWorkspace({
                   <p className="mt-1 text-[11px] text-zinc-400">Size is calculated from equity and account risk limits.</p>
                   {!automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
-                  <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled})}</p>
-                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>This demo version scans for up to ten minutes and stops after one entry. Start does not guarantee a trade. Stop prevents new entries; existing positions remain open.</p></details>
+                  <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state})}</p>
+                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>Scanning continues when you leave this page while your account connection remains available. A confirmed entry, connection failure or risk check pauses it. Stop prevents new entries; existing positions remain open.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}

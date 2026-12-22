@@ -14,6 +14,7 @@ class ScalpingPolicy:
     reward_risk: float = 1.5
     atr_stop_multiple: float = 1.5
     max_spread_points: float = 30
+    spread_filter_enabled: bool = True
     max_cost_fraction_of_target: float = 0.2
     max_tick_age_ms: int = 2000
     max_daily_loss_percent: float = 2
@@ -74,7 +75,7 @@ def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
     fields = (policy.risk_percent, policy.reward_risk, policy.atr_stop_multiple, policy.max_spread_points,
               policy.max_cost_fraction_of_target, policy.max_tick_age_ms, policy.max_daily_loss_percent,
               policy.max_drawdown_percent, policy.max_loss_streak, policy.cooldown_seconds, policy.max_weekly_loss_percent)
-    if not finite(*fields) or min(fields) <= 0 or policy.risk_percent > 0.5 or not 1 <= policy.reward_risk <= 3:
+    if type(policy.spread_filter_enabled) is not bool or not finite(*fields) or min(fields) <= 0 or policy.risk_percent > 0.5 or not 1 <= policy.reward_risk <= 3:
         return reject("Invalid research risk policy.")
     if account.get("demo") is not True or account.get("connected") is not True:
         return reject("Verified connected demo account required.")
@@ -98,7 +99,7 @@ def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
     if not finite(*(spec.get(key) for key in required)) or any(spec[key] <= 0 for key in required[:6]) or spec["volumeMin"] > spec["volumeMax"] or min(spec["stopsLevelPoints"], spec["commissionRoundTurnPerLot"]) < 0:
         return reject("Broker contract/cost specifications are incomplete.")
     spread = tick["ask"] - tick["bid"]
-    if spread / spec["point"] > policy.max_spread_points:
+    if policy.spread_filter_enabled and spread / spec["point"] > policy.max_spread_points:
         return reject("Actual spread exceeds the configured limit.")
     side = analysis.get("signal")
     if side not in ("BUY", "SELL") or not finite(analysis.get("atr"), analysis.get("barTime")) or analysis["atr"] <= 0:

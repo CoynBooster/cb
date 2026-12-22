@@ -33,6 +33,8 @@ def validate_config(config):
         raise ValueError("Use a fixed final HTTPS website origin.")
     if not re.fullmatch(r"[0-9]{1,20}", str(config["LOGIN"])) or not 2 <= len(config["SERVER"]) <= 128 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._#!+\-]{0,31}", config["SYMBOL"]):
         raise ValueError("Invalid exact demo account/server/symbol binding.")
+    if type(config.get("SPREAD_FILTER_ENABLED",True)) is not bool:
+        raise ValueError("SPREAD_FILTER_ENABLED must be a JSON Boolean, not text.")
     commission = config["COMMISSION_PER_LOT"]
     if commission is not None and (type(commission) not in (float, int) or not math.isfinite(commission) or commission < 0):
         raise ValueError("Commission is null (unknown) or actual nonnegative round-turn cost per lot in account currency.")
@@ -94,7 +96,7 @@ class OutboundWorker:
 
     def collect(self):
         report = {"version": 1, "accountNumber": str(self.config["LOGIN"]), "server": self.config["SERVER"], "symbol": self.config["SYMBOL"], "broker": "Exness",
-                  "mt5Connected": False, "localOrdersEnabled": self.allow, "bootId":self.boot_id,"capabilities":["bounded-scan-v1","closed-trade-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
+                  "mt5Connected": False, "localOrdersEnabled": self.allow, "spreadFilterEnabled":self.config.get("SPREAD_FILTER_ENABLED",True), "bootId":self.boot_id,"capabilities":["bounded-scan-v1","closed-trade-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
         m = self.mt5
         try:
             account, terminal = m.account_info(), m.terminal_info()
@@ -299,7 +301,7 @@ class OutboundWorker:
         plan={"accepted":True,"side":"BUY","entry":entry,"sl":sl,"tp":tp,"volume":volume,"budget":budget,"signalId":f"demo-connectivity-test:{int(self.clock()//1000)-60}:BUY","reason":"Explicit demo execution connectivity test (not a strategy signal)"}
         output={"side":"BUY","volume":volume,"sl":sl,"tp":tp,"detail":"CONNECTIVITY_TEST","analysisMs":round((time.perf_counter()-began)*1000,3)}
         submitted=time.perf_counter()
-        response=self.adapter.submit(plan,allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},max_spread_points=100)
+        response=self.adapter.submit(plan,allow_order_send=True,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},max_spread_points=100,spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True))
         output["submissionMs"]=round((time.perf_counter()-submitted)*1000,3)
         status="ACKNOWLEDGED" if response["status"]=="ACKNOWLEDGED" else "UNKNOWN"
         if status=="ACKNOWLEDGED":
@@ -350,7 +352,7 @@ class OutboundWorker:
             "dailyLossPercent":daily,"weeklyLossPercent":weekly,"drawdownPercent":drawdown,"lossStreak":streak,"openPositions":len(positions)+len(orders),"lastOrderMs":last}
         contract={"point":spec.point,"tickSize":spec.trade_tick_size,"tickValueLoss":spec.trade_tick_value_loss,"volumeMin":spec.volume_min,
             "volumeMax":spec.volume_max,"volumeStep":spec.volume_step,"stopsLevelPoints":spec.trade_stops_level,"commissionRoundTurnPerLot":commission}
-        plan=plan_demo_order(policy=ScalpingPolicy(),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
+        plan=plan_demo_order(policy=ScalpingPolicy(spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True)),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
             account={"demo":True,"connected":True,"equity":account.equity},controls=controls,now_ms=now)
         if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":plan.get("reason","")}
         if "requestedLots" in command:
@@ -371,7 +373,7 @@ class OutboundWorker:
         margin=m.order_calc_margin(kind,symbol,plan["volume"],plan["entry"])
         if margin is None or not math.isfinite(margin) or margin<0 or margin+plan["modeledLoss"]>account.margin_free:return {**output,"status":"BLOCKED","reason":"RISK_REJECTED"}
         submitted=time.perf_counter()
-        response=self.adapter.submit(plan,allow_order_send=send,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)})
+        response=self.adapter.submit(plan,allow_order_send=send,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True))
         output["submissionMs"]=round((time.perf_counter()-submitted)*1000,3) # Entire local precheck+adapter, NOT isolated broker latency.
         if response["status"]=="DRY_RUN":return {**output,"status":"DRY_RUN","reason":"CHECKED_NO_ORDER"}
         status="ACKNOWLEDGED" if response["status"]=="ACKNOWLEDGED" else "UNKNOWN"
