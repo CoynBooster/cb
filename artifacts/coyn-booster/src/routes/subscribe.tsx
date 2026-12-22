@@ -88,13 +88,13 @@ function statusMessage(
     return { text: "Payment confirmed — your plan is now active.", tone: "success" };
   if (status === "failed")
     return {
-      text: "Payment could not be verified. If you were charged, contact eazyxpro@support.com.",
+      text: "Payment could not be verified. If you were charged, contact coynbooster@gmail.com.",
       tone: "error",
     };
   if (status === "missing_reference")
     return { text: "Something went wrong starting the checkout. Please try again.", tone: "error" };
   return {
-    text: "Something went wrong. Please try again or contact eazyxpro@support.com.",
+    text: "Something went wrong. Please try again or contact coynbooster@gmail.com.",
     tone: "error",
   };
 }

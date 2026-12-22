@@ -416,7 +416,7 @@ const FOOTER_SOCIALS = [
   },
   {
     name: "Email",
-    url: "mailto:eazyxpro@support.com",
+    url: "mailto:coynbooster@gmail.com",
     path: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 7.2 8-4.7V7H4v.5l8 4.7zM4 9.9V17h16V9.9l-8 4.7-8-4.7z",
   },
 ];
@@ -427,7 +427,7 @@ const FOOTER_NAV: Array<{ label: string; href: string; external?: boolean }> = [
   { label: "Sign in", href: "/sign-in" },
   { label: "Join CB", href: "/sign-up" },
   { label: "Pricing", href: "/subscribe" },
-  { label: "Contact", href: "mailto:eazyxpro@support.com", external: true },
+  { label: "Contact", href: "mailto:coynbooster@gmail.com", external: true },
   { label: "Privacy Policy", href: "/legal/privacy" },
   { label: "Terms", href: "/legal/terms" },
   { label: "Refund Policy", href: "/legal/refund" },
@@ -562,7 +562,7 @@ function StatusPage({ title, message }: { title: string; message: string }) {
         <h1 className="text-3xl font-black tracking-tight">{title}</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{message}</p>
         <a
-          href="mailto:eazyxpro@support.com"
+          href="mailto:coynbooster@gmail.com"
           className="mt-6 inline-flex rounded-md border border-primary/40 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/10"
         >
           Email support
@@ -587,6 +587,8 @@ function RootComponent() {
     "/auth",
     "/forgot-password",
     "/reset-password",
+    "/about",
+    "/legal",
   ];
   const isCBRoute = cbPaths.some(
     (path) => pathname === path || (path !== "/" && pathname.startsWith(`${path}/`)),

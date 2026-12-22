@@ -4,7 +4,7 @@ import { authHeaders } from "@/components/AuthGate";
 
 type Message = { role: "user" | "assistant"; text: string };
 
-const supportEmail = "eazyxpro@support.com";
+const supportEmail = "coynbooster@gmail.com";
 
 export function SupportAssistant() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -178,7 +178,7 @@ export function SupportAssistant() {
               Support email
             </a>
             <a href={`mailto:${supportEmail}`} className="text-primary hover:underline">
-              eazyxpro@support.com
+              coynbooster@gmail.com
             </a>
           </div>
         </div>

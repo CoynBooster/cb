@@ -189,7 +189,7 @@ export function LiveMarketScanner({ preview = false, onBack, onOpenConnection }:
             </div>
             <p className="mt-1 text-xs leading-5 text-zinc-400">
               {data?.workerOnline
-                ? `Connected to ${data.server} (••••${data.accountLastFour}). Evaluating closed M1 candles with EMA 9/21, 10-bar breakout, RSI(14), and ATR(14).`
+                ? `Connected to ${data.server} (••••${data.accountLastFour}). Evaluating closed candles with your 6-Family Price-Action Confluence Engine.`
                 : "This scanner only reads real quotes and closed M1 candles from your connected MT5 worker. No mock or simulated market prices are displayed."}
             </p>
           </div>
@@ -242,7 +242,7 @@ export function LiveMarketScanner({ preview = false, onBack, onOpenConnection }:
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      M1 Closed-Candle Breakout · EMA 9/21 · RSI 14
+                      6-Family Confluence · Structure · Liquidity · OB/FVG · CRT · OTE
                     </p>
                   </div>
 

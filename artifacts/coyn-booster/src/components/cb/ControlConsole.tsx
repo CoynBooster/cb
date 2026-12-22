@@ -14,12 +14,12 @@ import "./workspace.css";
 type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "connection";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "members", label: "Users & access", icon: Users },
-  { id: "support", label: "Support tickets", icon: LifeBuoy },
-  { id: "robot", label: "Robot status", icon: Bot },
-  { id: "connection", label: "Connection setup", icon: Settings },
-  { id: "ai", label: "AI usage", icon: Activity },
-  { id: "plans", label: "Subscriptions & payments", icon: CreditCard },
+  { id: "robot", label: "Robot & Modes", icon: Bot },
+  { id: "connection", label: "VPS & MT5 Setup", icon: Settings },
+  { id: "members", label: "Users & Access", icon: Users },
+  { id: "plans", label: "Subscriptions", icon: CreditCard },
+  { id: "support", label: "Support", icon: LifeBuoy },
+  { id: "ai", label: "AI Usage", icon: Activity },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
 type ExecutionMode = "standard_scalping" | "hft_tick";

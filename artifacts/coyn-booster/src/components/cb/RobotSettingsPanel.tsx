@@ -23,6 +23,8 @@ export interface RobotConfig {
   dailyLossPercent: number;
   maxDrawdownPercent: number;
   maxSpreadPoints: number;
+  sessionProfitTargetUsd?: number | null;
+  scanCadenceMinutes?: number;
   sessionWindow: "all_sessions" | "london_ny" | "london" | "new_york";
 }
 
@@ -38,6 +40,8 @@ export const DEFAULT_ROBOTS: RobotConfig[] = [
     dailyLossPercent: 2,
     maxDrawdownPercent: 5,
     maxSpreadPoints: 30,
+    sessionProfitTargetUsd: null,
+    scanCadenceMinutes: 1,
     sessionWindow: "all_sessions",
   },
 ];
@@ -70,6 +74,7 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
   const [openSection, setOpenSection] = useState<SectionKey | null>("pairs");
   const [pairSearch, setPairSearch] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+  const [pendingHighRisk, setPendingHighRisk] = useState<RobotConfig | null>(null);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(robot);
 
@@ -94,8 +99,21 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
     setSavedNotice("");
   }
 
+  function commitSave(cleaned: RobotConfig, note: string) {
+    setDraft(cleaned);
+    onSave(cleaned);
+    setPendingHighRisk(null);
+    setSavedNotice(note);
+  }
+
   function handleSave() {
     const clampedLot = Math.min(1, Math.max(0.01, Number(draft.lotSize) || 0.01));
+    const rawTarget = draft.sessionProfitTargetUsd;
+    const cleanTarget =
+      rawTarget !== null && rawTarget !== undefined && Number.isFinite(Number(rawTarget)) && Number(rawTarget) > 0
+        ? Number(Number(rawTarget).toFixed(2))
+        : null;
+    const cleanCadence = Math.min(5, Math.max(1, Math.round(Number(draft.scanCadenceMinutes) || 1)));
     const cleaned: RobotConfig = {
       ...draft,
       lotSize: Number(clampedLot.toFixed(2)),
@@ -103,11 +121,35 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
       dailyLossPercent: Math.min(10, Math.max(0.5, Number(draft.dailyLossPercent) || 2)),
       maxDrawdownPercent: Math.min(20, Math.max(1, Number(draft.maxDrawdownPercent) || 5)),
       maxSpreadPoints: Math.min(200, Math.max(5, Math.round(draft.maxSpreadPoints) || 30)),
+      sessionProfitTargetUsd: cleanTarget,
+      scanCadenceMinutes: cleanCadence,
     };
-    setDraft(cleaned);
-    onSave(cleaned);
-    setSavedNotice(
-      "Settings saved. Lot size ceiling is sent directly to your Windows MT5 worker when you press Start; other profile limits are saved in your workspace.",
+    const isHighRisk =
+      cleaned.lotSize > 0.01 ||
+      cleaned.maxOpenTrades > 1 ||
+      cleaned.dailyLossPercent > 3 ||
+      cleaned.maxDrawdownPercent > 8;
+    if (isHighRisk) {
+      setPendingHighRisk(cleaned);
+      return;
+    }
+    commitSave(
+      cleaned,
+      "Settings saved. Lot size ceiling is sent directly to your Windows MT5 worker when you press Start.",
+    );
+  }
+
+  function handleDeclineHighRisk() {
+    const safeDefaults: RobotConfig = {
+      ...draft,
+      lotSize: 0.01,
+      maxOpenTrades: 1,
+      dailyLossPercent: 2,
+      maxDrawdownPercent: 5,
+    };
+    commitSave(
+      safeDefaults,
+      "High-risk changes declined. Safe default limits (0.01 lot, max 1 open trade, 2% daily loss, 5% max drawdown) were applied.",
     );
   }
 
@@ -406,52 +448,97 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
                   )}
 
                   {key === "risk" && (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Daily loss limit (%)
-                        <input
-                          type="number"
-                          min={0.5}
-                          max={10}
-                          step={0.5}
-                          disabled={lockedByRunning}
-                          value={draft.dailyLossPercent}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, dailyLossPercent: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Max drawdown (%)
-                        <input
-                          type="number"
-                          min={1}
-                          max={20}
-                          step={0.5}
-                          disabled={lockedByRunning}
-                          value={draft.maxDrawdownPercent}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, maxDrawdownPercent: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Max spread (points)
-                        <input
-                          type="number"
-                          min={5}
-                          max={200}
-                          step={5}
-                          disabled={lockedByRunning}
-                          value={draft.maxSpreadPoints}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, maxSpreadPoints: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
+                    <div className="space-y-4">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Daily loss limit (%)
+                          <input
+                            type="number"
+                            min={0.5}
+                            max={10}
+                            step={0.5}
+                            disabled={lockedByRunning}
+                            value={draft.dailyLossPercent}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, dailyLossPercent: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Max drawdown (%)
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            step={0.5}
+                            disabled={lockedByRunning}
+                            value={draft.maxDrawdownPercent}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, maxDrawdownPercent: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Max spread (points)
+                          <input
+                            type="number"
+                            min={5}
+                            max={200}
+                            step={5}
+                            disabled={lockedByRunning}
+                            value={draft.maxSpreadPoints}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, maxSpreadPoints: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Session profit target (USD · optional)
+                          <input
+                            type="number"
+                            min={0}
+                            step={5}
+                            disabled={lockedByRunning}
+                            placeholder="No limit (keep trading)"
+                            value={draft.sessionProfitTargetUsd ?? ""}
+                            onChange={(e) =>
+                              setDraft((p) => ({
+                                ...p,
+                                sessionProfitTargetUsd:
+                                  e.target.value === "" ? null : Number(e.target.value),
+                              }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                          <span className="text-[11px] text-zinc-500">
+                            Leave blank to keep trading; set a target to pause new entries once reached.
+                          </span>
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Scan cadence (minutes · min 1m)
+                          <input
+                            type="number"
+                            min={1}
+                            max={5}
+                            step={1}
+                            disabled={lockedByRunning}
+                            value={draft.scanCadenceMinutes ?? 1}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, scanCadenceMinutes: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                          <span className="text-[11px] text-zinc-500">
+                            1-minute closed-candle scanning. Optional BYO AI wakes up only on live setups &amp; re-entries.
+                          </span>
+                        </label>
+                      </div>
                     </div>
                   )}
 
@@ -485,13 +572,13 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
                   {key === "analysis" && (
                     <div className="space-y-2 text-xs leading-5 text-zinc-300">
                       <p className="font-semibold text-white">
-                        Active deterministic strategy engine (no external AI API key):
+                        6-Family Price-Action Confluence Engine (derived from your strategy library):
                       </p>
                       <ul className="list-disc space-y-1 pl-4 text-zinc-400">
-                        <li>Requires 60+ contiguous closed M1 candles from your Exness MT5 terminal.</li>
-                        <li>Trend filter: EMA(9) above EMA(21) for BUY, EMA(9) below EMA(21) for SELL.</li>
-                        <li>Breakout trigger: closed bar breaks 10-bar high or low.</li>
-                        <li>Momentum &amp; volatility guard: RSI(14) 50–80 (BUY) / 20–50 (SELL), ATR(14) &gt; 0.</li>
+                        <li>Market Structure &amp; BOS/CHoCH — closed-candle fractal breaks and protected swings.</li>
+                        <li>Liquidity Sweep &amp; Stop-Run Reversal — wick raid beyond swing highs/lows with body close back inside.</li>
+                        <li>Order Block, FVG &amp; Supply/Demand — impulsive displacement zones with directional confirmation close.</li>
+                        <li>Break &amp; Retest / Candle Range (CRT), 2-Bar Failure Wave, and 50%–79% OTE Retracement.</li>
                       </ul>
                     </div>
                   )}
@@ -527,6 +614,57 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
           </button>
         )}
       </div>
+
+      {pendingHighRisk && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="high-risk-title"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 px-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-red-500/45 bg-[#100d10] p-6 shadow-[0_24px_80px_-20px_rgba(239,68,68,0.65)]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-400">
+              High-Risk Settings Confirmation
+            </p>
+            <h3 id="high-risk-title" className="mt-2 font-display text-xl font-bold text-white">
+              Do you accept these custom risk limits?
+            </h3>
+            <p className="mt-2 text-xs leading-5 text-zinc-300">
+              You set parameters above the safe default limits (0.01 lot / 1 open trade). Larger lot sizes and multiple open trades can increase drawdown quickly.
+            </p>
+            <ul className="mt-4 space-y-1.5 rounded-xl border border-white/10 bg-black/50 p-3.5 text-xs text-zinc-200">
+              <li>• Lot size: <strong className="text-white">{pendingHighRisk.lotSize.toFixed(2)} lots</strong></li>
+              <li>• Max open trades: <strong className="text-white">{pendingHighRisk.maxOpenTrades}</strong></li>
+              <li>• Daily loss limit: <strong className="text-white">{pendingHighRisk.dailyLossPercent}%</strong></li>
+              <li>• Max drawdown: <strong className="text-white">{pendingHighRisk.maxDrawdownPercent}%</strong></li>
+            </ul>
+            <p className="mt-3 text-[11px] leading-4 text-zinc-400">
+              If you accept, you take full responsibility for these custom risk limits. If you decline, Coyn Booster will apply safe default settings instead.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                onClick={() =>
+                  commitSave(
+                    pendingHighRisk,
+                    "Custom high-risk settings accepted and saved.",
+                  )
+                }
+                className="min-h-11 flex-1 rounded-xl bg-red-600 px-4 text-xs font-bold text-white transition hover:bg-red-500"
+              >
+                Accept &amp; Save
+              </button>
+              <button
+                type="button"
+                onClick={handleDeclineHighRisk}
+                className="min-h-11 flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-xs font-semibold text-zinc-200 transition hover:border-white/30 hover:text-white"
+              >
+                Decline (Use Defaults)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

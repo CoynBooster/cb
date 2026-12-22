@@ -24,15 +24,15 @@ const eaCopy: Record<CBEAStatus, { label: string; tone: string; note: string }> 
 };
 
 export function CBMark({ compact = false }: { compact?: boolean }) {
-  const size = compact ? 40 : 46;
+  const size = compact ? 42 : 50;
   return (
     <span className="inline-flex items-center" aria-label="CB · Coyn Booster">
       <img
         width={size}
         height={size}
-        src={`${import.meta.env.BASE_URL}coyn-booster-coin-3d.png`}
+        src={`${import.meta.env.BASE_URL}coyn-booster-face-coin.png`}
         alt="Coyn Booster"
-        className="cb-coin-mark rounded-full object-cover ring-1 ring-red-500/45"
+        className="object-contain drop-shadow-[0_6px_14px_rgba(239,68,68,0.35)]"
       />
     </span>
   );

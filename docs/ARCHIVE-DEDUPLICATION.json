@@ -170,7 +170,8 @@
   {
     "removed": ".migration-backup/src/components/LegalLayout.tsx",
     "authoritative": "artifacts/coyn-booster/src/components/LegalLayout.tsx",
-    "sha256": "565df88e2e7a59275c8b52d32b718f99b8f0f832f52210c8389afd756ca61f04"
+    "sha256": "565df88e2e7a59275c8b52d32b718f99b8f0f832f52210c8389afd756ca61f04",
+    "authoritativeSha256": "eb4a67609b4be5d88673651b7ba33b244151392f670c2c761b8147d70136f441"
   },
   {
     "removed": ".migration-backup/src/components/PinGate.tsx",
@@ -180,7 +181,8 @@
   {
     "removed": ".migration-backup/src/components/SupportAssistant.tsx",
     "authoritative": "artifacts/coyn-booster/src/components/SupportAssistant.tsx",
-    "sha256": "ebceb7ef15714196bdad722aeac967c9701d8620b1326c690bf2b91f6889e30b"
+    "sha256": "ebceb7ef15714196bdad722aeac967c9701d8620b1326c690bf2b91f6889e30b",
+    "authoritativeSha256": "adfbb5641135affb3bb8f56f64383cad0b066beb24799908475cac2957ecc0d0"
   },
   {
     "removed": ".migration-backup/src/components/admin/SignalsPanel.tsx",
@@ -601,7 +603,8 @@
   {
     "removed": ".migration-backup/src/routes/_authenticated/account.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/account.tsx",
-    "sha256": "64e9f9819414be2a4f45c1a0349c577fc6293606afed1581f7555f7055d831db"
+    "sha256": "64e9f9819414be2a4f45c1a0349c577fc6293606afed1581f7555f7055d831db",
+    "authoritativeSha256": "58126e801ae960976f546ab09357f80674161bf333614e827c4091a2ab906a14"
   },
   {
     "removed": ".migration-backup/src/routes/_authenticated/billing.tsx",
@@ -627,7 +630,8 @@
   {
     "removed": ".migration-backup/src/routes/about.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/about.tsx",
-    "sha256": "8f369b71ba197bde0c8444f4f0babb213e46673ee3cdf8a7c4259b2188c63e57"
+    "sha256": "8f369b71ba197bde0c8444f4f0babb213e46673ee3cdf8a7c4259b2188c63e57",
+    "authoritativeSha256": "097580f09b49903f0678404523e1437d91e174bdac6fda7ee73261c64fc7dc7b"
   },
   {
     "removed": ".migration-backup/src/routes/api/admin-billing.ts",
@@ -732,7 +736,8 @@
   {
     "removed": ".migration-backup/src/routes/api/support.ts",
     "authoritative": "artifacts/coyn-booster/src/routes/api/support.ts",
-    "sha256": "0e166e1d463d8e0a87a28d86d823253538e18f8f239a727931768dfeab0d7b06"
+    "sha256": "0e166e1d463d8e0a87a28d86d823253538e18f8f239a727931768dfeab0d7b06",
+    "authoritativeSha256": "b9dbbfc38cbb3c546e35d4e4f12621cb0bf01b0f6ff482b0f8d87d968a8f8887"
   },
   {
     "removed": ".migration-backup/src/routes/api/telegram.ts",
@@ -757,22 +762,26 @@
   {
     "removed": ".migration-backup/src/routes/legal/disclaimer.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/legal/disclaimer.tsx",
-    "sha256": "bc083cd35e9d3cf1b210047bd66747d14339c52464c09e35f9b3f096303cb274"
+    "sha256": "bc083cd35e9d3cf1b210047bd66747d14339c52464c09e35f9b3f096303cb274",
+    "authoritativeSha256": "f436d779acb78eaa85c1266a599bf89dee4738ef6725aa63190bfdea4af5a9b3"
   },
   {
     "removed": ".migration-backup/src/routes/legal/privacy.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/legal/privacy.tsx",
-    "sha256": "f285546625a39c6cebfebd203030ebd9e631aa8b509b5ec84adca038fd956db0"
+    "sha256": "f285546625a39c6cebfebd203030ebd9e631aa8b509b5ec84adca038fd956db0",
+    "authoritativeSha256": "0cff1970a9044badcfce94c20a6f1c68785127e26b66707746ca30d7b5392c2d"
   },
   {
     "removed": ".migration-backup/src/routes/legal/refund.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/legal/refund.tsx",
-    "sha256": "7e6771c07b08fc68c66cf49838b979957e0816aec90fa5e1f91d7c585d784287"
+    "sha256": "7e6771c07b08fc68c66cf49838b979957e0816aec90fa5e1f91d7c585d784287",
+    "authoritativeSha256": "c6221f05653edf2b5607eeb5bebfa814e0d57ad598fcf1aba9101591a8c5be4c"
   },
   {
     "removed": ".migration-backup/src/routes/legal/terms.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/legal/terms.tsx",
-    "sha256": "0aecaf6dcb42a79df64eaf5069ffae3094e25a6ee9f1b74e30b55c7e300af74f"
+    "sha256": "0aecaf6dcb42a79df64eaf5069ffae3094e25a6ee9f1b74e30b55c7e300af74f",
+    "authoritativeSha256": "cb7f1ae3cadd0afdfad664ecd08b9e864d3062ae7aa502bd6bec37751bec8e69"
   },
   {
     "removed": ".migration-backup/src/routes/reset-password.tsx",
@@ -782,7 +791,8 @@
   {
     "removed": ".migration-backup/src/routes/subscribe.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/subscribe.tsx",
-    "sha256": "26f053fe39790dfb7c6ac3dc91b9e21f682460ceb65595c88ac2897217287740"
+    "sha256": "26f053fe39790dfb7c6ac3dc91b9e21f682460ceb65595c88ac2897217287740",
+    "authoritativeSha256": "7877e72bb706cf00d6d318c5e05b0e07a87b66bcdb6dfd25faf9a428620dbbf7"
   },
   {
     "removed": ".migration-backup/src/routes/testimonials.tsx",
