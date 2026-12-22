@@ -4,13 +4,14 @@ import type pg from 'pg';
 import { vpsPoll,vpsOwner } from '../artifacts/coyn-booster/src/lib/vps-api.server';
 const boot='11111111-1111-4111-8111-111111111111';
 type Cmd={id:string;kind:string;state:string;result:any;created_at:Date;expires_at:Date;reviewed:boolean};
-test('server cycle schedules one entry, watches open position, verifies close, then waits for a new candle before next entry',async()=>{
+for (const burst of [false,true]) test((burst?'tick basket: ':'standard: ')+'server cycle schedules one entry, watches open position, verifies close, then waits for a new candle before next entry',async()=>{
  const originalClock=Date.now;let time=originalClock();Date.now=()=>time;
  try{
   let counter=0;let bar=Math.floor(time/60000)*60-60;
   const cmds:Cmd[]=[];const worker={user_id:'owner',account_number:'123',server:'ExactDemo',symbol:'XAUUSD',generation:1,stopped:false,received_at:new Date(time-1000)};
   const session:any={state:'scanning',repeat_enabled:true,run_until_stop:true,active_entry:null,last_watch:null,last_bar:null,generation:1,worker_boot_id:boot,requested_lots:.01,started_at:new Date(time-1000),expires_at:new Date(time+600000)};
   const db={query:async(sql:string,p:any[]=[])=>{
+   if(sql.includes('cb_owner_execution_modes'))return {rows:burst?[{mode:'hft_tick',max_orders:6}]:[]};
    if(sql.includes('FROM public.cb_vps_workers w'))return {rows:[{...worker,received_at:new Date(time-1000)}]};
    if(sql.includes('SELECT maintenance'))return {rows:[{maintenance:false}]};
    if(sql.includes('SELECT * FROM public.cb_vps_scan_sessions'))return {rows:[{...session}]};
@@ -38,9 +39,9 @@ test('server cycle schedules one entry, watches open position, verifies close, t
   const snapshot={accountNumber:'123',server:'ExactDemo',isDemo:true,currency:'USD',balance:500,equity:500,freeMargin:500,usedMargin:0,floatingProfit:0,positions:[],history:[],wins:0,losses:0,netClosedProfit:0};
   async function poll(result:any=null){
    const input={version:1,accountNumber:'123',server:'ExactDemo',symbol:'XAUUSD',broker:'Exness',bootId:boot,capabilities:['bounded-scan-v1','closed-trade-v1','demo-repeat-v1'],repeatEnabled:true,demoRiskPercent:1,fixedLots:.01,mt5Connected:true,localOrdersEnabled:true,error:'NONE',snapshot,market:{timeMs:time,bid:2000,ask:2000.1,point:.01,tickSize:.01,volumeMin:.01,volumeMax:1,volumeStep:.01,tradeAllowed:true,m1:[{time:bar,open:2000,high:2001,low:1999,close:2000}]},result};
-   const r=await vpsPoll(new Request('https://app.invalid/api/cb/vps/poll',{method:'POST',headers:{'x-cb-worker-token':'cbvps_'+'a'.repeat(64)},body:JSON.stringify(input)}),{connect:async()=>db} as unknown as pg.Pool);assert.equal(r.status,200);return r.json();
+   const r=await vpsPoll(new Request('https://app.invalid/api/cb/vps/poll',{method:'POST',headers:{'x-cb-trail':'READY','x-cb-basket':'2','x-cb-worker-token':'cbvps_'+'a'.repeat(64)},body:JSON.stringify(input)}),{connect:async()=>db} as unknown as pg.Pool);assert.equal(r.status,200);return r.json();
   }
-  const entry=(await poll()).command;assert.equal(entry.kind,'DEMO_ENTRY');
+  const entry=(await poll()).command;assert.equal(entry.kind,'DEMO_ENTRY');assert.equal(entry.burst,burst?2:undefined);
   const watch=(await poll({commandId:entry.id,status:'ACKNOWLEDGED',reason:'BROKER_ACK',order:'11',deal:'12',volume:.01})).command;
   assert.equal(watch.kind,'RECONCILE');assert.equal(watch.targetCommandId,entry.id);assert.equal(watch.watchOpen,true);
   const wait=await poll({commandId:watch.id,status:'WAIT',reason:'POSITION_OPEN',order:'',deal:''});assert.equal(wait.command,null);assert.equal(session.state,'scanning');assert.equal(cmds.find(c=>c.id===watch.id)!.result.watchOpen,true);
@@ -48,8 +49,7 @@ test('server cycle schedules one entry, watches open position, verifies close, t
   const closing=(await poll()).command;assert.equal(closing.kind,'RECONCILE');
   const closed=await poll({commandId:closing.id,status:'RECONCILED',reason:'CLOSED_BROKER_HISTORY',targetCommandId:entry.id,order:'11',deal:'12',positionId:'99',closedVolume:.01,closedAtMs:time-1,netProfit:-.26});
   assert.equal(closed.command,null);assert.equal(session.active_entry,null);assert.equal(cmds[0].result.lifecycle,'CLOSED');
-  assert.equal((await poll()).command,null);
-  time+=60000;bar+=60;
+  if(!burst){assert.equal((await poll()).command,null);time+=60000;bar+=60;}
   const second=(await poll()).command;assert.equal(second.kind,'DEMO_ENTRY');assert.notEqual(second.id,entry.id);
   assert.equal(cmds.filter(c=>c.kind==='DEMO_ENTRY').length,2);assert.equal(worker.stopped,false);
  }finally{Date.now=originalClock;}

@@ -243,13 +243,13 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/execution-mode") {
         if (request.method === "GET") {
-          const current = await getOwnerExecutionMode(database(), owner);
+          const current = await getOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner));
           return json({ ...current, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
         if (request.method === "PATCH") {
           const input = executionModeSchema.safeParse(await request.json().catch(() => null));
           if (!input.success) return json({ error: "Select either Standard Scalping or HFT Tick Mode." }, 400);
-          const saved = await setOwnerExecutionMode(database(), owner, input.data.mode);
+          const saved = await setOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner), input.data.mode);
           return json({ ...saved, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
       }

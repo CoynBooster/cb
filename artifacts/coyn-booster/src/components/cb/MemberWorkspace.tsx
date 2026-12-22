@@ -51,6 +51,8 @@ type WorkerState = {
       localOrdersEnabled: boolean;
       repeatEnabled?: boolean; demoRiskPercent?: number; fixedLots?: number|null;
       capabilities?: string[];
+      trailStatus?: string;
+      basketLimit?: number;
       snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;floatingProfit:number;positions:unknown[] } | null;
     };
   };
@@ -319,8 +321,7 @@ export function MemberWorkspace({
   const [pendingHighLot, setPendingHighLot] = useState<number | null>(null);
   const [highLotAccepted, setHighLotAccepted] = useState(false);
   const [riskCheckAccepted, setRiskCheckAccepted] = useState(false);
-  const [aiProtectEnabled, setAiProtectEnabled] = useState(false);
-  const [aiAssistTrail, setAiAssistTrail] = useState(false);
+
   const [multiSymbolMode, setMultiSymbolMode] = useState(false);
   const [multiSymbols, setMultiSymbols] = useState<string[]>([]);
   const [multiSymbolDraft, setMultiSymbolDraft] = useState("");
@@ -385,12 +386,6 @@ export function MemberWorkspace({
       }
       if (window.localStorage.getItem(`cb-high-lot-ok-v1:${user.id}`) === "1") {
         setHighLotAccepted(true);
-      }
-      if (window.localStorage.getItem(`cb-ai-protect-v1:${user.id}`) === "1") {
-        setAiProtectEnabled(true);
-      }
-      if (window.localStorage.getItem(`cb-ai-trail-v1:${user.id}`) === "1") {
-        setAiAssistTrail(true);
       }
       if (window.localStorage.getItem(`cb-multi-sym-on-v1:${user.id}`) === "1") {
         setMultiSymbolMode(true);
@@ -1256,12 +1251,6 @@ export function MemberWorkspace({
                   {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" className="accent-red-500" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
                   <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5)}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5))) / 100).toFixed(2)})` : ""}.</p>
                   {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
-                  {aiProtectEnabled && (
-                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold text-red-200">
-                      <ShieldCheck className="h-3 w-3" />
-                      Smart Trade Protection: ON
-                    </p>
-                  )}
                   <label className="mt-3 grid gap-1 text-[11px] font-semibold text-zinc-300">
                     <span>Session Profit Goal ({currencyBadge(displayedSnapshot?.currency)}) — overall target, auto-stops when hit</span>
                     <input
@@ -1279,30 +1268,16 @@ export function MemberWorkspace({
                     />
                   </label>
                   <p className="mt-1 text-[10px] text-zinc-400">
-                    Overall session goal (separate from each trade&apos;s TP &amp; trailing stop) · Active basket cap: {tradePolicy.maxOrders} order{tradePolicy.maxOrders === 1 ? "" : "s"}
+                    Overall session goal (separate from each trade&apos;s TP &amp; trailing stop) · Maximum tickets: {Math.min(6, tradePolicy.maxOrders, report?.basketLimit ?? 1)} (subject to sizing)
                   </p>
 
-                  {/* Smart Profit Trail & Break-Even Protection */}
-                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3">
-                    <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-zinc-200">
-                      <input
-                        type="checkbox"
-                        checked={aiAssistTrail}
-                        disabled={botRunning}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          setAiAssistTrail(on);
-                          try { window.localStorage.setItem(`cb-ai-trail-v1:${user.id}`, on ? "1" : "0"); } catch {}
-                        }}
-                        className="mt-0.5 accent-red-500"
-                      />
-                      <span>Smart Break-Even &amp; Real-Time Profit Trail</span>
-                    </label>
-                    <p className="mt-1 text-[10px] leading-4 text-zinc-400">
-                      {aiAssistTrail
-                        ? "Active: locks break-even and trails winning trades dynamically while working toward your overall Session Profit Goal."
-                        : "Optional: activate break-even protection and real-time profit trailing alongside your Session Profit Goal."}
-                    </p>
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3" role="status">
+                    <strong className="text-xs text-zinc-200">Trailing stop · {!workerOnline ? 'Offline' : ({
+                      LOCKED:'Stop verified beyond entry', WATCHING:'Watching for enough profit', READY:'Ready · waiting for a trade',
+                      REJECTED:'Broker rejected update', STALE:'Quote is stale', DISARMED:'Disabled on Windows',
+                      UNVERIFIED:'Check stop in terminal', UNAVAILABLE:'Check terminal connection',
+                    } as Record<string,string>)[report?.trailStatus ?? ''] ?? 'Update Windows worker'}</strong>
+                    <p className="mt-1 text-[11px] text-zinc-400">The Windows worker must stay running. At 75% of the initial risk distance it tries to cover estimated costs and tighten the stop. Check the actual S/L in your terminal.</p>
                   </div>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
                     <p className="mt-2 font-mono text-[11px] font-semibold text-red-300">
@@ -1324,7 +1299,7 @@ export function MemberWorkspace({
                   )}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
-                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One position at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
+                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One fully reconciled group at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}
@@ -1567,19 +1542,7 @@ export function MemberWorkspace({
                 />
                 <span>I accept the higher risk of trading this lot size on my account.</span>
               </label>
-              <label className="flex cursor-pointer items-start gap-2.5 text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={aiProtectEnabled}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setAiProtectEnabled(checked);
-                    try { window.localStorage.setItem(`cb-ai-protect-v1:${user.id}`, checked ? "1" : "0"); } catch {}
-                  }}
-                  className="mt-0.5 accent-red-500"
-                />
-                <span>Optional: Let AI Trade Protection monitor my open trades and drawdown guardrails.</span>
-              </label>
+
             </div>
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               <button

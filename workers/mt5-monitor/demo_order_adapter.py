@@ -26,7 +26,7 @@ class DemoOrderAdapter:
     def close(self):
         self.db.close()
 
-    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30, spread_filter_enabled=True, max_risk_percent=0.5):
+    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30, spread_filter_enabled=True, max_risk_percent=0.5, burst=None, siblings=()):
         # Never accept arbitrary MQL commands, account IDs or symbols in a plan.
         if not isinstance(plan, dict) or plan.get("accepted") is not True or plan.get("side") not in ("BUY", "SELL"):
             raise NotSubmitted("An accepted, validated strategy plan is required.")
@@ -55,7 +55,12 @@ class DemoOrderAdapter:
         if not account.trade_allowed or not account.trade_expert or not terminal.trade_allowed:
             raise NotSubmitted("Terminal/account trading permissions are not enabled.")
         positions, orders = m.positions_get(), m.orders_get()
-        if positions is None or orders is None or len(positions) or len(orders):
+        def safe_exposure(ps, os):
+            if ps is None or os is None or len(os) or len(ps)!=len(siblings):return False
+            if not siblings:return True
+            return (burst and len(siblings)<6 and {str(p.ticket) for p in ps}==set(siblings)
+                    and all(p.symbol==self.symbol and p.magic==self.magic and p.sl>0 and p.tp>0 for p in ps))
+        if not safe_exposure(positions,orders):
             raise NotSubmitted("Existing or unknown exposure blocks a new demo order.")
         spec, tick = m.symbol_info(self.symbol), m.symbol_info_tick(self.symbol)
         if spec is None or tick is None or not spec.visible:
@@ -122,6 +127,8 @@ class DemoOrderAdapter:
         if not isinstance(expiry, (int, float)) or isinstance(expiry, bool) or not math.isfinite(expiry) or not now < expiry <= now + 5000:
             raise NotSubmitted("Demo permit is expired or too long-lived.")
         intent_id = f"{self.login}:{self.server}:{self.symbol}:{signal_id}"
+        if burst:
+            intent_id += f":burst:{burst}:{len(siblings)}"
         # A committed intent is recorded before the broker call. Any uncertain
         # result remains locked for manual reconciliation; no automatic retry.
         self.db.execute("BEGIN IMMEDIATE")
@@ -131,7 +138,10 @@ class DemoOrderAdapter:
             if self.db.execute("SELECT 1 FROM intents WHERE status IN ('SUBMITTING','UNKNOWN','PENDING','PARTIAL')").fetchone():
                 raise NotSubmitted("An unresolved broker intent requires reconciliation.")
             last = self.db.execute("SELECT MAX(started_ms) FROM intents").fetchone()[0]
-            if last is not None and now - last < 60000:
+            if siblings:
+                owned=self.db.execute("SELECT broker_order FROM intents WHERE id LIKE ? AND status='ACKNOWLEDGED'",(f'%:burst:{burst}:%',)).fetchall()
+                if set(siblings)!={r[0] for r in owned}:raise NotSubmitted('Basket ownership mismatch.')
+            elif last is not None and now - last < (5000 if burst else 60000):
                 raise NotSubmitted("Persistent one-minute cooldown is active.")
             self.db.execute("INSERT INTO intents(id,started_ms,status) VALUES(?,?,?)", (intent_id, now, "SUBMITTING"))
             self.db.commit()
@@ -152,7 +162,7 @@ class DemoOrderAdapter:
         identity_safe = (latest_account is not None and latest_terminal is not None and latest_terminal.connected
             and latest_account.trade_mode == m.ACCOUNT_TRADE_MODE_DEMO and str(latest_account.login) == self.login
             and latest_account.server == self.server and latest_account.trade_allowed and latest_account.trade_expert and latest_terminal.trade_allowed)
-        exposure_safe = latest_positions is not None and latest_orders is not None and not len(latest_positions) and not len(latest_orders)
+        exposure_safe = safe_exposure(latest_positions,latest_orders)
         quote_safe = (latest_tick is not None and isinstance(latest_tick.time_msc, (int, float))
             and final_now >= latest_tick.time_msc and final_now - latest_tick.time_msc <= 2000
             and math.isfinite(latest_tick.bid) and math.isfinite(latest_tick.ask) and 0 < latest_tick.bid <= latest_tick.ask

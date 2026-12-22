@@ -115,7 +115,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       setExecMode(data.mode);
       setExecModeNote(
         data.mode === "hft_tick"
-          ? "Saved active mode: HFT Mode. Enables faster All-Bundle confluence scanning, Buy Stop / Sell Stop pending breakout orders, and trailing profit lock on the updated Windows worker."
+          ? "Saved demo tick mode. The updated worker checks for breakouts during authorized scans."
           : "Saved preference: Standard Scalping. Starting a session still requires the matching connected worker and verified account state.",
       );
     } catch (err) {
@@ -266,7 +266,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">High-activity local mode with All-Bundle confluence, Buy Stop / Sell Stop breakout orders, re-entries, break-even, and real-time profit trailing on the updated worker.</p>
+              <p className="mt-2 text-xs text-zinc-300">Demo tick breakouts after a closed-candle signal. Splits the approved total lot size across up to six market orders on hedging accounts. Requires local basket authorization. No pending orders or guaranteed speed.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
@@ -292,14 +292,14 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 />
               </label>
               <label className="grid gap-1 text-xs font-semibold text-zinc-300">
-                <span>Max Simultaneous Orders (1–10)</span>
+                <span>Max Simultaneous Orders (1–6)</span>
                 <input
                   type="number"
                   min="1"
-                  max="10"
+                  max="6"
                   step="1"
                   value={policy.maxOrders}
-                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))) }))}
+                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1))) }))}
                   className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
                 />
               </label>

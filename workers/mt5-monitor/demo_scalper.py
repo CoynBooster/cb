@@ -263,13 +263,15 @@ def analyze_m1(candles, now_ms):
     }
 
 
-def compute_trailing_stop(*, side, entry, current_sl, current_price, atr, tick_size, stops_level_distance=0.0):
+def compute_trailing_stop(*, side, entry, current_sl, current_price, atr, tick_size, stops_level_distance=0.0, initial_distance=None, cost_offset=0.0):
     """Deterministic Break-Even + Real-Time Profit Trail. Never widens risk."""
     if side not in ("BUY", "SELL") or not finite(entry, current_sl, current_price, atr, tick_size, stops_level_distance):
         return None
     if tick_size <= 0 or atr <= 0 or entry <= 0 or current_sl <= 0:
         return None
-    initial_risk = abs(entry - current_sl)
+    initial_risk = abs(entry - current_sl) if initial_distance is None else initial_distance
+    if not finite(initial_risk, cost_offset): return None
+    offset = max(cost_offset,tick_size)
     if initial_risk <= 0:
         return None
     min_gap = max(stops_level_distance, tick_size * 2)
@@ -278,19 +280,19 @@ def compute_trailing_stop(*, side, entry, current_sl, current_price, atr, tick_s
         profit_dist = current_price - entry
         if profit_dist < initial_risk * 0.75:
             return None
-        be_sl = math.ceil((entry + tick_size) / tick_size) * tick_size
+        be_sl = math.ceil((entry + offset) / tick_size) * tick_size
         trail_sl = math.floor((current_price - max(atr * 0.65, min_gap)) / tick_size) * tick_size
         candidate = max(be_sl, trail_sl)
-        if candidate > current_sl + tick_size * 0.5 and candidate < current_price - min_gap:
+        if candidate > current_sl + tick_size * 0.5 and candidate <= current_price - min_gap:
             return round(candidate, 8)
     else:
         profit_dist = entry - current_price
         if profit_dist < initial_risk * 0.75:
             return None
-        be_sl = math.floor((entry - tick_size) / tick_size) * tick_size
+        be_sl = math.floor((entry - offset) / tick_size) * tick_size
         trail_sl = math.ceil((current_price + max(atr * 0.65, min_gap)) / tick_size) * tick_size
         candidate = min(be_sl, trail_sl)
-        if candidate < current_sl - tick_size * 0.5 and candidate > current_price + min_gap:
+        if candidate < current_sl - tick_size * 0.5 and candidate >= current_price + min_gap:
             return round(candidate, 8)
     return None
 
