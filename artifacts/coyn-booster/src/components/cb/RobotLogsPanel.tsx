@@ -67,7 +67,7 @@ export function RobotLogsPanel({ commands, account, connected, onRefresh, onBack
         </div>
 
         {commands.length > 0 ? (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 max-h-72 overflow-auto">
             <table className="w-full min-w-[460px] text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -113,7 +113,7 @@ export function RobotLogsPanel({ commands, account, connected, onRefresh, onBack
         </div>
 
         {connected && account.history.length > 0 ? (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 max-h-72 overflow-auto">
             <table className="w-full min-w-[420px] text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-[10px] uppercase tracking-wider text-zinc-500">

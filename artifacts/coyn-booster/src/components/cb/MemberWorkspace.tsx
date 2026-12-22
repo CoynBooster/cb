@@ -1007,12 +1007,27 @@ export function MemberWorkspace({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
+                      <span className="relative flex h-4 w-4 shrink-0" aria-hidden="true">
+                        <span
+                          className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                            botRunning ? "bg-emerald-400" : "bg-red-500"
+                          }`}
+                        />
+                        <span
+                          className={`relative inline-flex h-4 w-4 rounded-full ${
+                            botRunning
+                              ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]"
+                              : "bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.95)]"
+                          }`}
+                        />
+                      </span>
                       <div>
                         <p className="text-sm font-black tracking-wide text-white">
-                          COYN BOOSTER BOT:{" "}
-                          <span className={botRunning ? "text-emerald-400" : "text-red-400"}>
-                            {botRunning ? "ON" : "OFF"}
-                          </span>
+                          {botRunning ? (
+                            <span className="text-emerald-400">BOT ON</span>
+                          ) : (
+                            <span className="text-red-400">BOT OFF</span>
+                          )}
                         </p>
                         <p className="text-[11px] text-zinc-400">
                           {report?.fixedLots ? `${report.fixedLots.toFixed(2)} fixed demo lot` : automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`}
@@ -1425,7 +1440,7 @@ export function MemberWorkspace({
                 </div>
 
                 {savedCerts.length > 0 ? (
-                  <div className="mt-4 divide-y divide-white/10">
+                  <div className="mt-4 max-h-72 divide-y divide-white/10 overflow-y-auto pr-1">
                     {savedCerts.map((c) => (
                       <div key={c.id} className="flex items-center justify-between gap-3 py-2.5">
                         <div>
@@ -1767,6 +1782,7 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
           {tickets.length > 0 && (
             <div className="mt-6 space-y-2 border-t border-white/10 pt-4">
               <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">Your tickets</p>
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
               {tickets.map((t) => (
                 <div
                   key={t.id}
@@ -1776,6 +1792,7 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
                   <span className="ml-2 uppercase text-zinc-400">{t.status}</span>
                 </div>
               ))}
+              </div>
             </div>
           )}
         </div>
