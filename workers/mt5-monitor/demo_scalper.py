@@ -11,9 +11,11 @@ import math
 @dataclass(frozen=True)
 class ScalpingPolicy:
     risk_percent: float = 0.25
+    fixed_lots: float | None = None
     reward_risk: float = 1.5
     atr_stop_multiple: float = 1.5
     max_spread_points: float = 30
+    spread_filter_enabled: bool = True
     max_cost_fraction_of_target: float = 0.2
     max_tick_age_ms: int = 2000
     max_daily_loss_percent: float = 2
@@ -74,7 +76,7 @@ def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
     fields = (policy.risk_percent, policy.reward_risk, policy.atr_stop_multiple, policy.max_spread_points,
               policy.max_cost_fraction_of_target, policy.max_tick_age_ms, policy.max_daily_loss_percent,
               policy.max_drawdown_percent, policy.max_loss_streak, policy.cooldown_seconds, policy.max_weekly_loss_percent)
-    if not finite(*fields) or min(fields) <= 0 or policy.risk_percent > 0.5 or not 1 <= policy.reward_risk <= 3:
+    if type(policy.spread_filter_enabled) is not bool or not finite(*fields) or min(fields) <= 0 or policy.risk_percent > 2 or not 1 <= policy.reward_risk <= 3:
         return reject("Invalid research risk policy.")
     if account.get("demo") is not True or account.get("connected") is not True:
         return reject("Verified connected demo account required.")
@@ -98,7 +100,7 @@ def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
     if not finite(*(spec.get(key) for key in required)) or any(spec[key] <= 0 for key in required[:6]) or spec["volumeMin"] > spec["volumeMax"] or min(spec["stopsLevelPoints"], spec["commissionRoundTurnPerLot"]) < 0:
         return reject("Broker contract/cost specifications are incomplete.")
     spread = tick["ask"] - tick["bid"]
-    if spread / spec["point"] > policy.max_spread_points:
+    if policy.spread_filter_enabled and spread / spec["point"] > policy.max_spread_points:
         return reject("Actual spread exceeds the configured limit.")
     side = analysis.get("signal")
     if side not in ("BUY", "SELL") or not finite(analysis.get("atr"), analysis.get("barTime")) or analysis["atr"] <= 0:
@@ -116,15 +118,20 @@ def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
         return reject("Invalid protective price levels.")
     loss_per_lot = actual_distance / size * spec["tickValueLoss"] + spec["commissionRoundTurnPerLot"]
     risk_budget = account["equity"] * policy.risk_percent / 100
-    raw = min(spec["volumeMax"], risk_budget / loss_per_lot)
+    if policy.fixed_lots is not None and (not finite(policy.fixed_lots) or policy.fixed_lots<=0):
+        return reject("Invalid explicit demo fixed-lot setting.")
+    raw = min(spec["volumeMax"], risk_budget / loss_per_lot) if policy.fixed_lots is None else policy.fixed_lots
     volume = math.floor((raw + 1e-12) / spec["volumeStep"]) * spec["volumeStep"]
+    info={"riskBudget":risk_budget,"minimumLotRisk":spec["volumeMin"]*loss_per_lot,"requestedLotRisk":volume*loss_per_lot,"riskPercent":policy.risk_percent,"sizingMode":"fixed" if policy.fixed_lots is not None else "automatic"}
+    if policy.fixed_lots is not None and (volume>spec["volumeMax"] or abs(volume-policy.fixed_lots)>1e-7):
+        return {**reject("Fixed lot violates broker volume maximum or step."),**info}
     if volume < spec["volumeMin"] or volume <= 0 or volume * loss_per_lot > risk_budget + 1e-8:
-        return reject("Broker minimum lot exceeds the risk budget.")
+        return {**reject("Requested/minimum lot exceeds the explicit demo risk budget." if policy.fixed_lots is not None else "Broker minimum lot exceeds the risk budget."),**info}
     cost_per_lot = spread / size * spec["tickValueLoss"] + spec["commissionRoundTurnPerLot"]
     target_per_lot = abs(tp - entry) / size * spec["tickValueLoss"]
     if cost_per_lot > target_per_lot * policy.max_cost_fraction_of_target:
         return reject("Spread plus commission is too large relative to the target.")
-    return {"accepted": True, "side": side, "entry": entry, "sl": sl, "tp": tp,
+    return {**info,"accepted": True, "side": side, "entry": entry, "sl": sl, "tp": tp,
             "volume": round(volume, 8), "budget": risk_budget, "modeledLoss": volume * loss_per_lot,
             "modeledRoundTripCost": volume * cost_per_lot,
             "signalId": f"m1-breakout-v1:{analysis['barTime']}:{side}",

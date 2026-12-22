@@ -1,0 +1,446 @@
+
+=== PAGE 1 ===
+EAZYXPRO | STRATEGY REFERENCE
+The original
+trading strategies
+16 original PDF sources + Pulse Entry
+A practical, strategy-only guide to the ideas, trade setups and decision points in the earlier source material.
+Scope. This guide summarizes the 16 PDF files preserved in the GitHub project and the earlier Pulse
+Entry rules. It does not use the newer seeded strategy list or claim to describe the live database.
+Important: These are educational summaries, not verified profitable systems. Trading involves substantial
+risk. The source documents contain subjective language and chart examples; descriptions here are not
+finished EA code or complete specifications.
+Prepared from the project archive, 22 December 2026. Some source pages rely on chart images, so text extraction alone
+may not capture every visual rule.
+
+=== PAGE 2 ===
+HOW TO READ THIS GUIDE
+One source, one section
+The original 16 PDFs include full strategies, worked examples and educational observation notes. They are
+not necessarily 16 independent entry signals. Pulse Entry is an additional section, not a replacement for any
+of the 16.
+1. Candle Range Theory
+2. CarlFx BluePrint
+3. Eagle Way
+4. FSTRADERS
+5. Giant Killer
+6. Trading Tactics 2
+7. Engulfing Bar
+8. Trading Tactics 3
+9. Higher-timeframe case study
+10. NJAT Structure & Timeframes
+11. NJAT Week 1 Observation
+12. One Pattern One Million
+13. Price Order Delivery
+14. Pabifx Domain 2
+15. Structure First
+16. WCFX Supply and Demand Basics
+Source rule describes what the available source says. Open for EA identifies details that must be
+defined before a computer can reproduce it; do not treat these gaps as approved defaults.
+Terms: HTF = higher timeframe; LTF = lower timeframe; BOS = break of structure; CHoCH = change of
+character; SL = stop-loss; TP = take-profit; R = amount risked on a trade.
+Source filenames are shown in each section. No access to the live Supabase database was available, so database-only
+modifications could not be checked.
+
+=== PAGE 3 ===
+ORIGINAL SOURCE 01
+Candle Range Theory (CRT)
+Source: Candle Range Theory PDF Download.pdf
+How it works
+A completed higher-timeframe candle defines a range. A later candle sweeps one end and closes back
+inside; the setup anticipates a move toward the opposite end or another liquidity area.
+Buy sequence
+1. At higher-timeframe support, mark a completed candle's high and low.
+2. Wait for the next candle to go below that low and close back above it.
+3. Wait for a later close above the sweep candle's high, or a lower-timeframe bullish market-structure shift
+followed by a retest.
+Sell sequence
+At higher-timeframe resistance, mark the reference range. Wait for the next candle to sweep above its high
+and close back below it. Then look for a later close below the sweep candle's low, or a bearish lower-
+timeframe shift and retest.
+Stop and target
+For a buy, the source places SL below the sweep low or the structure-shift low; for a sell, above the sweep
+high or shift high. Targets are the opposite side of the reference candle or the next liquidity level.
+Open for EA: Define support/resistance, swing detection, retest, timeframe pair and how long a setup
+remains valid. The source permits consolidation after the sweep; it does not require exactly three
+candles.
+
+=== PAGE 4 ===
+ORIGINAL SOURCE 02
+CarlFx BluePrint
+Source: CarlFx BluePrint.pdf
+How it works
+Combine market structure, a sweep of obvious highs or lows, a subsequent structure shift, and a return to
+an order block with a confirming reaction. The book also discusses fair value gaps and session timing as
+context.
+Buy / sell sequence
+Buy: Identify clear structure and a sweep below a relevant low. Look for an upward BOS/CHoCH, then a
+return to a bullish order block. Wait for a rejection, engulfing candle or lower-timeframe structure
+confirmation.
+Sell: Look for a sweep above a relevant high, a downward structure break or shift, and a confirmed
+reaction on return to a bearish order block.
+The book treats a fair value gap formed after a liquidity raid and a supportive order block as additional
+context, not a reason to trade any gap in isolation.
+Stop and target
+The book places the stop outside the relevant order block: below for buys, above for sells. It discusses a
+minimum 1:2 reward-to-risk and 1–2% risk as the author's examples, not guarantees or defaults for this
+project.
+Open for EA: Define a qualifying swing, sweep, order block, strength of structure break, reaction and
+target selection. The source's claims about institutional motives cannot be verified from candles alone.
+
+=== PAGE 5 ===
+ORIGINAL SOURCE 03
+The Eagle Way
+Source: Eagle way by Bacardi Fx (1).pdf
+How it works
+Draw a rectangular sensitivity zone around an area price has touched or reacted to repeatedly. When price
+returns, assess whether it respects the zone and reverses or breaks it decisively and continues.
+Buy / sell sequence
+1. Find an area with at least two or three touches and draw a rectangle around the reactions.
+2. For a potential buy, wait for the lower zone to be respected and for additional confirmation, including the
+book's close-above example.
+3. For a potential sell, wait for the upper zone to be respected and confirmation including a close-below
+example.
+4. A strong break through a rectangle is treated as possible continuation rather than a zone-respect
+reversal.
+The author suggests starting analysis on larger timeframes down to H1, with M30/M5/M1 used for scalping.
+The source uses rectangles and trendlines and relies substantially on chart illustrations.
+Stop and target
+The readable rules do not provide one consistent numeric SL or TP method for every setup.
+Open for EA: Define how near touches must be, rectangle edges, the exact reference for a close
+above/below, what counts as a strong break, and specific SL, TP and expiry rules.
+
+=== PAGE 6 ===
+ORIGINAL SOURCE 04
+FSTRADERS: sessions, Fib & Power of Three
+Source: FSTRADERS.pdf
+How it works
+The introduction combines directional context, session timing, a sweep or reversal and Fibonacci
+retracement entries. Some signature setups are listed as mentorship material rather than fully described in
+the PDF.
+Source setup
+For a bullish leg, draw the Fib from the lower candle body to the higher candle body; reverse the
+direction for a bearish leg. The source highlights retracement levels 0.618, 0.705 and 0.79.
+After a liquidity sweep and directional move, look for a return to a selected retracement. Its example
+uses a limit order at an optimal-trade-entry level; extension levels -0.27, -0.62 and -1 are shown as
+target areas in that drawing convention.
+One bullish session example requires bullish daily bias and London context, then a retracement after
+07:00 New York time; it discusses the 07:00–09:00 window and a 62% entry. This is an example, not a
+complete mirrored sell rule.
+Stop and target
+The source discusses Fib targets and moving a stop to breakeven, but does not state a universal initial stop
+or a complete sell-side session algorithm.
+Open for EA: Define swing anchors, exact Fib orientation, session timezone and daylight-saving
+handling, initial stop, fill and cancellation logic. The document's timezone conversions should not be
+assumed valid year-round.
+
+=== PAGE 7 ===
+ORIGINAL SOURCE 05
+Giant Killer: M and W patterns
+Source: Giant killer Strategy$$$.pdf
+How it works
+Use M-shaped double-top and W-shaped double-bottom reactions at previous highs and lows. The source
+focuses on H1 and M15 and refers to checking H4/D1 structure.
+Buy / sell sequence
+Sell, H1: Mark the previous day's high, extend its zone, and wait for a next-day retest forming the
+second M leg. A rejection candle is the entry cue.
+Buy, H1: Mirror the idea at the previous day's low: wait for the next-day retest and rejection on the
+second W leg.
+M15: A second rejection at resistance or support, or a neckline break, is presented as an entry
+alternative.
+Break-and-reverse variation: After a break of a marked high/low, the author describes entering at the
+close of the third bearish/bullish reversal candle respectively.
+Stop and target
+The source calls for using a stop-loss but does not provide a complete objective placement and target
+formula. It mentions holding through the day if relevant news is absent, without defining a calendar filter.
+Open for EA: Define day/session boundaries, how close the two peaks or troughs must be, rejection
+and neckline rules, three-candle variation, news filter, SL and TP. A previous high or low can break; it is
+not guaranteed to hold.
+
+=== PAGE 8 ===
+ORIGINAL SOURCE 06
+Trading Tactics 2: supply-zone example
+Source: Lesson 2 - Trading Tactics 2.pdf
+How it works
+A worked example finds a fresh supply zone at the origin of a quick, strong downward departure, checks
+higher-timeframe context and waits for a candlestick trigger on the return.
+Source sell sequence
+1. On H4, locate the base immediately before a strong fall. In the example the base is a doji; its high and
+low wicks define the zone.
+2. Assess departure strength, freshness and available reward relative to risk.
+3. Review the weekly chart. The example uses a false break of resistance and the next support to frame
+the opportunity; the author notes that a counter-trend zone may still be considered.
+4. After price returns to supply, wait for an inside bar and sell after its breakout.
+Stop and target
+The example places the stop above the supply zone and the target at the next support. The illustrated 1:7
+ratio is an example, not a universal entry requirement.
+Open for EA: The document is a sell-side case study, not a fully specified mirrored buy system. Define
+the base, strong departure, freshness, inside-bar breakout and risk/reward threshold before
+automating.
+
+=== PAGE 9 ===
+ORIGINAL SOURCE 07
+Engulfing bar at a zone
+Source: Lesson 3 - The engulfing bar as an entry signal.pdf
+How it works
+Use an engulfing bar as confirmation where price reaches supply or demand. The lesson defines engulfing
+by the full high-to-low range of the second candle containing the prior candle's range; the bodies do not
+have to engulf.
+Buy / sell sequence
+Buy: After a move down into demand, wait for a bullish full-range engulfing bar to close. Enter after the
+close if the surrounding zone supports the setup.
+Sell: After a move up into supply, wait for a bearish full-range engulfing bar to close, then enter after the
+close.
+The document has a sentence that reverses demand/supply labels; its later worked examples
+consistently use bullish confirmation at demand and bearish confirmation at supply. Those examples are
+summarized here.
+Stop and target
+Its sell example places the SL above supply and TP at the next support. Its buy example puts the SL below
+the candle wick or the demand zone; target selection needs the surrounding setup.
+Open for EA: Define bullish/bearish candle colour, equal-high/low handling, the preceding extended
+move, acceptable overlap with a zone and the buy-side target. A candle pattern alone is not a
+complete trade decision.
+
+=== PAGE 10 ===
+ORIGINAL SOURCE 08
+Trading Tactics 3: trend-aligned supply
+Source: Lesson 3 - Trading Tactics 3.pdf
+How it works
+This worked example selects a supply zone on the trading timeframe, checks a higher-timeframe downtrend
+and waits for a bearish reaction on the return.
+Source sell sequence
+1. Identify a strong drop that breaks prior support, and identify the basing candle at its origin.
+2. Check the higher timeframe: the source example uses weekly bearish direction with an H4 zone.
+3. Mark the zone from the basing candle's upper to lower shadow in the illustrated example.
+4. On return, look for a candlestick reaction. The lesson discusses a doji, another doji, or an engulfing bar
+as possible entry signals after each closes.
+5. Assess reward relative to risk; the author discusses at least 1:2 or 1:3 in general, while showing a larger
+illustrative ratio.
+Stop and target
+The example puts the stop above the supply zone, with one suggested 10-pip buffer. It calls the target the
+“next resistance” even though it describes a sell; this directionally ambiguous wording needs clarification
+against the original chart before implementation.
+Open for EA: Resolve the target inconsistency and define departure strength, valid base, doji and
+entry choices. The source is not a full buy-side rulebook.
+
+=== PAGE 11 ===
+ORIGINAL SOURCE 09
+Higher-timeframe context case study
+Source: Lesson_4_Case_Study_The_Higher_time_frame_is_tanning_and_the_Trading.pdf
+How it works
+A lower-timeframe downtrend approaches demand while the higher timeframe shows evidence of a bullish
+change. The example uses the larger picture to avoid treating every local downtrend as a reason to reject a
+buy.
+Source buy sequence
+1. On the trading timeframe, locate a demand zone and evaluate the strength of the departure, candle size,
+freshness and prospective reward relative to risk.
+2. Review the larger timeframe. In the example, a daily double bottom and strong range break suggest an
+upward shift, despite the H1 decline.
+3. Wait for price to reach the demand zone. The example uses a tailed rejection bar as confirmation.
+4. Buy after the rejection bar closes.
+Stop and target
+Place SL below demand and target the next resistance, as in the example. This is a case study, not a claim
+that the higher timeframe guarantees a reversal.
+Open for EA: The source does not supply numerical definitions for a double bottom, breakout
+strength, freshness, tailed bar or zone. It does not spell out a separate mirrored sell example.
+
+=== PAGE 12 ===
+ORIGINAL SOURCE 10
+NJAT: structure and timeframes
+Source: NJAT_Private_Telegram_-_Structure__Timeframes_v1.pdf
+How it works
+This is a market-reading framework. Lower-timeframe swings build higher-timeframe swings; identify
+whether price is trending or ranging, then interpret a break in the context of momentum and the larger-
+timeframe area.
+Source observations
+An uptrend requires a higher low as well as a higher high; a downtrend requires a lower high as well as
+a lower low.
+Momentum is described by distance travelled relative to time: a fast impulse differs from a slower
+correction. A range is bounded by highs and lows; the document describes a minimum of three candles
+for a confirmed range.
+A BOS can indicate continuation or a momentum shift depending on context. A reaction, structural break,
+pause and later mitigation can form a reversal narrative.
+Strong highs/lows are associated with aggressive departures and a swing break; weak levels are
+discussed in relation to likely future price delivery. These labels are interpretations, not guarantees that a
+level will hold or be taken.
+Stop and target
+The text discusses stops around strong highs/lows but does not establish a complete, objective entry, SL
+and TP system by itself.
+Open for EA: Define confirmed swings, speed/aggression, break versus wick, strength/weakness,
+range bounds and complete execution rules. The source's descriptions of institutional intent are
+hypotheses, not directly observable order-flow facts.
+
+=== PAGE 13 ===
+ORIGINAL SOURCE 11
+NJAT: Week 1 observation
+Source: NJAT_Week_1_-_Observation.pdf
+How it works
+This is an observation and practice routine, not a standalone strategy with entry orders. It asks the reader to
+watch how price is represented on several timeframes and compare candle closes.
+Source routine
+1. Observe price delivery across multiple timeframes and check relevant candle closes as they occur.
+2. Practice recognizing what a higher-timeframe candle may look like from lower-timeframe price action.
+The note mentions observing London and New York sessions.
+3. Review historical moves, mark examples that worked and record the reasoning; repeat as a learning
+exercise.
+Buy, sell, stop and target
+The note does not provide objective entry, stop or target conditions. Do not turn observation alone into a
+trade signal.
+Open for EA: Decide whether this is only a display/logging or research component. Reviewing only
+successful historical examples introduces hindsight and selection bias; a valid test must also count
+losing and missed setups.
+
+=== PAGE 14 ===
+ORIGINAL SOURCE 12
+One Pattern One Million (OPOM)
+Source: OnePatternOneMillion.pdf
+How it works
+This is a counter-move setup after a strong higher-timeframe impulse. The source combines structure, 9
+EMA, 21 EMA and 50 SMA with a lower-timeframe reversal and retest. It was presented for volatility indices.
+Buy / sell sequence
+Sell: After an upward impulse, move to the lower entry timeframe. Wait for price to clear prior support or
+a higher low, move through the averages, and return to test or spike through the 50 SMA. The example
+sells after that retest toward the origin of the upward impulse.
+Buy: The opposite direction is described through bullish pattern variations: after a strong downward
+impulse, look for a lower-timeframe reversal through prior resistance and the averages, followed by a 50
+SMA retest.
+Source timeframe examples include daily → H1/M15, weekly → H4/M30, monthly → daily/H1 and H4 →
+M30/M5.
+Stop and target
+The example targets the origin of the prior impulse. The text does not give a precise universal SL formula. It
+proposes multiple simultaneous positions and very high example risk; those are not adopted as
+recommendations.
+Open for EA: Pattern variants rely on images; verify them visually. Define impulse strength, average-
+cross ordering, retest, stop, target, total position exposure and cancellation before coding.
+
+=== PAGE 15 ===
+ORIGINAL SOURCE 13
+Price Order Delivery and Observation
+Source: PRICE_ORDER_DELIVERY_-_by_Fuad.pdf
+How it works
+The note describes observing the path of price rather than imposing a direction in advance. It contrasts
+sideways delivery inside a range with trend delivery consisting of an impulse, a pause and another impulse
+in the same direction.
+Source routine
+1. Identify the point or zone of interest and watch how price approaches it across timeframes.
+2. Observe whether the reaction produces follow-through or stalls.
+3. Distinguish range-bound delivery from a sequence of impulsive moves separated by shorter pauses.
+Buy, sell, stop and target
+No complete objective entry, stop-loss or take-profit criteria are supplied. Treat this as context for another
+qualified setup, not an independent buy or sell instruction.
+Open for EA: Define range size and duration, impulse strength, pause and follow-through. The
+source's interpretation of institutional activity cannot be established from price bars alone.
+
+=== PAGE 16 ===
+ORIGINAL SOURCE 14
+Pabifx Domain 2: Nasdaq & price action
+Source: Pabifx-Domain 2 (1).pdf
+How it works
+Determine the broader trend, mark key levels and watch for a rejection, a false break or a clean break
+followed by a retest. The source includes several pattern illustrations and a Nasdaq gap-fill idea.
+Buy / sell sequence
+At support, look for rejection before a buy; at resistance, look for rejection before a sell. The source
+describes hammer or shooting-star wicks at least twice the body, with little opposite wick.
+For continuation, wait for a key level to break and then retest; the source also discusses a possible
+second retest.
+Its V/Z examples wait for a prior high or low retest and rejection; the illustrations are needed to pin down
+exact shapes. A separate gap-fill idea considers buying a gap down or selling a gap up toward the
+previous close, but gaps do not always fill.
+Stop and target
+The source suggests previous highs/lows for SL and TP and a stop below a bullish hammer's wick in its
+example. Precise gap-fill protection is not specified.
+Open for EA: Define key levels, patterns, retest tolerance, session gap and cause, stop and target.
+The source's stated win-rate claim is unverified and should not be used as evidence of future results.
+
+=== PAGE 17 ===
+ORIGINAL SOURCE 15
+Structure First
+Source: Structure First.pdf
+How it works
+Trade between higher-timeframe supply and demand zones, but wait for an entry-timeframe structure
+change and retest rather than assuming a zone will hold.
+Buy / sell sequence
+1. Mark a higher-timeframe demand or supply zone. The text lists monthly → daily, weekly → H4, daily →
+H1, and H1 → M15 as example timeframe pairs.
+2. Wait for price to test the higher-timeframe zone. On the lower entry timeframe, wait for a strong move
+that clears prior structure.
+3. Sell: At higher-timeframe supply, wait for the entry-timeframe higher low or lows to break strongly; sell
+on a retest of the lower-timeframe origin zone.
+4. Buy: At higher-timeframe demand, use the inverse structure shift and retest of the lower-timeframe
+origin zone.
+Stop and target
+Place SL outside the entry-timeframe origin zone. The source's overall target is the opposing higher-
+timeframe zone. Trendlines, 50 EMA and rejection/engulfing candles are supplementary confluence, not
+standalone triggers.
+Open for EA: Define base and zone boundaries, qualifying structure and force of break, exact retest
+and opposing-zone selection. Position additions and trailing described by the author require a separate
+exposure policy.
+
+=== PAGE 18 ===
+ORIGINAL SOURCE 16
+WCFX Supply & Demand Basics
+Source: WCFX SnD Basics.pdf
+How it works
+Find zones at bases preceding large directional candles and prefer zones aligned with the trend. The source
+describes rally-base-drop and drop-base-drop as supply; drop-base-rally and rally-base-rally as demand.
+Buy / sell sequence
+1. Determine trend using higher highs/higher lows or lower highs/lower lows. Locate a sideways base
+followed by a strong departure.
+2. Mark the proximal boundary near the base bodies and the distal boundary at the outer wick.
+3. For supply, the source example places a sell limit just below the zone and waits for a retest. For
+demand, its summary describes a buy limit above the zone on a return.
+Stop and target
+For the supply example, place SL above the distal boundary; the mirrored demand stop is below the zone.
+The author describes exiting at 1:3 reward-to-risk or at the next opposing zone.
+Open for EA: The source's pending-order placement wording may depend on the precise chart and
+broker order rules. Verify entry price, spread and order type before use. Define the base, departure,
+freshness and which exit condition has priority.
+
+=== PAGE 19 ===
+ADDITIONAL ORIGINAL RULE SET
+Pulse Entry
+Source: 20260715072337_4ffd7c82-6512-40e2-b50c-e9f7f56748df.sql, “Pulse Entry Strategy — Full Ruleset”
+How it works
+Pulse is a confluence layer: do not chase an initial move. Wait for a clear push away from a meaningful
+zone, a return into that zone and confirmation there. It works together with other enabled strategy evidence,
+not by itself.
+Sequence
+1. Find a zone: use repeated reactions, rejection candles, swing points, higher-timeframe areas, other
+strategy zones or administrator-drawn horizontal levels. The original says administrator-drawn levels
+have highest priority; an MT5 bid/ask line is not a drawn level.
+2. Push: wait for a clear, momentum-driven move away from the zone.
+3. Return: wait for price to come back into that same zone. Without the return, the source says not to enter
+and describes the situation as a fake pulse.
+4. Confirm inside: look for an applicable rejection/engulfing candle, structure shift, break and retest,
+reclaimed sweep, trend, visible volume or another aligned source confirmation.
+5. Buy / sell: an upward push and return to a lower zone can support a buy; a downward push and return
+to an upper zone can support a sell, only after confirmation and other-strategy alignment.
+Stop and target
+In the source examples, place SL below the zone for a buy or above it for a sell; target the next liquidity
+area.
+Open for EA: Define zone width, push strength, return and confirmation thresholds, expiry, other-
+strategy alignment and target. A later project seed gives Pulse a different category and weight; no live
+database was available to determine which setting is active.
+
+=== PAGE 20 ===
+PUTTING THE IDEAS TOGETHER
+Confluence without inventing rules
+Several PDFs describe the same price event from different angles. A demand-zone reaction, a bullish
+engulfing candle and a Pulse return may all be evidence of one event, rather than three independent
+strategies.
+Illustrative sequence, not a verified historical voting algorithm: determine higher-timeframe
+context → identify a relevant zone → wait for an eligible sweep, push or return as required by the
+chosen source → seek the source's confirmation → define SL and TP from that same setup → take no
+trade if required information is absent or conflicting.
+Decisions still needed before an EA can trade
+Which source setups are active, and which are context only?
+What exact candle, swing, zone, session and timeframe definitions apply?
+Which combinations are mandatory, and how should conflicting buy and sell evidence be resolved?
+How are position size, total exposure, SL, TP, spread, expiry and order rejection handled?
+How will rules be evaluated without look-ahead, using transaction costs, out-of-sample data and demo
+trading?
+The project archive does not establish one authoritative combined decision algorithm for these 16
+documents. No voting threshold, weighting, stop distance or other missing parameter is invented in this
+guide.
+Source note: the 16 originals are the PDFs preserved in the GitHub archive. Pulse is from the earlier project migration.
+Images and any Supabase-only revisions have not been independently reviewed.

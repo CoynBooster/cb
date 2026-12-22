@@ -22,7 +22,7 @@ class DemoOrderAdapter:
     def close(self):
         self.db.close()
 
-    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30):
+    def submit(self, plan, *, allow_order_send=False, permit=None, max_spread_points=30, spread_filter_enabled=True, max_risk_percent=0.5):
         # Never accept arbitrary MQL commands, account IDs or symbols in a plan.
         if not isinstance(plan, dict) or plan.get("accepted") is not True or plan.get("side") not in ("BUY", "SELL"):
             raise ValueError("An accepted, validated strategy plan is required.")
@@ -61,7 +61,9 @@ class DemoOrderAdapter:
             raise ValueError("Broker data is incomplete or invalid.")
         if tick.time_msc > now or now - tick.time_msc > 2000:
             raise ValueError("Quote is stale or future-dated.")
-        if (tick.ask - tick.bid) / spec.point > max_spread_points:
+        if type(spread_filter_enabled) is not bool or type(max_spread_points) not in (int,float) or not math.isfinite(max_spread_points) or max_spread_points<=0:
+            raise ValueError("Explicit Boolean spread-filter policy and positive ceiling required.")
+        if spread_filter_enabled and (tick.ask - tick.bid) / spec.point > max_spread_points:
             raise ValueError("Actual spread is above the adapter safety ceiling.")
         price = tick.ask if plan["side"] == "BUY" else tick.bid
         if abs(price - plan["entry"]) > 5 * spec.point + 1e-9:
@@ -80,10 +82,12 @@ class DemoOrderAdapter:
         if not valid_stops:
             raise ValueError("SL/TP violate side or current broker stop distance.")
         kind = m.ORDER_TYPE_BUY if plan["side"] == "BUY" else m.ORDER_TYPE_SELL
+        if type(max_risk_percent) not in (int,float) or not math.isfinite(max_risk_percent) or not 0<max_risk_percent<=2:
+            raise ValueError("Explicit demo risk ceiling must be positive and at most 2 percent.")
         loss = m.order_calc_profit(kind, self.symbol, v, price, plan["sl"])
         if not isinstance(self.commission, (int, float)) or isinstance(self.commission, bool) or not math.isfinite(self.commission) or self.commission < 0:
             raise ValueError("Confirm round-turn commission from broker records before preparing orders.")
-        if loss is None or not math.isfinite(loss) or loss >= 0 or abs(loss) + v * self.commission > min(plan["budget"], account.equity * 0.005) + 1e-8:
+        if loss is None or not math.isfinite(loss) or loss >= 0 or abs(loss) + v * self.commission > min(plan["budget"], account.equity * max_risk_percent / 100) + 1e-8:
             raise ValueError("Broker-calculated stop loss exceeds risk budget.")
         # Conservative maximum budget is independent of any browser-supplied budget.
         # Round-trip commission was modeled by the planner; actual costs/slippage

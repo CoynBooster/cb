@@ -1,5 +1,13 @@
 # Start here — Coyn Booster
 
+## Demo execution bundle increment
+
+[docs/DEMO-EXECUTION-BUNDLE.md](docs/DEMO-EXECUTION-BUNDLE.md) records opt-in local demo risk/fixed-lot settings and automated one-position entry→brokerSL/TP→closed-history→next-entry lifecycle. This is source/fake-tested only until actual matching website/worker versions are deployed and broker-tested; not a completed PDF/HFT/universal-account robot. Local risk defaults0.25%, repeatOFF; explicit local consent required, real funds remain blocked. Preserve existing keys/journals and negative performance evidence.
+
+## Latest original-strategy reference
+
+Owner's20-page original16source+Pulse guide is preserved with page-linked rules and openEA gaps in [docs/research/original-strategies/README.md](docs/research/original-strategies/README.md). New `workers/mt5-monitor/pulse_entry.py` validates zone→push→return→in-zone-confirmation evidence and other aligned strategy groups; **not connected to broker execution, not complete PDF feature detection or a new profitable robot**. Preserve this version when fuller source arrives; don't invent missing thresholds or require another upload/key/Windows install for this source-only update.
+
 **Latest owner-requested handoff:** [FINISH-COYN-BOOSTER.md](FINISH-COYN-BOOSTER.md). Read it first for verified connection evidence, current offline/version-mismatch blocker, exact missing work, negative recorded-price results and next-developer instructions. Where older status text conflicts, use its dated evidence carefully and verify the current installed/deployed versions. This is a documentation handoff, not a completed robot.
 
 ## Latest scope — staged deterministic scalping research

@@ -1,0 +1,304 @@
+{
+  "reference_pdf": "EazyXPro-Original-Strategies-and-Pulse.pdf",
+  "sha256": "da39d5ac5e129d97731e3183bf1fa37d2a7e654be8317e7c4c019d330035efb7",
+  "pages": 20,
+  "source_type": "Owner-supplied summary of archive; not all source charts reviewed",
+  "pulse_archive_path": ".migration-backup/supabase/migrations/20260715072337_4ffd7c82-6512-40e2-b50c-e9f7f56748df.sql",
+  "pulse_archive_sha256": "f647de3c08d5c2991ee05969fa5093c4dcf3f5696b6b773da343f73a93f332a4",
+  "documents": [
+    {
+      "id": "crt",
+      "name": "Candle Range Theory",
+      "reference_page": 3,
+      "role": "setup",
+      "family": "liquidity",
+      "source_sequence": "Reference HTF range, sweep and close back inside; later confirmation or LTF shift/retest",
+      "unresolved": [
+        "zone/swing definitions",
+        "timeframe pairs",
+        "expiry",
+        "retest"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "carlfx",
+      "name": "CarlFx BluePrint",
+      "reference_page": 4,
+      "role": "setup",
+      "family": "structure",
+      "source_sequence": "Sweep, BOS/CHoCH, return to order block and confirming reaction",
+      "unresolved": [
+        "qualifying swing/sweep/block/break/reaction",
+        "target"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "eagle",
+      "name": "The Eagle Way",
+      "reference_page": 5,
+      "role": "setup",
+      "family": "zones",
+      "source_sequence": "Repeated-reaction rectangle, return then confirmed respect/reversal or break continuation",
+      "unresolved": [
+        "zone/touch tolerance",
+        "exact close reference",
+        "SL/TP",
+        "strong break"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "fstraders",
+      "name": "FSTRADERS",
+      "reference_page": 6,
+      "role": "partial_setup",
+      "family": "timing",
+      "source_sequence": "Directional context and session sweep, Fib return; source levels .618/.705/.79",
+      "unresolved": [
+        "anchors/orientation",
+        "DST/session",
+        "full sell rule",
+        "initial SL",
+        "expiry"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "giant-killer",
+      "name": "Giant Killer",
+      "reference_page": 7,
+      "role": "partial_setup",
+      "family": "reversal",
+      "source_sequence": "M/W retest at prior day high/low and rejection; neckline/third-close variations",
+      "unresolved": [
+        "day boundaries",
+        "tolerance",
+        "rejection/neckline",
+        "SL/TP/news"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "tactics2",
+      "name": "Trading Tactics 2",
+      "reference_page": 8,
+      "role": "case_study",
+      "family": "zones",
+      "source_sequence": "H4 supply, HTF context and inside-bar sell breakout after return",
+      "unresolved": [
+        "base/departure/freshness",
+        "threshold",
+        "not automatic mirrored buy"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "engulfing",
+      "name": "Engulfing at a zone",
+      "reference_page": 9,
+      "role": "confirmation",
+      "family": "price_action",
+      "source_sequence": "Full high-low range engulfs previous range, direction and zone align",
+      "unresolved": [
+        "equal highs/lows",
+        "candle colour",
+        "zone/move definition",
+        "targets"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "tactics3",
+      "name": "Trading Tactics 3",
+      "reference_page": 10,
+      "role": "case_study",
+      "family": "zones",
+      "source_sequence": "Trend-aligned supply, return and closed doji/engulfing reaction",
+      "unresolved": [
+        "resolve sell target next-resistance ambiguity",
+        "base/doji",
+        "not mirrored buy"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "htf-case",
+      "name": "Higher-timeframe case study",
+      "reference_page": 11,
+      "role": "case_study",
+      "family": "structure",
+      "source_sequence": "HTF demand/bullish shift and LTF closed rejection",
+      "unresolved": [
+        "double-bottom/strength/freshness/zone/rejection thresholds"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "njat-structure",
+      "name": "NJAT structure and timeframes",
+      "reference_page": 12,
+      "role": "context",
+      "family": "structure",
+      "source_sequence": "HH plus HL for uptrend; LH plus LL downtrend; impulse vs correction",
+      "unresolved": [
+        "confirmed swings",
+        "momentum/time thresholds",
+        "full entry/exit"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "njat-observation",
+      "name": "NJAT Week 1 Observation",
+      "reference_page": 13,
+      "role": "observation",
+      "family": null,
+      "source_sequence": "Compare timeframe candle closes and record successful, losing and missed observations",
+      "unresolved": [
+        "no objective standalone entry/SL/TP",
+        "no vote"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "opom",
+      "name": "One Pattern One Million",
+      "reference_page": 14,
+      "role": "partial_setup",
+      "family": "reversal",
+      "source_sequence": "Counter impulse, structure/EMA9/21/SMA50 shift and retest, target impulse origin",
+      "unresolved": [
+        "original volatility-index scope",
+        "gold/BTC adaptation",
+        "initialSL",
+        "impulse/retest"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "price-delivery",
+      "name": "Price Order Delivery",
+      "reference_page": 15,
+      "role": "observation",
+      "family": null,
+      "source_sequence": "Observe impulse/pause/trend vs sideways delivery",
+      "unresolved": [
+        "no objective standalone entry/SL/TP",
+        "no vote"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "pabifx",
+      "name": "Pabifx Domain 2",
+      "reference_page": 16,
+      "role": "partial_setup",
+      "family": "price_action",
+      "source_sequence": "Trend/key levels, rejection/false-break/break-retest; wick>=2body example",
+      "unresolved": [
+        "little opposite wick exact tolerance",
+        "level/retest/gap/SL/TP",
+        "Nasdaq scope"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "structure-first",
+      "name": "Structure First",
+      "reference_page": 17,
+      "role": "setup",
+      "family": "structure",
+      "source_sequence": "HTF zone, LTF strong structure change, retest of origin zone toward opposite zone",
+      "unresolved": [
+        "zone/base/break/force/retest/target",
+        "additions/trailing separate"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "wcfx",
+      "name": "WCFX Supply and Demand",
+      "reference_page": 18,
+      "role": "setup",
+      "family": "zones",
+      "source_sequence": "Trend-aligned base/departure zone and return, stops outside distal edge",
+      "unresolved": [
+        "pending order placement ambiguity",
+        "base/departure/freshness/target priority"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse Entry",
+      "reference_page": 19,
+      "role": "confluence",
+      "family": "pulse_sequence",
+      "source_sequence": "Zone then clear push, return into same zone, in-zone confirmation plus other strategy alignment",
+      "unresolved": [
+        "zone width",
+        "push strength",
+        "return/confirmation definitions",
+        "expiry",
+        "target",
+        "group vote policy"
+      ],
+      "executable": false,
+      "activation": "DRAFT_NOT_APPROVED",
+      "vote_eligible": false,
+      "why_no_vote": "Observation or incomplete definitions; family names are PROPOSED bookkeeping, not the historic weighting algorithm."
+    }
+  ],
+  "combined_voting_threshold": null,
+  "enabled_for_broker_execution": false
+}

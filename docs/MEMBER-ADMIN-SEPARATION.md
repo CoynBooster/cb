@@ -1,0 +1,22 @@
+# Member bot screen / private Windows tools
+
+Owner requested removal of support-engineering detail from member workspace, including when owner is using member view. Member now shows account/balances, saved account Switch, risk sizing, Start/Stop, concise truthful connection/trading availability and ordinary support message when blocked. Raw backend errors, heartbeat/Windows/VPS startup instructions, old acknowledged trade references/order/deal, reconciliation and command-result summaries are not rendered there. Real short session limits remain collapsed/Start confirmation; hiding diagnostics must not lie about availability, no guaranteed continuous execution, no auto start on removal of text.
+
+Private tools moved into ControlConsole -> VPS & Tokens -> Windows worker & closed-trade review (`AdminWorkerTools.tsx`). It reads existing verified-admin-only endpoint, shows exact blocker/order/deal/heartbeat and permits the same read-only closure check. No role bypass or new ordinary-member execution permission. Existing server authorization remains, not CSS hiding. The current rollout still uses owner-scoped worker execution API; this change doesn't turn it into universal customer trading. Existing current member session fetches privileged endpoint but ordinary-member403 stays a concise unavailable/support state; no silent auth weakening.
+
+New `memberBotNotice` maps only booleans to fixed messages, never server-supplied free text/keys/ids. Raw Start/Stop notices are not echoed into member UI; no running claim for blocked request. Short outcome remains useful. Technical details still retained server-side and in admin rather than deleted. Live worker remains required, so Start stays unavailable when stale/disarmed/review-blocked. Backend/worker/risk/keys/SQLite state unchanged by UI move.
+
+This follows PR14's restart fix (included on same branch); don't install preceding PR13 package blindly. Versioned ZIP generator now includes `START-HERE.txt` with beginner steps. Must merge/deploy website first, then stop existing worker, extract ZIP on VPS, double-click UPDATE-AND-START, Enter after old process stopped, local YES if authorizing demo commands; settings/key/journals preserved and old app backed up. Accepted heartbeat then admin-only closed-history check once; verify actual RECONCILED. New session requires manual Start; does not force trade or remove risks/live-account disarm. No permanent system execution-policy change, no long pasted commands/new token/install or password needed. Windows updater not executed remotely by this agent.
+
+## Validation limits
+
+Fixed-message and source-boundary tests added; built preview SSR checks reject diagnostic strings while preserving sign-in/trading503 isolation. Actual private admin UI and signed-in member flows require legitimate test sessions; repo AGENTS/handoff/setup provide no seed owner. No authentication bypass or impersonation. Render/RDP tools unavailable, prior Vercel builds account-blocked; no new live deployment claimed. Build/unit/SSR tests aren't deployed browser, broker-history or Windows execution acceptance.
+
+No complete autonomous/HFT promise, other broker provisioning or password service installed. This only relocates technical management and packages current reviewed history-check worker. PR contains exact test/build results; request owner external read-only acceptance before claims that old trade was reconciled.
+
+Local evidence:130 TypeScript tests PASS,81 worker Python tests PASS, full workspace typechecks/build and both built-server route/auth/assets + isolated member-preview SSR checks PASS. Package source hashes/Python syntax/ASCII launcher verified; versioned artifact contains START-HERE.txt. No live/user/Windows acceptance claimed.
+
+
+### One account card follow-up
+
+Owner reported duplicate balance/equity and identity. Consolidated the saved-account summary and expanded View Account Info into ONE compact card: masked account + exact server + Switch account + Balance/Equity/Floating P&L/Open trades. Removed separate expansion/toggle/duplicate identity and stale independent account figures. All four metrics use the same already freshness-checked displayedSnapshot; offline shows em dashes, not stale balances or a fake zero-position count. No redesign of approved branding or execution/credentials changes. Regression asserts one summary and no duplicate expandable state. Private signed-in visual/browser acceptance remains unverified as above.
