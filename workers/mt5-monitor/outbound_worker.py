@@ -288,7 +288,7 @@ def run(config_path, allow):
                 if reply.get("command"):
                     worker.handle(reply["command"],stopped=reply["stopped"])
                     handled = True
-                delay = 0.35 if handled else (1.2 if allow_demo_orders else 2.5)
+                delay = 0.35 if handled else (1.2 if allow else 2.5)
                 print("Worker report accepted; MT5="+("connected" if report["mt5Connected"] else report["error"]),flush=True)
             except urllib.error.HTTPError as error:
                 worker.communication_error="HTTP_REJECTED"
