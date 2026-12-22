@@ -18,8 +18,9 @@ try {
   const preview = await fetch(`${origin}/preview`);
   assert.equal(preview.status, 200);
   const html = await preview.text();
-  assert.match(html, /Development preview/);
-  assert.match(html, /Your trading, at a glance/);
+  assert.match(html, /Layout preview/);
+  assert.match(html, /COYN BOOSTER BOT:/);
+  assert.match(html, /CHECKING WORKER/);
   assert.ok(!html.includes("This page didn&#x27;t load"));
   console.log("PASS preview SSR renders without Clerk credentials");
   const root = await fetch(origin, { redirect: "manual" });
