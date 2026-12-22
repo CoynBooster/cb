@@ -65,9 +65,59 @@ def analyze_m1(candles, now_ms):
     if atr <= 0:
         return wait("No measurable volatility.")
     prior = candles[-11:-1]
-    # Closed-bar breakout + trend alignment. RSI rejects exhausted extremes.
-    side = "BUY" if fast > slow and last["close"] > max(c["high"] for c in prior) and 50 < rsi < 80 else "SELL" if fast < slow and last["close"] < min(c["low"] for c in prior) and 20 < rsi < 50 else "WAIT"
-    return {"signal": side, "reason": "Closed M1 breakout with EMA alignment and RSI filter." if side != "WAIT" else "No aligned closed-bar breakout; no trade.", "atr": atr, "ema9": fast, "ema21": slow, "rsi14": rsi, "barTime": last["time"]}
+    prev = candles[-2]
+    prior_high = max(c["high"] for c in prior)
+    prior_low = min(c["low"] for c in prior)
+    body = abs(last["close"] - last["open"])
+    rng = max(last["high"] - last["low"], 1e-9)
+    body_ratio = body / rng
+    upper_wick = last["high"] - max(last["open"], last["close"])
+    lower_wick = min(last["open"], last["close"]) - last["low"]
+
+    # Combined deterministic closed-candle confluence:
+    # 1) Closed-bar breakout + EMA9/21 trend + healthy RSI
+    # 2) Trend pullback continuation (prior bar tested EMA zone, latest bar resumes with strong body)
+    # 3) Liquidity sweep reversal (8-bar sweep + rejection wick >= 40% closing back in reversal direction)
+    side = "WAIT"
+    reason = "No aligned closed-bar breakout; no trade."
+    if fast > slow and last["close"] > prior_high and 50 < rsi < 80:
+        side = "BUY"
+        reason = "Closed M1 breakout with EMA alignment and RSI filter."
+    elif fast < slow and last["close"] < prior_low and 20 < rsi < 50:
+        side = "SELL"
+        reason = "Closed M1 breakout with EMA alignment and RSI filter."
+    elif (
+        fast > slow
+        and prev["low"] <= max(fast, slow) * 1.0005
+        and last["close"] > last["open"]
+        and last["close"] > prev["high"]
+        and body_ratio >= 0.55
+        and 48 < rsi < 78
+    ):
+        side = "BUY"
+        reason = "Closed M1 trend pullback continuation with EMA alignment."
+    elif (
+        fast < slow
+        and prev["high"] >= min(fast, slow) * 0.9995
+        and last["close"] < last["open"]
+        and last["close"] < prev["low"]
+        and body_ratio >= 0.55
+        and 22 < rsi < 52
+    ):
+        side = "SELL"
+        reason = "Closed M1 trend pullback continuation with EMA alignment."
+    else:
+        sweep_window = candles[-9:-1]
+        sweep_low = min(c["low"] for c in sweep_window)
+        sweep_high = max(c["high"] for c in sweep_window)
+        if last["low"] < sweep_low and last["close"] > sweep_low and last["close"] > last["open"] and lower_wick / rng >= 0.40 and 25 < rsi < 65:
+            side = "BUY"
+            reason = "Closed M1 liquidity-sweep rejection reversal (BUY)."
+        elif last["high"] > sweep_high and last["close"] < sweep_high and last["close"] < last["open"] and upper_wick / rng >= 0.40 and 35 < rsi < 75:
+            side = "SELL"
+            reason = "Closed M1 liquidity-sweep rejection reversal (SELL)."
+
+    return {"signal": side, "reason": reason, "atr": atr, "ema9": fast, "ema21": slow, "rsi14": rsi, "barTime": last["time"]}
 
 
 def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):

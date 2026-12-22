@@ -184,7 +184,13 @@ export function MemberWorkspace({
   const [automaticSizing, setAutomaticSizing] = useState(true);
   const [riskModalOpen, setRiskModalOpen] = useState(false);
   const [profitTargetInput, setProfitTargetInput] = useState<string>("50");
+  const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
+  const [propFormat, setPropFormat] = useState<"instant" | "two_step">("two_step");
+  const [dailyDrawdownPct, setDailyDrawdownPct] = useState<string>("4");
+  const [maxDrawdownPct, setMaxDrawdownPct] = useState<string>("8");
   const [sessionStartEquity, setSessionStartEquity] = useState<number | null>(null);
+  const [targetHitBanner, setTargetHitBanner] = useState<string>("");
+  const [savedCerts, setSavedCerts] = useState<Array<{ id: string; profit: number; target: number; symbol: string; achievedAt: string }>>([]);
   const [certModal, setCertModal] = useState<null | { profit: number; target: number; isPreview: boolean; achievedAt: string }>(null);
   const targetStopFired = useRef(false);
 
@@ -213,10 +219,15 @@ export function MemberWorkspace({
       const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
       const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
       const savedTarget = window.localStorage.getItem(`cb-target-v1:${user.id}`);
+      const savedCertRaw = window.localStorage.getItem(`cb-certs-v1:${user.id}`);
       if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) setLotSize(Number(savedLot));
       if (savedSym) setSymbol(savedSym);
       if (savedBroker) setBroker(savedBroker);
       if (savedTarget !== null) setProfitTargetInput(savedTarget);
+      if (savedCertRaw) {
+        const parsed = JSON.parse(savedCertRaw);
+        if (Array.isArray(parsed)) setSavedCerts(parsed);
+      }
     } catch {
       // ignore storage restrictions
     }
@@ -485,15 +496,22 @@ export function MemberWorkspace({
     if (!botRunning || activeProfitTarget <= 0 || sessionProfit === null || targetStopFired.current) return;
     if (sessionProfit >= activeProfitTarget) {
       targetStopFired.current = true;
-      setCertModal({
+      const entry = {
+        id: `cert-${Date.now()}`,
         profit: sessionProfit,
         target: activeProfitTarget,
-        isPreview: false,
+        symbol: w?.symbol || symbol,
         achievedAt: new Date().toISOString(),
+      };
+      setSavedCerts((prev) => {
+        const next = [entry, ...prev].slice(0, 20);
+        try { window.localStorage.setItem(`cb-certs-v1:${user.id}`, JSON.stringify(next)); } catch {}
+        return next;
       });
+      setTargetHitBanner(`Target $${activeProfitTarget.toFixed(2)} hit! Go check your Certificates.`);
       void triggerBot("stop");
     }
-  }, [botRunning, activeProfitTarget, sessionProfit]);
+  }, [botRunning, activeProfitTarget, sessionProfit, w?.symbol, symbol, user.id]);
   const money = (value: number | null) =>
     isConnected && value !== null && Number.isFinite(value)
       ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${(workerOnline ? report?.snapshot?.currency : account.currency) ?? "USD"}`
@@ -587,7 +605,6 @@ export function MemberWorkspace({
               />
               {botRunning ? "BOT ON" : workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
             </span>
-            <AccountActions preview={preview} />
           </div>
         </header>
 
@@ -806,45 +823,128 @@ export function MemberWorkspace({
                     )}
                   </div>
 
-                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-4 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
-                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade. Gaps and slippage can exceed this estimate.</p>
-                  {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
-                  <div className="mt-3 flex items-end gap-2">
-                    <label className="grid flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
-                      <span>Session Profit Target ({displayedSnapshot?.currency || "USD"})</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        disabled={botRunning}
-                        value={profitTargetInput}
-                        onChange={(e) => {
-                          setProfitTargetInput(e.target.value);
-                          try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
-                        }}
-                        placeholder="e.g. 50 (0 = off)"
-                        className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                      />
-                    </label>
+                  {/* Account Mode: Personal vs Prop Firm */}
+                  <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/50 p-1">
                     <button
                       type="button"
-                      onClick={() =>
-                        setCertModal({
-                          profit: activeProfitTarget > 0 ? activeProfitTarget : 50,
-                          target: activeProfitTarget > 0 ? activeProfitTarget : 50,
-                          isPreview: true,
-                          achievedAt: new Date().toISOString(),
-                        })
-                      }
-                      className="h-10 shrink-0 rounded-xl border border-red-500/35 bg-red-500/10 px-3 text-[11px] font-bold text-red-200 transition hover:bg-red-500/20"
+                      disabled={botRunning}
+                      onClick={() => setAccountProfile("personal")}
+                      className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                        accountProfile === "personal" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"
+                      }`}
                     >
-                      View Certificate
+                      Personal Account
+                    </button>
+                    <button
+                      type="button"
+                      disabled={botRunning}
+                      onClick={() => setAccountProfile("prop")}
+                      className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                        accountProfile === "prop" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      Prop Firm Mode
                     </button>
                   </div>
+
+                  {accountProfile === "prop" && (
+                    <div className="mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/45 p-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={botRunning}
+                          onClick={() => setPropFormat("instant")}
+                          className={`h-8 rounded-lg border text-[11px] font-semibold transition ${
+                            propFormat === "instant"
+                              ? "border-red-500/60 bg-red-500/15 text-white"
+                              : "border-white/10 bg-black/40 text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          Instant Funded
+                        </button>
+                        <button
+                          type="button"
+                          disabled={botRunning}
+                          onClick={() => setPropFormat("two_step")}
+                          className={`h-8 rounded-lg border text-[11px] font-semibold transition ${
+                            propFormat === "two_step"
+                              ? "border-red-500/60 bg-red-500/15 text-white"
+                              : "border-white/10 bg-black/40 text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          2-Step Evaluation
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                          Daily Drawdown (%)
+                          <input
+                            type="number"
+                            min="1"
+                            max="20"
+                            step="0.5"
+                            disabled={botRunning}
+                            value={dailyDrawdownPct}
+                            onChange={(e) => setDailyDrawdownPct(e.target.value)}
+                            className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                          Max Drawdown (%)
+                          <input
+                            type="number"
+                            min="2"
+                            max="30"
+                            step="0.5"
+                            disabled={botRunning}
+                            value={maxDrawdownPct}
+                            onChange={(e) => setMaxDrawdownPct(e.target.value)}
+                            className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                      </div>
+                      <p className="text-[10px] leading-4 text-zinc-400">
+                        {propFormat === "instant" ? "Instant Funded" : "2-Step Evaluation"} guard: {dailyDrawdownPct}% daily / {maxDrawdownPct}% max drawdown · Est. commission ~${((report?.fixedLots ?? lotSize) * 7).toFixed(2)}/trade.
+                      </p>
+                    </div>
+                  )}
+
+                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
+                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (report?.demoRiskPercent ?? 0.25)) / 100).toFixed(2)})` : ""} · Est. commission ~${((report?.fixedLots ?? lotSize) * 7).toFixed(2)}.</p>
+                  {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
+                  <label className="mt-3 grid gap-1 text-[11px] font-semibold text-zinc-300">
+                    <span>Session Profit Target ({displayedSnapshot?.currency || "USD"})</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      disabled={botRunning}
+                      value={profitTargetInput}
+                      onChange={(e) => {
+                        setProfitTargetInput(e.target.value);
+                        try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
+                      }}
+                      placeholder="e.g. 50 (0 = off)"
+                      className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    />
+                  </label>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
                     <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
                       Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
                     </p>
+                  )}
+                  {targetHitBanner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetHitBanner("");
+                        go("account");
+                      }}
+                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+                    >
+                      <span>{targetHitBanner}</span>
+                      <span>View →</span>
+                    </button>
                   )}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
@@ -966,7 +1066,7 @@ export function MemberWorkspace({
           {/* SUPPORT */}
           {section === "support" && <SupportCard preview={preview} onBack={() => go("dashboard")} />}
 
-          {/* ACCOUNT */}
+          {/* ACCOUNT & CERTIFICATES */}
           {section === "account" && (
             <div className="space-y-4 cb-fade-in">
               <ProfileCard
@@ -975,6 +1075,71 @@ export function MemberWorkspace({
                 onSaveName={onSaveName}
                 onManageAccount={onManageAccount}
               />
+
+              {/* Certificates Section (Lives inside Account/Settings) */}
+              <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Your Certificates</h3>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Downloadable achievement certificates earned when your profit targets are hit.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCertModal({
+                        profit: activeProfitTarget > 0 ? activeProfitTarget : 50,
+                        target: activeProfitTarget > 0 ? activeProfitTarget : 50,
+                        isPreview: true,
+                        achievedAt: new Date().toISOString(),
+                      })
+                    }
+                    className="shrink-0 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-200 hover:bg-red-500/20"
+                  >
+                    Preview
+                  </button>
+                </div>
+
+                {savedCerts.length > 0 ? (
+                  <div className="mt-4 divide-y divide-white/10">
+                    {savedCerts.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-3 py-2.5">
+                        <div>
+                          <p className="text-xs font-bold text-white">
+                            +${c.profit.toFixed(2)} Target Achieved · {c.symbol}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {new Date(c.achievedAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCertModal({
+                              profit: c.profit,
+                              target: c.target,
+                              isPreview: false,
+                              achievedAt: c.achievedAt,
+                            })
+                          }
+                          className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-500"
+                        >
+                          Open / Download
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-zinc-400">
+                    No target certificates earned yet. Set a Session Profit Target on the Bot screen and your certificate will appear here once reached.
+                  </p>
+                )}
+              </section>
+
+              <div className="flex justify-end">
+                <AccountActions preview={preview} />
+              </div>
               {ownerAccess && (
                 <a
                   href="/cb-control-10111-no-access"
