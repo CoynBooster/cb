@@ -16,3 +16,17 @@
 .cw-account-menu{position:relative;border:0;padding:0;font-size:13px;z-index:35}.cw-account-menu>summary{display:flex;align-items:center;gap:7px;min-height:44px;padding:8px 10px;cursor:pointer;border:1px solid #3f3f46;border-radius:8px;color:#e4e4e7;list-style:none}.cw-account-menu>summary::-webkit-details-marker{display:none}.cw-account-popover{position:absolute;right:0;top:calc(100% + 8px);width:280px;max-width:calc(100vw - 28px);padding:18px;background:#101010;border:1px solid #3f3f46;border-radius:10px;box-shadow:0 16px 40px #0009;display:grid;gap:12px}.cw-account-popover strong,.cw-account-popover p{overflow-wrap:anywhere;margin:0}.cw-account-popover p{font-size:12px;color:#a1a1aa}.cw-sidebar{overflow-y:auto}.cw-account small{overflow-wrap:anywhere;white-space:normal}.cw-panel fieldset:disabled{opacity:.65;border:0;padding:0;margin:0}.cw-topbar{position:relative;z-index:30}@media(max-width:480px){.cw-topbar-right{gap:6px}.cw-status{max-width:90px;white-space:normal}.cw-breadcrumb strong{white-space:normal}.cw-account-menu>summary{padding:8px}.cw-account-popover{right:-4px}}
 
 .cw-ai-status{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2fr);gap:12px;margin:24px 0}.cw-ai-status dt{color:#a1a1aa}.cw-ai-status dd{margin:0;overflow-wrap:anywhere;color:#e4e4e7}@media(max-width:480px){.cw-ai-status{grid-template-columns:1fr;gap:6px}.cw-ai-status dd{margin-bottom:10px}}
+
+/* Distinctive Coyn Booster black/charcoal + crimson red accents and reduced-motion-safe transitions */
+.cw-theme-red{--cw-green:#ef4444;background:#050507}
+.cw-theme-red .cw-sidebar{background:#09090c;border-right-color:rgba(239,68,68,.18)}
+.cw-theme-red .cw-topbar{background:rgba(9,9,12,.92);border-bottom-color:rgba(255,255,255,.08);backdrop-filter:blur(12px)}
+.cw-theme-red .cw-sidebar nav button.cw-nav-active{color:#fca5a5;background:rgba(220,38,38,.14);border-color:rgba(239,68,68,.45)}
+.cw-theme-red .cw-nav-dot{background:#ef4444}
+.cw-theme-red .cw-preview-card{border-color:rgba(239,68,68,.28);background:linear-gradient(135deg,rgba(127,29,29,.25),rgba(12,12,16,.9));color:#fecaca}
+.cw-theme-red .cw-preview-card strong{color:#fca5a5}
+.cw-theme-red .cw-preview-card p{color:#a1a1aa}
+.cw-theme-red .cw-avatar{background:rgba(220,38,38,.2);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
+@keyframes cbFadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.cb-fade-in{animation:cbFadeIn .22s ease-out both}
+@media(prefers-reduced-motion:reduce){.cb-fade-in{animation:none}}

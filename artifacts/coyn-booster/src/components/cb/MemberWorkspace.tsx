@@ -1,32 +1,108 @@
-import { ScalpingControls } from "./ScalpingControls";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Activity,
+  Bot,
+  ChevronRight,
+  CircleHelp,
+  Database,
+  FileText,
+  Home,
+  LayoutDashboard,
+  Link2,
+  Menu,
+  Play,
+  Plus,
+  Radio,
+  RefreshCw,
+  ScanLine,
+  Settings,
+  Settings2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  Wifi,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { AccountActions } from "./AccountActions";
-import { AccountConnection } from "./AccountConnection";
-import { memberFetch } from "./SiteAuth";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ArrowRight, Award, Bot, Check, ChevronRight, CircleHelp, Download, LayoutDashboard, Link2, LogOut, Menu, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
 import { CBMark } from "./shared";
-import { ClientConnectStep, type ClientBotState } from "./CBMemberPages";
-import { currencyFlag, downloadCertificatePng, printCertificatePdf } from "./certificateExport";
-import { CertificateConsent } from "./CertificateShowcase";
-import { defaultRiskPolicy, evaluateTradingPreflight, riskPolicySchema, type RiskPolicy } from "@/lib/trading-policy";
+import { memberFetch } from "./SiteAuth";
+import type { ClientBotState } from "./CBMemberPages";
+import { ExnessConnectionFlow } from "./ExnessConnectionFlow";
+import { LiveMarketScanner } from "./LiveMarketScanner";
+import { DEFAULT_ROBOTS, RobotSettingsPanel, type RobotConfig } from "./RobotSettingsPanel";
+import { RobotLogsPanel, type WorkerCommandLog } from "./RobotLogsPanel";
 import "./workspace.css";
 
-export type WorkspaceSection = "dashboard" | "connection" | "bot" | "certificates" | "settings" | "support";
-const navigation = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "connection", label: "Broker connection", icon: Link2 },
-  { id: "bot", label: "Trading bot", icon: Bot },
-  { id: "certificates", label: "Session certificates", icon: Award },
-  { id: "settings", label: "Settings & profile", icon: Settings2 },
+export type WorkspaceSection =
+  | "dashboard"
+  | "connection"
+  | "scanner"
+  | "bot"
+  | "logs"
+  | "settings"
+  | "support"
+  | "certificates";
+
+type WorkerState = {
+  online: boolean;
+  worker: null | {
+    account_number: string;
+    server: string;
+    symbol: string;
+    received_at: string | null;
+    report: null | {
+      mt5Connected: boolean;
+      localOrdersEnabled: boolean;
+      capabilities?: string[];
+    };
+  };
+  scanSession: null | {
+    state: string;
+    expires_at: string;
+    last_reason: string | null;
+  };
+  commands: WorkerCommandLog[];
+};
+
+const desktopNav = [
+  { id: "dashboard", label: "Robot Home", icon: Home },
+  { id: "connection", label: "MetaTrader", icon: Database },
+  { id: "scanner", label: "Live Scanner", icon: ScanLine },
+  { id: "bot", label: "Bot Settings", icon: SlidersHorizontal },
+  { id: "logs", label: "Trading Logs", icon: FileText },
+  { id: "settings", label: "Settings", icon: Settings },
   { id: "support", label: "Support", icon: CircleHelp },
 ] as const;
 
 export const disconnectedWorkspaceState: ClientBotState = {
-  connected: false, bridgeMode: "bridge-pending", bridgeLive: false, bridgeNotice: "No verified broker account connected.",
-  liveQuote: null, analysis: null, accountNumber: null, accountIdLastFour: null, server: null, isDemo: null,
-  botRunning: false, marketMode: "metals_crypto", activeSymbol: "XAUUSDm", lotSize: 0.01, stakeAmount: 1,
-  takeProfitUsd: 5, currency: null, balance: null, equity: null, freeMargin: null, usedMargin: null, floatingProfit: null,
-  positions: [], history: [], stats: { wins: 0, losses: 0, winRate: null, netClosedProfit: 0 }, lastCommandResult: null,
+  connected: false,
+  bridgeMode: "bridge-pending",
+  bridgeLive: false,
+  bridgeNotice: "No verified broker account connected.",
+  liveQuote: null,
+  analysis: null,
+  accountNumber: null,
+  accountIdLastFour: null,
+  server: null,
+  isDemo: null,
+  botRunning: false,
+  marketMode: "metals_crypto",
+  activeSymbol: "XAUUSD",
+  lotSize: 0.01,
+  stakeAmount: 1,
+  takeProfitUsd: 5,
+  currency: null,
+  balance: null,
+  equity: null,
+  freeMargin: null,
+  usedMargin: null,
+  floatingProfit: null,
+  positions: [],
+  history: [],
+  stats: { wins: 0, losses: 0, winRate: null, netClosedProfit: 0 },
+  lastCommandResult: null,
 };
 
 type Props = {
@@ -39,177 +115,1083 @@ type Props = {
   onSaveName?: (name: string) => Promise<void>;
   onManageAccount?: () => void;
 };
-function Panel({ title, description, children, action }: { title: string; description?: string; children: ReactNode; action?: ReactNode }) {
-  return <section className="cw-panel"><header className="cw-panel-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{action}</header>{children}</section>;
-}
-function Empty({ title, children, icon: Icon = Activity }: { title: string; children: ReactNode; icon?: typeof Activity }) {
-  return <div className="cw-empty"><span className="cw-empty-icon"><Icon size={22} /></span><h3>{title}</h3><p>{children}</p></div>;
-}
-function saveFile(filename: string, value: string, type = "text/plain") {
-  const url = URL.createObjectURL(new Blob([value], { type }));
-  const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+
 const api = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/cb${path}`;
 
-export function MemberWorkspace({ state, preview = false, user, initialSection = "dashboard", onStateUpdated, onSignOut, onSaveName, onManageAccount }: Props) {
+function loadRobots(userId: string): RobotConfig[] {
+  try {
+    const raw = window.localStorage.getItem(`cb-robots-v1:${userId}`);
+    if (!raw) return DEFAULT_ROBOTS;
+    const parsed = JSON.parse(raw) as RobotConfig[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_ROBOTS;
+  } catch {
+    return DEFAULT_ROBOTS;
+  }
+}
+
+export function MemberWorkspace({
+  state,
+  preview = false,
+  user,
+  initialSection = "dashboard",
+  onStateUpdated,
+  onSaveName,
+  onManageAccount,
+}: Props) {
   const account = state ?? disconnectedWorkspaceState;
   const [section, setSection] = useState<WorkspaceSection>(initialSection);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [notice, setNotice] = useState("");
-  const connected = !preview && account.connected && account.bridgeLive;
-  const money = (value: number | null) => connected && value !== null && Number.isFinite(value)
-    ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${account.currency ?? ""}` : "—";
-  const go = (next: WorkspaceSection) => { setSection(next); if (!preview) { try { sessionStorage.setItem(`cb-member-section:${user.id}`, next); } catch {} } setMobileOpen(false); setNotice(""); window.scrollTo({ top: 0, behavior: "auto" }); };
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileOpen(false); };
-    if (mobileOpen) window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [mobileOpen]);
-  useEffect(() => {
-    let next = initialSection;
-    if (!preview && initialSection === "dashboard") {
-      try { const saved = sessionStorage.getItem(`cb-member-section:${user.id}`); if (navigation.some((v) => v.id === saved)) next = saved as WorkspaceSection; } catch {}
-    }
-    setSection(next);
-  }, [initialSection, user.id, preview]);
   const [ownerAccess, setOwnerAccess] = useState(false);
+
+  // Robot list & selection
+  const [robots, setRobots] = useState<RobotConfig[]>(DEFAULT_ROBOTS);
+  const [selectedRobotId, setSelectedRobotId] = useState<string>(DEFAULT_ROBOTS[0].id);
+  const [addingBot, setAddingBot] = useState(false);
+  const [newBotName, setNewBotName] = useState("");
+  const [newBotPair, setNewBotPair] = useState<"XAUUSD" | "BTCUSD">("XAUUSD");
+
+  // Live worker state (for real Start / Stop & Logs)
+  const [workerState, setWorkerState] = useState<WorkerState | null>(null);
+  const [workerBusy, setWorkerBusy] = useState(false);
+  const [workerNotice, setWorkerNotice] = useState("");
+  const [reviewed, setReviewed] = useState(false);
+  const [clock, setClock] = useState(0);
+
+  const connected = !preview && account.connected && account.bridgeLive;
+  const selectedRobot = robots.find((r) => r.id === selectedRobotId) ?? robots[0];
+
+  useEffect(() => {
+    const stored = loadRobots(user.id);
+    setRobots(stored);
+    setSelectedRobotId((prev) => (stored.some((r) => r.id === prev) ? prev : stored[0].id));
+  }, [user.id]);
+
+  function saveRobots(next: RobotConfig[]) {
+    setRobots(next);
+    try {
+      window.localStorage.setItem(`cb-robots-v1:${user.id}`, JSON.stringify(next));
+    } catch {
+      // ignore storage quota
+    }
+  }
+
+  const refreshWorker = useCallback(async () => {
+    if (preview) return;
+    try {
+      const r = await memberFetch(api("/owner/vps"), { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) {
+        setWorkerState(null);
+        return;
+      }
+      setWorkerState(await r.json());
+    } catch {
+      setWorkerState((prev) => (prev ? { ...prev, online: false } : null));
+    }
+  }, [preview]);
+
+  useEffect(() => {
+    setClock(Date.now());
+    void refreshWorker();
+    const id = window.setInterval(() => {
+      setClock(Date.now());
+      void refreshWorker();
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [refreshWorker]);
+
   useEffect(() => {
     if (preview) return;
     let active = true;
-    memberFetch(api("/account/access")).then((r) => r.json()).then((value) => { if (active) setOwnerAccess(["owner", "admin"].includes(value.role)); }).catch(() => {});
-    return () => { active = false; };
+    memberFetch(api("/account/access"))
+      .then((r) => r.json())
+      .then((value) => {
+        if (active) setOwnerAccess(["owner", "admin"].includes(value.role));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [preview, user.id]);
-  const current = navigation.find((item) => item.id === section)!;
-  const sessionRecords = [...(account.sessionHistory ?? []), ...(account.session?.status === "completed" ? [account.session] : [])]
-    .filter((session, index, list) => list.findIndex((s) => s.sessionId === session.sessionId) === index);
-  async function disconnect() {
-    if (preview) { setNotice("No account is connected."); return; }
-    if (!window.confirm("Disconnect this account and stop its automation? Existing session history is retained.")) return;
+
+  const go = (next: WorkspaceSection) => {
+    setSection(next);
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
+
+  const w = workerState?.worker;
+  const report = w?.report;
+  const workerOnline =
+    workerState?.online === true &&
+    Boolean(w?.received_at) &&
+    clock - new Date(w!.received_at!).getTime() >= 0 &&
+    clock - new Date(w!.received_at!).getTime() < 45000 &&
+    report?.mt5Connected === true;
+  const botRunning =
+    workerState?.scanSession?.state === "scanning" &&
+    Date.parse(workerState.scanSession.expires_at) > clock &&
+    workerOnline;
+  const workerCompatible = report?.capabilities?.includes("bounded-scan-v1") === true;
+  const canStartBot =
+    !preview &&
+    !workerBusy &&
+    !botRunning &&
+    workerOnline &&
+    workerCompatible &&
+    Boolean(report?.localOrdersEnabled) &&
+    reviewed &&
+    selectedRobot.lotSize >= 0.01 &&
+    selectedRobot.lotSize <= 1;
+
+  async function triggerBot(kind: "session" | "stop") {
+    if (preview) {
+      setWorkerNotice("Preview mode: no command sent to your Windows MT5 worker.");
+      return;
+    }
+    if (
+      kind === "session" &&
+      !window.confirm(
+        `Start ${selectedRobot.name} scanning for up to 10 minutes on your DEMO account (max ${selectedRobot.lotSize.toFixed(2)} lots)? Stops after the first qualifying entry, rejection, disconnect, or expiry.`,
+      )
+    ) {
+      return;
+    }
+    setWorkerBusy(true);
+    setWorkerNotice("");
     try {
-      const res = await memberFetch(api("/client/disconnect"), { method: "DELETE", credentials: "include" });
-      if (!res.ok) throw new Error("The account could not be disconnected. Try again.");
-      onStateUpdated?.(await res.json()); setNotice("Account disconnected. Automation is inactive.");
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Connection failed."); }
+      const r = await memberFetch(api(`/owner/vps/${kind}`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          kind === "session"
+            ? {
+                requestedLots: selectedRobot.lotSize,
+                confirmDemo: true,
+                sessionAndNewsReviewed: reviewed,
+              }
+            : {},
+        ),
+      });
+      const v = await r.json();
+      if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
+      setWorkerNotice(v.notice || "Request accepted; waiting for worker acknowledgment.");
+      await refreshWorker();
+    } catch (err) {
+      setWorkerNotice(err instanceof Error ? err.message : "Worker command failed.");
+    } finally {
+      setWorkerBusy(false);
+      setReviewed(false);
+    }
   }
-  return <div className="cw-shell">
-    <aside className={`cw-sidebar ${mobileOpen ? "cw-sidebar-open" : ""}`} aria-label="Workspace sidebar">
-      <div className="cw-brand"><CBMark /><div><strong>COYN BOOSTER</strong><span>TRADING WORKSPACE</span></div><button className="cw-mobile-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={20} /></button></div>
-      <p className="cw-nav-label">WORKSPACE</p>
-      <nav aria-label="Main navigation">{navigation.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => go(id)} className={section === id ? "cw-nav-active" : ""}><Icon size={18} /><span>{label}</span>{id === "bot" && <i className="cw-nav-dot" />}</button>)}{ownerAccess && <a href="/cb-control-10111-no-access" className="cw-secondary" style={{ marginTop: 12 }}>Administration</a>}</nav>
-      <div className="cw-sidebar-bottom"><div className="cw-preview-card"><ShieldCheck size={18} /><strong>{preview ? "Safe preview" : "Safety first"}</strong><p>{preview ? "Explore every section. No real account data or trading actions." : "Real-money automation is disabled. Verify on demo first."}</p></div>
-        <button className="cw-account" onClick={() => go("settings")}><span className="cw-avatar">{(user.displayName || "CB").slice(0, 2).toUpperCase()}</span><span><strong>{user.displayName || "Your profile"}</strong><small>{preview ? "Preview workspace" : user.email || "Member workspace"}</small></span><ChevronRight size={16} /></button>
+
+  function handleAddRobot(event: FormEvent) {
+    event.preventDefault();
+    const clean = newBotName.trim();
+    if (!clean) return;
+    const created: RobotConfig = {
+      id: `cb-bot-${Date.now()}`,
+      name: clean,
+      pairs: [newBotPair],
+      brokerSymbol: newBotPair,
+      maxOpenTrades: 1,
+      lotSize: 0.01,
+      tradeDirection: "buy_and_sell",
+      dailyLossPercent: 2,
+      maxDrawdownPercent: 5,
+      maxSpreadPoints: newBotPair === "XAUUSD" ? 30 : 60,
+      sessionWindow: "all_sessions",
+    };
+    const next = [...robots, created];
+    saveRobots(next);
+    setSelectedRobotId(created.id);
+    setNewBotName("");
+    setAddingBot(false);
+  }
+
+  function handleRemoveRobot(id: string) {
+    if (robots.length <= 1) return;
+    const next = robots.filter((r) => r.id !== id);
+    saveRobots(next);
+    if (selectedRobotId === id) setSelectedRobotId(next[0].id);
+  }
+
+  function handleSaveRobot(updated: RobotConfig) {
+    const next = robots.map((r) => (r.id === updated.id ? updated : r));
+    saveRobots(next);
+  }
+
+  const money = (value: number | null) =>
+    connected && value !== null && Number.isFinite(value)
+      ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${account.currency ?? ""}`
+      : "—";
+
+  const activeNavTab =
+    section === "connection"
+      ? "connection"
+      : section === "settings" || section === "support"
+        ? "settings"
+        : "dashboard";
+
+  return (
+    <div className="cw-shell cw-theme-red">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`cw-sidebar ${mobileOpen ? "cw-sidebar-open" : ""}`}
+        aria-label="Workspace navigation"
+      >
+        <div className="cw-brand">
+          <CBMark compact />
+          <div>
+            <strong>COYN BOOSTER</strong>
+            <span>EXNESS MT5 PLATFORM</span>
+          </div>
+          <button
+            className="cw-mobile-close"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <p className="cw-nav-label">CONTROL</p>
+        <nav aria-label="Main navigation">
+          {desktopNav.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={section === id ? "page" : undefined}
+              onClick={() => go(id)}
+              className={section === id ? "cw-nav-active" : ""}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+              {id === "scanner" && <i className="cw-nav-dot" />}
+            </button>
+          ))}
+          {ownerAccess && (
+            <a href="/cb-control-10111-no-access" className="cw-secondary mt-3 text-center">
+              Administration
+            </a>
+          )}
+        </nav>
+
+        <div className="cw-sidebar-bottom">
+          <div className="cw-preview-card">
+            <ShieldCheck size={16} />
+            <strong>Demo Protected</strong>
+            <p>Real-money automation stays locked until demo validation passes.</p>
+          </div>
+          <button className="cw-account" onClick={() => go("settings")}>
+            <span className="cw-avatar">
+              {(user.displayName || "CB").slice(0, 2).toUpperCase()}
+            </span>
+            <span>
+              <strong>{user.displayName || "Member"}</strong>
+              <small>{preview ? "Preview mode" : user.email || "Signed in"}</small>
+            </span>
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      </aside>
+
+      {mobileOpen && (
+        <button
+          className="cw-scrim"
+          aria-label="Close navigation overlay"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      {/* Main Content */}
+      <div className="cw-main pb-24 md:pb-10">
+        <header className="cw-topbar">
+          <div className="cw-breadcrumb">
+            <button
+              className="cw-menu"
+              aria-label="Open navigation"
+              onClick={() => setMobileOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
+            <span className="hidden sm:inline">Coyn Booster</span>
+            <ChevronRight size={14} className="hidden sm:inline" />
+            <strong>
+              {section === "dashboard"
+                ? selectedRobot.name
+                : section === "connection"
+                  ? "MetaTrader · Exness"
+                  : section === "scanner"
+                    ? "Live Market Scanner"
+                    : section === "bot"
+                      ? "Bot Settings"
+                      : section === "logs"
+                        ? "Trading Logs"
+                        : section === "support"
+                          ? "Support"
+                          : "Settings"}
+            </strong>
+          </div>
+
+          <div className="cw-topbar-right">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                connected || workerOnline
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-red-500/35 bg-red-500/10 text-red-300"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  connected || workerOnline ? "bg-emerald-400" : "bg-red-400"
+                }`}
+              />
+              {botRunning
+                ? "Scanning"
+                : connected || workerOnline
+                  ? "MT5 Connected"
+                  : "MT5 Offline"}
+            </span>
+            <AccountActions preview={preview} />
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-4xl px-4 pt-5 sm:px-7 sm:pt-7" id="workspace-content">
+          {preview && (
+            <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-950/25 p-3.5 text-xs leading-5 text-red-200">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              <p>
+                <strong>Development preview</strong> — interface navigation and layout only. Live MT5 connection and order commands require signing in.
+              </p>
+            </div>
+          )}
+
+          {/* MAIN ROBOT HOME DASHBOARD */}
+          {section === "dashboard" && (
+            <div className="space-y-6 cb-fade-in">
+              {/* Hero Robot Control Stage */}
+              <section className="relative overflow-hidden rounded-3xl border border-red-500/25 bg-gradient-to-b from-[#160a0d] via-[#0d0d11] to-[#09090c] px-5 py-7 text-center shadow-[0_24px_80px_-36px_rgba(220,38,38,0.45)] sm:px-8 sm:py-9">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-24 left-1/2 h-56 w-80 -translate-x-1/2 rounded-full bg-red-600/20 blur-3xl"
+                />
+
+                <div className="relative flex flex-col items-center">
+                  {/* Robot Emblem */}
+                  <div className="relative grid h-24 w-24 place-items-center rounded-full border-2 border-red-500/60 bg-black/80 shadow-[0_0_40px_-8px_rgba(239,68,68,0.75)]">
+                    <img
+                      src={`${import.meta.env.BASE_URL}coyn-booster-mark.svg`}
+                      alt="Coyn Booster"
+                      className="h-16 w-16"
+                    />
+                    <span
+                      className={`absolute -bottom-1 right-1 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
+                        botRunning
+                          ? "bg-emerald-400"
+                          : workerOnline || connected
+                            ? "bg-amber-400"
+                            : "bg-red-500"
+                      }`}
+                    />
+                  </div>
+
+                  <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    {selectedRobot.name}
+                  </h1>
+
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${
+                        botRunning
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+                          : workerOnline || connected
+                            ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                            : "border-red-500/35 bg-red-500/10 text-red-300"
+                      }`}
+                    >
+                      <Radio className="h-3 w-3" />
+                      {botRunning
+                        ? "SCANNING LIVE M1"
+                        : workerOnline || connected
+                          ? "CONNECTED · STOPPED"
+                          : "WORKER OFFLINE"}
+                    </span>
+                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-zinc-300">
+                      {selectedRobot.pairs.join(" · ")} · {selectedRobot.lotSize.toFixed(2)} lot
+                    </span>
+                  </div>
+
+                  {/* Primary Action Dock: SETTINGS · START/STOP · LOGS */}
+                  <div className="mt-7 flex w-full max-w-sm items-center justify-between rounded-full border border-white/10 bg-black/75 px-5 py-2.5 backdrop-blur">
+                    <button
+                      type="button"
+                      onClick={() => go("bot")}
+                      className="flex flex-col items-center gap-1 px-2 py-1 text-zinc-300 transition hover:text-white"
+                    >
+                      <SlidersHorizontal className="h-5 w-5 text-red-400" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider">Settings</span>
+                    </button>
+
+                    {botRunning ? (
+                      <button
+                        type="button"
+                        disabled={workerBusy || preview}
+                        onClick={() => void triggerBot("stop")}
+                        data-testid="button-stop-robot"
+                        className="flex h-20 w-20 -my-5 flex-col items-center justify-center gap-1 rounded-full border-2 border-red-400 bg-gradient-to-b from-red-600 to-red-700 text-white shadow-[0_0_32px_-4px_rgba(239,68,68,0.9)] transition hover:scale-105 disabled:opacity-50"
+                      >
+                        <Square className="h-5 w-5 fill-current" />
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest">Stop</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canStartBot}
+                        onClick={() => void triggerBot("session")}
+                        data-testid="button-start-robot"
+                        title={
+                          !workerOnline
+                            ? "Requires an online Exness MT5 worker"
+                            : !workerCompatible
+                              ? "Worker needs bounded-scan-v1 update"
+                              : !report?.localOrdersEnabled
+                                ? "Local execution is disarmed on Windows VPS"
+                                : !reviewed
+                                  ? "Confirm demo session & news review below before starting"
+                                  : "Start bounded demo scanning"
+                        }
+                        className="flex h-20 w-20 -my-5 flex-col items-center justify-center gap-1 rounded-full border-2 border-red-500 bg-gradient-to-b from-[#1e0b0f] to-[#0a0a0d] text-white shadow-[0_0_30px_-6px_rgba(239,68,68,0.85)] transition hover:scale-105 hover:border-red-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
+                      >
+                        <Play className="ml-0.5 h-5 w-5 fill-current text-red-400" />
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest">Start</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => go("logs")}
+                      className="flex flex-col items-center gap-1 px-2 py-1 text-zinc-300 transition hover:text-white"
+                    >
+                      <FileText className="h-5 w-5 text-red-400" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider">Logs</span>
+                    </button>
+                  </div>
+
+                  {/* Required Demo Safety Confirmation (honest pre-start check) */}
+                  {!botRunning && (
+                    <label className="mt-6 flex max-w-md cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-left text-xs text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={reviewed}
+                        onChange={(e) => setReviewed(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-red-600"
+                      />
+                      <span>
+                        I reviewed the current market session &amp; news for a{" "}
+                        <strong className="text-white">Demo-only</strong> scan (max{" "}
+                        {selectedRobot.lotSize.toFixed(2)} lots).
+                      </span>
+                    </label>
+                  )}
+
+                  {/* Honest Worker Status Helper */}
+                  <p className="mt-3 max-w-md text-[11px] leading-5 text-zinc-400">
+                    {!workerOnline
+                      ? "Your Windows MT5 worker is currently offline. Start stays locked until fresh MT5 reports arrive."
+                      : !workerCompatible
+                        ? "Worker connected, but it needs the bounded-scan-v1 update before website Start can arm scanning."
+                        : !report?.localOrdersEnabled
+                          ? "Worker connected, but local execution is disarmed on your Windows VPS."
+                          : botRunning
+                            ? "Scanning each closed M1 candle on your demo account. Press Stop to halt future entries."
+                            : "Worker connected and ready. Confirm the demo check above, then press Start."}
+                  </p>
+
+                  {workerNotice && (
+                    <p
+                      role="status"
+                      className="mt-3 max-w-md rounded-xl border border-red-500/35 bg-red-950/35 px-3.5 py-2 text-xs text-red-200"
+                    >
+                      {workerNotice}
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              {/* Prominent Live Market Scanner Launch Bar */}
+              <button
+                type="button"
+                onClick={() => go("scanner")}
+                data-testid="button-open-live-scanner"
+                className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-gradient-to-r from-[#170b0e] via-[#111115] to-[#111115] px-5 py-4 text-left shadow-[0_12px_36px_-22px_rgba(239,68,68,0.55)] transition hover:border-red-500/65"
+              >
+                <div className="flex items-center gap-3.5">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
+                    <ScanLine className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-base font-bold text-white">
+                        Live Market Scanner
+                      </span>
+                      <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                        XAUUSD · BTCUSD
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Deterministic M1 breakout, EMA 9/21 &amp; RSI(14) signals directly from MT5
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-red-400" />
+              </button>
+
+              {/* Connected Exness Account Summary */}
+              <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#FFCF01] font-display text-sm font-black text-black">
+                      ex
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        Exness MT5 · {account.isDemo === false ? "Real" : "Demo"}
+                      </p>
+                      <p className="font-mono text-xs text-zinc-400">
+                        {account.accountNumber
+                          ? `••••${account.accountNumber.slice(-4)} · ${account.server || "Server saved"}`
+                          : "No Exness account connected yet"}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => go("connection")}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-500/20"
+                  >
+                    {connected ? "Manage MT5" : "Connect Exness"}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    ["Balance", money(account.balance)],
+                    ["Equity", money(account.equity)],
+                    ["Floating P&L", money(account.floatingProfit)],
+                    ["Open Positions", connected ? String(account.positions.length) : "—"],
+                  ].map(([label, val]) => (
+                    <div
+                      key={label}
+                      className="rounded-xl border border-white/[0.07] bg-black/45 p-3"
+                    >
+                      <p className="text-[11px] text-zinc-500">{label}</p>
+                      <p className="mt-1.5 font-display text-base font-bold text-white sm:text-lg">
+                        {val}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Robot List + Add Trading Bot */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-zinc-400">
+                    Robot List
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => void refreshWorker()}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-white"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Sync
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {robots.map((bot) => {
+                    const active = bot.id === selectedRobot.id;
+                    return (
+                      <div
+                        key={bot.id}
+                        className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 transition ${
+                          active
+                            ? "border-red-500/60 bg-gradient-to-r from-[#190c10] to-[#101014]"
+                            : "border-white/10 bg-[#0e0e12] hover:border-red-500/35"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRobotId(bot.id)}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-red-500/40 bg-black">
+                            <Bot className="h-5 w-5 text-red-400" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-white">{bot.name}</p>
+                            <p className="truncate font-mono text-[11px] text-zinc-400">
+                              {bot.pairs.join(", ")} · {bot.lotSize.toFixed(2)} lot · Max{" "}
+                              {bot.maxOpenTrades} open
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2">
+                          {active && (
+                            <span className="rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-red-300">
+                              Selected
+                            </span>
+                          )}
+                          {robots.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRobot(bot.id)}
+                              aria-label={`Remove ${bot.name}`}
+                              className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-500 transition hover:border-red-500/40 hover:text-red-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {addingBot ? (
+                  <form
+                    onSubmit={handleAddRobot}
+                    className="space-y-3 rounded-2xl border border-red-500/35 bg-[#111115] p-4"
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wider text-red-400">
+                      Add Trading Bot
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        required
+                        maxLength={40}
+                        value={newBotName}
+                        onChange={(e) => setNewBotName(e.target.value)}
+                        placeholder="Bot name (e.g. Gold M1 Scalper)"
+                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+                      />
+                      <select
+                        value={newBotPair}
+                        onChange={(e) => setNewBotPair(e.target.value as "XAUUSD" | "BTCUSD")}
+                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+                      >
+                        <option value="XAUUSD">XAUUSD (Gold)</option>
+                        <option value="BTCUSD">BTCUSD (Bitcoin)</option>
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        className="min-h-10 flex-1 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-500"
+                      >
+                        Save Bot
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingBot(false)}
+                        className="min-h-10 rounded-xl border border-white/15 px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAddingBot(true)}
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-500/30 bg-[#0d0d11] text-sm font-semibold text-zinc-200 transition hover:border-red-500/60 hover:text-white"
+                  >
+                    <Plus className="h-4 w-4 text-red-400" />
+                    Add trading bot
+                  </button>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* EXNESS BROKER & MT5 SERVER CONNECTION */}
+          {section === "connection" && (
+            <ExnessConnectionFlow
+              connected={connected || workerOnline}
+              account={account}
+              preview={preview}
+              admin={ownerAccess}
+              selectedRobotName={selectedRobot.name}
+              onStateUpdated={onStateUpdated}
+              onVerifiedNavigateHome={() => go("dashboard")}
+            />
+          )}
+
+          {/* LIVE MARKET SCANNER */}
+          {section === "scanner" && (
+            <LiveMarketScanner
+              preview={preview}
+              onBack={() => go("dashboard")}
+              onOpenConnection={() => go("connection")}
+            />
+          )}
+
+          {/* EXPANDABLE ROBOT SETTINGS */}
+          {section === "bot" && (
+            <RobotSettingsPanel
+              robot={selectedRobot}
+              lockedByRunning={botRunning}
+              onSave={handleSaveRobot}
+              onBack={() => go("dashboard")}
+            />
+          )}
+
+          {/* TRADING LOGS */}
+          {section === "logs" && (
+            <RobotLogsPanel
+              commands={workerState?.commands ?? []}
+              account={account}
+              connected={connected || workerOnline}
+              onRefresh={() => void refreshWorker()}
+              onBack={() => go("dashboard")}
+            />
+          )}
+
+          {/* SETTINGS & PROFILE */}
+          {section === "settings" && (
+            <div className="space-y-5 cb-fade-in">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-400">
+                  Workspace Settings
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-bold text-white">Settings</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Manage your profile, bot preferences, support, and administration.
+                </p>
+              </div>
+
+              <div className="grid gap-3">
+                <button
+                  type="button"
+                  onClick={() => go("bot")}
+                  className="flex items-center justify-between rounded-2xl border border-red-500/25 bg-[#0e0e12] p-4 text-left transition hover:border-red-500/55"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/15 text-red-400">
+                      <SlidersHorizontal className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">Bot Settings</p>
+                      <p className="text-xs text-zinc-400">
+                        {selectedRobot.name} · {selectedRobot.lotSize.toFixed(2)} lots ·{" "}
+                        {selectedRobot.pairs.join(", ")}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => go("support")}
+                  className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e0e12] p-4 text-left transition hover:border-red-500/45"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.06] text-zinc-300">
+                      <CircleHelp className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">Support Tickets</p>
+                      <p className="text-xs text-zinc-400">Get help with setup and account questions</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                {ownerAccess && (
+                  <a
+                    href="/cb-control-10111-no-access"
+                    className="flex items-center justify-between rounded-2xl border border-red-500/35 bg-[#150b0e] p-4 text-left transition hover:border-red-500/70"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/20 text-red-400">
+                        <ShieldCheck className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-semibold text-white">Administration Control Room</p>
+                        <p className="text-xs text-zinc-400">VPS setup, members, delegation, and diagnostics</p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-red-400" />
+                  </a>
+                )}
+              </div>
+
+              <ProfileCard
+                preview={preview}
+                user={user}
+                onSaveName={onSaveName}
+                onManageAccount={onManageAccount}
+              />
+            </div>
+          )}
+
+          {/* SUPPORT */}
+          {section === "support" && <SupportCard preview={preview} onBack={() => go("settings")} />}
+
+          <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-5 text-[11px] text-zinc-500">
+            <span>© 2026 Coyn Booster</span>
+            <span>Trading involves risk. Demo-only protection active.</span>
+          </footer>
+        </main>
       </div>
-    </aside>
-    {mobileOpen && <button className="cw-scrim" aria-label="Close navigation overlay" onClick={() => setMobileOpen(false)} />}
-    <div className="cw-main">
-      <header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={22} /></button><span>Workspace</span><ChevronRight size={14} /><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-status"><i />{connected ? "Account verified" : "Not connected"}</span><AccountActions preview={preview} /></div></header>
-      <main className="cw-content" id="workspace-content">
-        {preview && <div className="cw-banner"><ShieldCheck size={16} /><p><strong>Development preview</strong> — working navigation and local configuration only. Account login, broker orders and ticket submission are disabled. Never enter real credentials here.</p></div>}
-        {notice && <div className="cw-notice" role="status">{notice}</div>}
-        <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / EXNESS MT5</p><h1>{section === "dashboard" ? "Your trading, at a glance." : current.label}</h1><p>{section === "dashboard" ? "A clear view of your account, activity and trading controls." : descriptions[section]}</p></div>{section === "dashboard" && <button className="cw-primary" onClick={() => go("connection")}>{connected ? "Manage connection" : "Connect Exness"}<ArrowRight size={16} /></button>}</div>
-        {section === "dashboard" && <>
-          <div className="cw-metrics">{[["Account balance", money(account.balance), "Broker-reported balance"], ["Account equity", money(account.equity), "Balance plus floating P&L"], ["Floating P&L", money(account.floatingProfit), "Unrealized positions only"], ["Open positions", connected ? String(account.positions.length) : "—", "Verified broker positions"]].map(([label, value, detail]) => <article key={label} className="cw-metric"><div><span>{label}</span><Activity size={15} /></div><strong>{value}</strong><small>{connected ? detail : "Connect an account to view"}</small></article>)}</div>
-          <div className="cw-grid-main"><Panel title="Account performance" description="Closed deals from the provider's reporting window" action={<span className="cw-tag">{connected && account.currency ? currencyFlag(account.currency) + " " + account.currency : "NO DATA"}</span>}>
-            <Empty title={connected ? "Chart awaits reconciled snapshots" : "Your performance starts here"}>Your performance will appear after an account is connected and trade records are available.</Empty>
-            <div className="cw-panel-footer"><span>Closed P&L</span><strong>{money(account.stats.netClosedProfit)}</strong></div>
-          </Panel><Panel title="Trading bot" description="Your strategy control centre" action={<span className="cw-tag cw-tag-amber">INACTIVE</span>}><div className="cw-bot-emblem"><Bot size={34} /></div><h3 className="cw-centered-title">Ready when verified.</h3><p className="cw-centered-copy">{connected ? "Account monitoring is available. MT5 automated execution has not passed its demo release gates." : "Connect and verify an Exness account before requesting any trading activation."}</p><button className="cw-secondary cw-full" onClick={() => go("bot")}>Open bot controls<ChevronRight size={16} /></button></Panel></div>
-          <div className="cw-grid-equal"><Panel title="Recent activity" description="Only verified execution records appear here">{connected && account.history.length ? <div className="cw-table-scroll"><table><thead><tr><th>Instrument</th><th>Deal side</th><th>Closed P&L</th></tr></thead><tbody>{account.history.slice(0, 5).map((trade) => <tr key={trade.ticket}><td>{trade.symbol}</td><td>{trade.type}</td><td>{money(trade.profit)}</td></tr>)}</tbody></table></div> : <Empty title="No verified trades yet">Your recent trades will appear here.</Empty>}</Panel>
-            <Panel title="Getting started" description="Simple account setup"><ol className="cw-checklist"><li><span>01</span><div><strong>Connect your broker</strong><p>View your account reports and current connection status.</p></div><button aria-label="Go to broker connection" onClick={() => go("connection")}><ArrowRight size={17} /></button></li><li><span>02</span><div><strong>Choose your lot size</strong><p>Requested size remains subject to account risk limits.</p></div><button aria-label="Review trading risk controls" onClick={() => go("bot")}><ArrowRight size={17} /></button></li><li><span>03</span><div><strong>Start when available</strong><p>Automatic execution is not enabled yet.</p></div><span className="cw-tag">PENDING</span></li></ol></Panel></div>
-        </>}
-        {section === "connection" && <AccountConnection connected={connected} account={account} preview={preview} admin={ownerAccess} onStateUpdated={onStateUpdated} onBot={() => go("bot")} />}
-        {section === "bot" && <ScalpingControls preview={preview} />}
-        {section === "certificates" && <Panel title="Session certificates" description="Your own completed, ledger-verified trading sessions"><div className="cw-banner cw-banner-neutral"><ShieldCheck size={17} /><p>Certificates are application session records, not audited profit guarantees. Public sharing requires separate consent. Incomplete or simulated sessions cannot be certified.</p></div>{sessionRecords.length ? <div className="cw-certificate-list">{sessionRecords.map((session) => <article key={session.sessionId}><span className="cw-tag">{session.accountMode.toUpperCase()}</span><h3>{session.sessionId}</h3><p>{session.startedAt.slice(0, 10)} · {session.symbol}</p><div className="cw-actions"><button className="cw-secondary" onClick={() => void downloadCertificatePng({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>PNG</button><button className="cw-secondary" onClick={() => void printCertificatePdf({ ...session, currency: account.currency ?? "", holderName: user.displayName })}>Download PDF</button></div>{!preview && <CertificateConsent sessionId={session.sessionId} holderName={user.displayName} />}</article>)}</div> : <Empty title="Your next verified milestone" icon={Award}>Complete a validated trading session to unlock a certificate. Nothing is published without your permission.</Empty>}</Panel>}
-        {section === "settings" && ownerAccess && <Panel title="Administration" description="Private access for your verified account"><a href="/cb-control-10111-no-access" className="cw-primary">Open control dashboard</a></Panel>}
-        {section === "settings" && <ProfileSettings preview={preview} user={user} onSaveName={onSaveName} onManageAccount={onManageAccount} />}
-        {section === "support" && <SupportSection preview={preview} />}
 
+      {/* Persistent Mobile Bottom Navigation (METATRADER · HOME · SETTINGS) */}
+      <nav
+        aria-label="Mobile workspace navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-red-500/25 bg-gradient-to-t from-[#16080b] via-[#0c0c10]/95 to-[#0c0c10]/90 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-3 items-center py-2">
+          <button
+            type="button"
+            onClick={() => go("connection")}
+            className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+              activeNavTab === "connection" ? "text-red-400" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Database className="h-5 w-5" />
+            <span>MetaTrader</span>
+          </button>
 
-        <footer className="cw-footer"><span>© 2026 Coyn Booster</span><span>Trading involves risk. No guaranteed returns. Real automation disabled.</span></footer>
-      </main>
+          <button
+            type="button"
+            onClick={() => go("dashboard")}
+            className="flex flex-col items-center gap-1"
+          >
+            <span
+              className={`-mt-6 grid h-12 w-12 place-items-center rounded-full border-2 transition ${
+                activeNavTab === "dashboard"
+                  ? "border-red-400 bg-red-600 text-white shadow-[0_0_24px_-4px_rgba(239,68,68,0.9)]"
+                  : "border-white/15 bg-[#141418] text-zinc-300"
+              }`}
+            >
+              <Home className="h-5 w-5" />
+            </span>
+            <span
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                activeNavTab === "dashboard" ? "text-red-400" : "text-zinc-400"
+              }`}
+            >
+              Home
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => go("settings")}
+            className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+              activeNavTab === "settings" ? "text-red-400" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Settings className="h-5 w-5" />
+            <span>Settings</span>
+          </button>
+        </div>
+      </nav>
     </div>
-  </div>;
+  );
 }
-const descriptions: Record<Exclude<WorkspaceSection, "dashboard">, string> = {
-  connection: "Your trading account.",
-  bot: "Understand the decision. Review the risk. Stay in control.",
-  certificates: "Verified session records. Yours to keep, yours to share.",
-  settings: "Your identity, account security and workspace preferences.",
-  support: "Get help with setup and account issues. Never send secrets in a ticket.",
-};
 
-
-function BotControls({ connected, preview, userId }: { connected: boolean; preview: boolean; userId: string }) {
-  const [draft, setDraft] = useState<RiskPolicy>({ ...defaultRiskPolicy });
-  const [message, setMessage] = useState("");
-  const [emergencyStop, setEmergencyStop] = useState(false);
-  const [scenario, setScenario] = useState("disconnected");
-  const [outcome, setOutcome] = useState<ReturnType<typeof evaluateTradingPreflight> | null>(null);
-  function validate() {
-    const result = riskPolicySchema.safeParse(draft);
-    setMessage(result.success ? "Draft validated locally. These limits have NOT been applied to a trading account." : result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" "));
-    return result.success;
-  }
-  function rehearse() {
-    if (!validate()) return;
-    const now = Date.now();
-    setOutcome(evaluateTradingPreflight({ policy: draft, symbol: "XAUUSDm", now, connected: scenario !== "disconnected", demo: true, explicitlyActivated: true,
-      emergencyStop, tickAt: now, spreadPoints: scenario === "spread" ? draft.maxSpreadPoints + 1 : 10, slippagePoints: 1,
-      dailyLossPercent: scenario === "loss" ? draft.dailyLossPercent : 0, weeklyLossPercent: 0, drawdownPercent: 0, consecutiveLosses: 0,
-      openPositions: 0, lastOrderAt: null, sessionAllowed: true, newsSafe: scenario === "news" ? null : true,
-      votes: [1, 2].map((id) => ({ provider: `simulation-${id}`, signal: id === 2 && scenario === "disagreement" ? "SELL" : "BUY", symbol: "XAUUSDm", observedAt: now, confidence: 0.8, reason: "Synthetic preflight fixture, not an AI analysis." })),
-    }));
-  }
-  return <>
-    <div className="cw-grid-main"><Panel title="Coyn Booster AI engine" description="Exness · XAUUSDm · demo validation" action={<span className="cw-tag cw-tag-amber">{emergencyStop ? "STOP REQUESTED" : "INACTIVE"}</span>}><div className="cw-engine-summary"><span className="cw-engine-icon"><Bot size={32} /></span><div><h3>{connected ? "Account verified. Execution not released." : "Not connected. Bot inactive."}</h3><p>The AI-to-MT5 execution pipeline still needs implementation and demo forward testing. No Start button will pretend to place orders.</p></div></div><div className="cw-actions"><button className="cw-primary" disabled title="Requires a verified connection and validated demo execution service">Start bot — unavailable</button><button className="cw-danger" onClick={() => { setEmergencyStop(true); setMessage("Local safety interlock enabled. This workspace cannot stop terminal positions: execution control is not connected. Manage any existing positions directly in MT5."); }}>Enable local safety stop</button></div><p className="cw-help">Stop control is a local preflight interlock only, not a remote kill-switch acknowledgment.</p>{emergencyStop && <button className="cw-secondary" onClick={() => { setEmergencyStop(false); setMessage("Local rehearsal interlock reset. This does not activate any broker trading."); }}>Reset local rehearsal interlock</button>}</Panel>
-      <Panel title="Decision pipeline" description="No unverified AI output can authorize an order"><ol className="cw-pipeline"><li><Check size={15} />Validate input schema & freshness</li><li><Check size={15} />Require independent model agreement</li><li><Check size={15} />Check risk, session & news gates</li><li><span className="cw-pending-dot" />Broker constraints & execution · pending</li></ol></Panel></div>
-    <Panel title="Risk configuration draft" description="Simulation-only. Validate or export; no changes are applied to your account." action={<span className="cw-tag">DEMO PREFLIGHT</span>}><div className="cw-form-grid">{riskFields.map(([key, label, unit]) => <label className="cw-field" key={key}><span>{label} <small>{unit}</small></span><input type="number" step={key === "lotSize" ? "0.01" : key.includes("Percent") ? "0.1" : "1"} value={Number.isNaN(draft[key]) ? "" : draft[key]} onChange={(event) => setDraft((old) => ({ ...old, [key]: event.target.value === "" ? NaN : Number(event.target.value) }))} /></label>)}</div><div className="cw-actions"><button className="cw-primary" onClick={validate}>Validate draft</button><button className="cw-secondary" onClick={() => { if (validate()) saveFile("coyn-booster-risk-draft.json", JSON.stringify({ mode: "simulation-only", userReference: preview ? "preview" : userId, policy: draft, martingale: false, executionEnabled: false }, null, 2), "application/json"); }}><Download size={16} />Export draft</button><button className="cw-secondary" onClick={() => { setDraft({ ...defaultRiskPolicy }); setMessage("Draft reset. No account settings were changed."); }}>Reset draft</button></div><p className="cw-help">Martingale/recovery is off. AI confidence is self-reported and is not a probability of profit. Position sizing must use real broker tick values and stop distances.</p>{message && <p className="cw-form-status" role="status">{message}</p>}</Panel>
-    <Panel title="Safe decision rehearsal" description="Synthetic fixtures only—not live prices, AI responses, broker tests or profitability evidence."><div className="cw-actions"><label className="cw-field"><span>Test condition</span><select value={scenario} onChange={(event) => setScenario(event.target.value)}><option value="disconnected">Account not connected</option><option value="spread">Spread above limit</option><option value="loss">Daily loss limit reached</option><option value="disagreement">AI models disagree</option><option value="news">News source unavailable</option><option value="valid">Valid synthetic demo input</option></select></label><button className="cw-secondary" onClick={rehearse}><Sparkles size={16} />Run local preflight</button></div>{outcome && <div className="cw-rehearsal-result" role="status"><strong>{outcome.accepted ? "Preflight accepted the synthetic input. No order submitted." : "Trade blocked."}</strong><ul>{outcome.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul><small>Model agreement: {outcome.agreement.toFixed(0)}% · latency and fills not measured.</small></div>}</Panel>
-    <div className="cw-grid-equal"><Panel title="Signal & execution journal" description="Only recorded decisions and acknowledgments belong here"><Empty title="No engine events yet">A timestamped journal will show signal generation, model responses, risk decisions, broker acknowledgments and rejection reasons once the execution service is integrated.</Empty></Panel><Panel title="Planned controls" description="Unavailable features are marked, never simulated as complete"><div className="cw-coming-list">{["ATR / swing-based broker stops", "Trailing stop & break-even", "News-feed integration", "Broker latency & slippage reporting", "Historical strategy backtesting"].map((label) => <div key={label}><span>{label}</span><span className="cw-tag">COMING SOON</span></div>)}</div></Panel></div>
-  </>;
-}
-const riskFields: [keyof RiskPolicy, string, string][] = [["lotSize", "Fixed lot size", "lots"], ["riskPercent", "Risk per trade", "%"], ["maxPositions", "Max open positions", "count"], ["dailyLossPercent", "Daily loss limit", "%"], ["weeklyLossPercent", "Weekly loss limit", "%"], ["maxDrawdownPercent", "Drawdown limit", "%"], ["maxConsecutiveLosses", "Consecutive losses", "count"], ["maxSpreadPoints", "Maximum spread", "points"], ["maxSlippagePoints", "Maximum slippage", "points"], ["cooldownSeconds", "Trade cooldown", "seconds"], ["agreementPercent", "AI agreement threshold", "%"], ["minVotes", "Minimum independent votes", "count"]];
-
-function ProfileSettings({ preview, user, onSaveName, onManageAccount }: Pick<Props, "preview" | "user" | "onSaveName" | "onManageAccount">) {
+function ProfileCard({
+  preview,
+  user,
+  onSaveName,
+  onManageAccount,
+}: Pick<Props, "preview" | "user" | "onSaveName" | "onManageAccount">) {
   const [name, setName] = useState(user.displayName);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [compact, setCompact] = useState(false);
-  useEffect(() => { setName(user.displayName); try { setCompact(localStorage.getItem(`cb-compact:${user.id}`) === "true"); } catch {} }, [user.id, user.displayName]);
+
+  useEffect(() => {
+    setName(user.displayName);
+  }, [user.displayName]);
+
   async function submit(event: FormEvent) {
-    event.preventDefault(); const clean = name.trim();
-    if (!clean || clean.length > 48) { setMessage("Enter a display name of 1–48 characters."); return; }
+    event.preventDefault();
+    const clean = name.trim();
+    if (!clean || clean.length > 48) {
+      setMessage("Enter a display name of 1–48 characters.");
+      return;
+    }
     setBusy(true);
     try {
-      if (preview) { setMessage("Preview display name updated on this screen only; no account profile was changed."); return; }
-      if (!onSaveName) throw new Error("Profile changes require a configured authentication service.");
-      await onSaveName(clean); setMessage("Your account display name was updated.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Profile could not be updated."); }
-    finally { setBusy(false); }
+      if (preview) {
+        setMessage("Preview display name updated locally only.");
+        return;
+      }
+      if (!onSaveName) throw new Error("Profile update requires configured authentication.");
+      await onSaveName(clean);
+      setMessage("Display name updated.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Profile could not be updated.");
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="cw-grid-main"><Panel title="Your profile" description={preview ? "Preview identity only. No actual member account." : "Identity managed by your authentication provider"}><form onSubmit={submit}><label className="cw-field"><span>Display name</span><input value={name} maxLength={48} onChange={(event) => setName(event.target.value)} placeholder="Your display name" required /></label><label className="cw-field"><span>Email</span><input value={preview ? "No signed-in account" : user.email} readOnly aria-readonly="true" /></label><div className="cw-actions"><button disabled={busy} className="cw-primary">{busy ? "Saving…" : preview ? "Try profile edit" : "Save profile"}</button></div><p className="cw-form-status" role="status">{message}</p></form></Panel>
-    <div className="cw-stack"><Panel title="Account security" description="Passwords are never stored in workspace preferences"><button className="cw-secondary" disabled={preview || !onManageAccount} onClick={onManageAccount}>Manage password & account</button><p className="cw-help">{preview ? "Authentication settings are unavailable in the signed-out preview." : "Opens the email password-reset flow. A recovery email is required before changing your password."}</p></Panel><Panel title="Device preferences" description="Saved in this browser only"><label className="cw-check-field"><input type="checkbox" checked={compact} onChange={(event) => { const value = event.target.checked; setCompact(value); try { localStorage.setItem(`cb-compact:${user.id}`, String(value)); setMessage("Device preference saved in this browser."); } catch { setMessage("Browser storage is unavailable."); } document.documentElement.classList.toggle("cw-compact", value); }} /><span>Compact data rows</span></label><p className="cw-help">Does not change strategy, permissions or live trading settings.</p></Panel></div></div>;
+
+  return (
+    <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+      <h3 className="text-sm font-semibold text-white">Your Profile</h3>
+      <p className="mt-0.5 text-xs text-zinc-400">{user.email || "Signed-in account"}</p>
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <label className="grid gap-1.5 text-xs font-semibold text-zinc-300">
+          Display name
+          <input
+            value={name}
+            maxLength={48}
+            onChange={(e) => setName(e.target.value)}
+            className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+          />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="min-h-10 rounded-xl bg-red-600 px-4 text-xs font-bold text-white transition hover:bg-red-500 disabled:opacity-50"
+          >
+            {busy ? "Saving..." : "Save display name"}
+          </button>
+          {onManageAccount && (
+            <button
+              type="button"
+              onClick={onManageAccount}
+              className="min-h-10 rounded-xl border border-white/15 px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+            >
+              Reset password
+            </button>
+          )}
+        </div>
+        {message && (
+          <p role="status" className="text-xs text-emerald-300">
+            {message}
+          </p>
+        )}
+      </form>
+    </section>
+  );
 }
 
-type Ticket = { id: string; subject: string; status: string; createdAt: string };
-function SupportSection({ preview }: { preview: boolean }) {
-  const [subject, setSubject] = useState(""); const [message, setMessage] = useState("");
-  const [feedback, setFeedback] = useState(""); const [busy, setBusy] = useState(false); const [tickets, setTickets] = useState<Ticket[]>([]);
-  async function refresh() {
+function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void }) {
+  const [subject, setSubject] = useState("");
+  const [description, setDescription] = useState("");
+  const [tickets, setTickets] = useState<
+    Array<{ id: string; subject: string; status: string; createdAt: string }>
+  >([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
     if (preview) return;
-    try { const res = await memberFetch(api("/support/tickets"), { credentials: "include" }); if (!res.ok) throw new Error(); setTickets((await res.json()).tickets); }
-    catch { setFeedback("Ticket history is unavailable. The support backend or database may need configuration."); }
-  }
-  useEffect(() => { void refresh(); }, [preview]);
+    memberFetch(api("/support/tickets"))
+      .then((r) => (r.ok ? r.json() : { tickets: [] }))
+      .then((v) => setTickets(v.tickets ?? []))
+      .catch(() => {});
+  }, [preview]);
+
   async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true);
+    event.preventDefault();
+    if (preview) {
+      setMessage("Preview mode: support tickets are disabled.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
     try {
-      if (preview) { setFeedback("Preview draft ready. It was NOT submitted. Use Download draft to keep it locally."); return; }
-      const res = await memberFetch(api("/support/tickets"), { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject, message }) });
-      const data = await res.json(); if (!res.ok) throw new Error(data.error || "Ticket submission failed.");
-      setFeedback(`Ticket ${data.ticket.id} submitted. Status: ${data.ticket.status}.`); setSubject(""); setMessage(""); await refresh();
-    } catch (error) { setFeedback(error instanceof Error ? error.message : "Support could not be reached; your ticket was not submitted."); }
-    finally { setBusy(false); }
+      const res = await memberFetch(api("/support/tickets"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subject: subject.trim(), message: description.trim() }),
+      });
+      const value = await res.json();
+      if (!res.ok) throw new Error(value.error || "Ticket could not be submitted.");
+      setTickets((prev) => [value.ticket, ...prev]);
+      setSubject("");
+      setDescription("");
+      setMessage("Support ticket submitted.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not submit ticket.");
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="cw-grid-main"><Panel title="How can we help?" description="Describe a connection, billing or account issue. Never include passwords, tokens, private keys or account credentials."><form onSubmit={submit}><label className="cw-field"><span>Subject</span><input minLength={5} maxLength={120} required value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="A short summary of the issue" /></label><label className="cw-field"><span>What happened?</span><textarea minLength={15} maxLength={4000} required rows={6} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Include the page, error message and time. Remove all sensitive information." /></label><div className="cw-actions"><button className="cw-primary" disabled={busy}>{busy ? "Working…" : preview ? "Validate preview draft" : "Submit support ticket"}</button><button className="cw-secondary" type="button" onClick={() => saveFile("coyn-booster-support-draft.txt", `NOT SUBMITTED\n\n${subject}\n\n${message}`)}><Download size={16} />Download draft</button></div><p role="status" className="cw-form-status">{feedback}</p></form></Panel><div className="cw-stack"><Panel title="Your tickets" description={preview ? "Preview has no submitted tickets" : "Only tickets belonging to your account"}>{tickets.length ? <ul className="cw-ticket-list">{tickets.map((ticket) => <li key={ticket.id}><strong>{ticket.subject}</strong><span className="cw-tag">{ticket.status.replaceAll("_", " ")}</span><small>{new Date(ticket.createdAt).toLocaleDateString()}</small></li>)}</ul> : <Empty title="No tickets to display" icon={CircleHelp}>A ticket is shown only after the backend confirms it has been stored.</Empty>}</Panel><Panel title="Quick help" description="Connection troubleshooting"><details><summary>Which Exness server do I choose?</summary><p>Copy the exact MT5 server from your Exness account details. A similar-looking server is not interchangeable.</p></details><details><summary>Why is the bot inactive?</summary><p>A verified demo account and a validated execution service are required. The current MT5 execution service is unfinished, so Start stays disabled.</p></details><details><summary>Does a successful website deploy mean MT5 is online?</summary><p>No. The Windows terminal, broker authentication and secure bridge must be tested separately.</p></details></Panel></div></div>;
+
+  return (
+    <div className="space-y-4 cb-fade-in">
+      <button
+        type="button"
+        onClick={onBack}
+        className="text-xs font-semibold text-red-400 hover:text-red-300"
+      >
+        ← Back to Settings
+      </button>
+      <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+        <h2 className="font-display text-xl font-bold text-white">Support</h2>
+        <p className="mt-1 text-xs text-zinc-400">
+          Never include broker passwords, API keys, or tokens in a support message.
+        </p>
+        <form onSubmit={submit} className="mt-4 space-y-3">
+          <input
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            required
+            minLength={5}
+            maxLength={120}
+            placeholder="Subject (5–120 characters)"
+            className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+          />
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            required
+            minLength={15}
+            maxLength={4000}
+            rows={4}
+            placeholder="Describe your setup or question..."
+            className="w-full rounded-xl border border-white/15 bg-black p-3.5 text-sm text-white outline-none focus:border-red-500"
+          />
+          <button
+            type="submit"
+            disabled={busy}
+            className="min-h-11 rounded-xl bg-red-600 px-5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+          >
+            {busy ? "Sending..." : "Submit ticket"}
+          </button>
+          {message && (
+            <p role="status" className="text-xs text-zinc-200">
+              {message}
+            </p>
+          )}
+        </form>
+
+        {tickets.length > 0 && (
+          <div className="mt-6 space-y-2 border-t border-white/10 pt-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">Your tickets</p>
+            {tickets.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3.5 py-2.5 text-xs"
+              >
+                <span className="truncate font-medium text-white">{t.subject}</span>
+                <span className="ml-2 uppercase text-zinc-400">{t.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
 }

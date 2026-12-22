@@ -1,5 +1,6 @@
 import { SESSION_DDL } from "./scalping-session.server";
 import { savedAccountState } from "./saved-account-state";
+import { buildLiveScannerPayload } from "./live-scanner.server";
 import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
@@ -291,6 +292,10 @@ export async function siteApi(request: Request): Promise<Response> {
     const monitor = await database().query("SELECT account_number,server,symbol,snapshot,received_at FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]);
     const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [owner]);
     return json(savedAccountState(monitor.rows[0], worker.rows[0]));
+  }
+  if (path === "/api/cb/scanner/live" && request.method === "GET") {
+    const worker = await database().query("SELECT account_number,server,symbol,report,received_at FROM public.cb_vps_workers WHERE user_id=$1", [owner]);
+    return json(buildLiveScannerPayload(worker.rows[0]));
   }
 
   if (path === "/api/cb/support/tickets") {

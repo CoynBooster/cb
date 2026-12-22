@@ -400,32 +400,47 @@ function ReadOnlySetting({ label, value }: { label: string; value: React.ReactNo
 
 export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => void; onCreateAccount?: () => void }) {
   return (
-    <CBPageFrame>
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-7">
-        <CBMark />
-        <button
-          type="button"
-          data-testid="button-public-sign-in"
-          onClick={onSignIn}
-          disabled={!onSignIn}
-          className="rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:border-emerald-400/50 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Sign in
-        </button>
+    <CBPageFrame className="bg-[#050507]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[440px]"
+        style={{
+          background:
+            "radial-gradient(60% 55% at 50% 0%, rgba(220,38,38,0.18), rgba(220,38,38,0.03) 55%, transparent 100%)",
+        }}
+      />
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-7">
+        <div className="flex items-center gap-3">
+          <CBMark />
+          <div className="leading-tight">
+            <span className="block font-display text-sm font-bold tracking-[0.12em] text-white">
+              COYN BOOSTER
+            </span>
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-red-400">
+              Trading Robot Platform
+            </span>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-semibold text-red-200">
+          <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
+          Exness MT5 · Demo Protected
+        </span>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-7 sm:pt-14">
+      <main className="relative mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-7 sm:pt-12">
         <section className="grid items-center gap-10 lg:grid-cols-[1.1fr_.9fr] lg:gap-14">
           <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-[.17em] text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Exness MT5 · Trading Workspace
+            <p className="inline-flex items-center gap-2 rounded-full border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[.17em] text-red-300">
+              <Radio className="h-3.5 w-3.5 text-red-400" />
+              XAUUSD · BTCUSD · Deterministic Engine
             </p>
-            <h1 className="mt-6 font-display text-4xl font-bold leading-[1.02] tracking-[-0.05em] text-white sm:text-6xl">
-              Simple trading.<br />
-              <span className="text-emerald-400">Clear control.</span>
+            <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
+              Precision robots.<br />
+              <span className="bg-gradient-to-r from-red-400 via-red-500 to-rose-400 bg-clip-text text-transparent">
+                Direct MT5 control.
+              </span>
             </h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-zinc-400">
-              Your account, broker setup and trading controls—organized in one clear workspace. Create an account to get started.
+            <p className="mt-5 max-w-lg text-base leading-7 text-zinc-300">
+              Connect your Exness MT5 account, monitor live deterministic setups on XAUUSD and BTCUSD, and control your trading robot from one clean mobile-first dashboard.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               <button
@@ -433,56 +448,72 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
                 data-testid="button-create-account"
                 onClick={onCreateAccount}
                 disabled={!onCreateAccount}
-                className="group inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-6 py-3.5 text-sm font-bold text-[#04130a] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-red-600 px-6 py-3.5 text-sm font-bold text-white shadow-[0_0_30px_-6px_rgba(239,68,68,0.8)] transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Create account
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </button>
               <button
                 type="button"
+                data-testid="button-public-sign-in"
                 onClick={onSignIn}
                 disabled={!onSignIn}
-                className="inline-flex items-center justify-center rounded-xl border border-white/15 px-5 py-3.5 text-sm font-semibold text-white transition hover:border-white/30 hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/15 bg-[#101014] px-6 py-3.5 text-sm font-semibold text-white transition hover:border-red-500/50 hover:bg-[#171114] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Sign in
               </button>
             </div>
-            <p className="mt-5 text-xs leading-6 text-zinc-500">MT5 connectivity and automated execution are still in development. No live trading is enabled.</p>
-            <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-400">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                Your account · Your workspace
+            <p className="mt-5 text-xs leading-6 text-zinc-400">
+              Real-money automation is locked until demo execution passes validation. No external AI API key required for trade decisions.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-300">
+              <span className="inline-flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-red-500" />
+                Exness MT5 server search &amp; verification
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                Real-money automation disabled
+              <span className="inline-flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-red-500" />
+                Live market scanner · Zero mock data
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#0d0d0d] p-6">
+          <div className="relative overflow-hidden rounded-3xl border border-red-500/25 bg-gradient-to-b from-[#140c0f] to-[#0b0b0e] p-6 shadow-[0_24px_70px_-36px_rgba(220,38,38,0.45)]">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-500">How CB works</p>
-                <p className="mt-1 text-base font-semibold text-white">A clear, secure workspace</p>
+                <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
+                <p className="mt-1 text-base font-semibold text-white">From Exness to Robot Control</p>
               </div>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
-                Demo testing first
+              <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200">
+                Demo First
               </span>
             </div>
             <ul className="mt-5 space-y-4">
               <li className="flex items-start gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-400"><PlugZap className="h-4 w-4" /></span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                  <PlugZap className="h-4 w-4" />
+                </span>
                 <div>
-                  <p className="text-sm font-semibold text-white">1. Create your Coyn Booster account</p>
-                  <p className="text-xs leading-5 text-zinc-400">Use an email and a unique website password. Broker passwords and API keys do not belong in this sign-up form.</p>
+                  <p className="text-sm font-semibold text-white">1. Select Exness &amp; exact MT5 server</p>
+                  <p className="text-xs leading-5 text-zinc-400">Search your Exness MT5 server or enter a custom exact server name, then verify your account directly.</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-400"><Bot className="h-4 w-4" /></span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                  <Activity className="h-4 w-4" />
+                </span>
                 <div>
-                  <p className="text-sm font-semibold text-white">2. Explore your account dashboard</p>
-                  <p className="text-xs leading-5 text-zinc-400">Review the dashboard, update your profile and submit support requests. Trading controls remain inactive until a verified execution service is ready.</p>
+                  <p className="text-sm font-semibold text-white">2. Monitor Live Market Scanner</p>
+                  <p className="text-xs leading-5 text-zinc-400">Continuously evaluate live MT5 quotes and closed M1 candles on XAUUSD and BTCUSD using deterministic rules.</p>
+                </div>
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
+                  <Bot className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-white">3. Control your robot on one screen</p>
+                  <p className="text-xs leading-5 text-zinc-400">Adjust lot size, open-trade limits, risk caps, and real Start/Stop commands wired to your Windows MT5 worker.</p>
                 </div>
               </li>
             </ul>
@@ -494,9 +525,9 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
         <footer className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-5 text-xs text-zinc-500 sm:flex-row sm:items-center">
           <span className="inline-flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 text-red-400" />
-            Trading involves risk. No guaranteed returns. Automated trading is not enabled.
+            Trading involves risk. No guaranteed returns. Real-money automated trading is locked.
           </span>
-          <span>© 2026 CB</span>
+          <span>© 2026 Coyn Booster</span>
         </footer>
       </main>
     </CBPageFrame>

@@ -31,8 +31,8 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication could not be completed. Please retry."); }
     finally { setBusy(false); }
   }
-  const input = "h-12 w-full rounded-lg border border-white/20 bg-[#050505] px-3 text-base text-white outline-none focus:border-emerald-400";
-  return <section className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0d0d0d] p-6 sm:p-8">
+  const input = "h-12 w-full rounded-xl border border-white/15 bg-[#050507] px-3.5 text-base text-white outline-none transition focus:border-red-500";
+  return <section className="w-full max-w-md rounded-3xl border border-red-500/25 bg-[#0d0d11] p-6 shadow-[0_24px_70px_-36px_rgba(220,38,38,0.4)] sm:p-8">
     <p className="mb-5 text-sm leading-6 text-zinc-400">{signup ? "Create your Coyn Booster account in a few simple steps." : "Welcome back. Use your website account—not your MT5 password."}</p>
     <button type="button" onClick={() => void google()} disabled={busy || !googleEnabled} className="mb-2 min-h-12 w-full rounded-lg border border-white/20 bg-white/5 p-3 font-semibold text-white disabled:opacity-50"><svg aria-hidden="true" viewBox="0 0 48 48" width="22" height="22" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }}><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.9 6.1-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5c-1.8 1.2-4.1 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20.4 20.4 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.6a12.2 12.2 0 0 1 0-7.2v-5.2H5.8a20 20 0 0 0 0 17.6l6.8-5.2Z"/><path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8A19.6 19.6 0 0 0 24 4 20.4 20.4 0 0 0 5.8 15.2l6.8 5.2C14.2 15.6 18.7 12 24 12Z"/></svg>Continue with Google</button>
     {!googleEnabled && <p className="mb-4 text-center text-xs text-zinc-500">Google sign-in is awaiting provider setup. Email login is available below.</p>}
@@ -44,9 +44,9 @@ export function SiteAuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       {signup && <p className="text-xs text-zinc-500">Use at least 12 characters. Never use your broker or VPS password.</p>}
       {error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
       {message && <p role="status" className="rounded-lg border border-emerald-400/30 p-3 text-sm text-emerald-200">{message}</p>}
-      <button disabled={busy} className="min-h-12 rounded-lg bg-emerald-500 p-3 font-bold text-black disabled:opacity-50">{busy ? "Please wait…" : signup ? "Create account" : "Sign in"}</button>
+      <button disabled={busy} className="min-h-12 rounded-xl bg-red-600 p-3 font-bold text-white shadow-[0_0_24px_-6px_rgba(239,68,68,0.75)] transition hover:bg-red-500 disabled:opacity-50">{busy ? "Please wait…" : signup ? "Create account" : "Sign in"}</button>
     </form>
-    <nav className="mt-5 flex flex-wrap justify-between gap-3 text-sm text-emerald-300">
+    <nav className="mt-5 flex flex-wrap justify-between gap-3 text-sm text-red-300">
       <Link to={signup ? "/sign-in" : "/sign-up"}>{signup ? "Already registered? Sign in" : "Create an account"}</Link>
       {!signup && <Link to="/forgot-password">Forgot password?</Link>}
     </nav>
