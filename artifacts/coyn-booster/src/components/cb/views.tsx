@@ -562,7 +562,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               <ShieldAlert className="h-4 w-4 shrink-0 text-red-400" />
               Trading involves risk. No guaranteed returns. See our Terms &amp; Conditions and Risk Disclaimer before trading.
             </span>
-            <span className="shrink-0">© 2026 Coyn Booster Pty LTD</span>
+            <span className="shrink-0">Copyright © 2026 Coyn Booster (Pty) Ltd. All rights reserved.</span>
           </div>
         </footer>
       </main>

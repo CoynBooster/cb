@@ -171,7 +171,7 @@
     "removed": ".migration-backup/src/components/LegalLayout.tsx",
     "authoritative": "artifacts/coyn-booster/src/components/LegalLayout.tsx",
     "sha256": "565df88e2e7a59275c8b52d32b718f99b8f0f832f52210c8389afd756ca61f04",
-    "authoritativeSha256": "6f7d1a74a5e7a3f113b302b9276ece3013f2df2968b74f5e8ce4bbefd92018e5"
+    "authoritativeSha256": "eb4a67609b4be5d88673651b7ba33b244151392f670c2c761b8147d70136f441"
   },
   {
     "removed": ".migration-backup/src/components/PinGate.tsx",
@@ -631,7 +631,7 @@
     "removed": ".migration-backup/src/routes/about.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/about.tsx",
     "sha256": "8f369b71ba197bde0c8444f4f0babb213e46673ee3cdf8a7c4259b2188c63e57",
-    "authoritativeSha256": "26667e0b4ec770336f6aeb31a0eddc64d6d7fcd916f7942ea7d37692f57111d0"
+    "authoritativeSha256": "097580f09b49903f0678404523e1437d91e174bdac6fda7ee73261c64fc7dc7b"
   },
   {
     "removed": ".migration-backup/src/routes/api/admin-billing.ts",

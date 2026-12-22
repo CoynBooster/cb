@@ -3,6 +3,7 @@ import { ArrowLeft, Bot, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { CBMark, CBPageFrame } from "@/components/cb/shared";
 import { AnimatedMascot } from "@/components/cb/AnimatedMascot";
 import { CBSocialLinks, CBSupportButtons } from "@/components/cb/SocialLinks";
+import { useSiteAuth } from "@/components/cb/SiteAuth";
 
 export const Route = createFileRoute("/about")({
   head: () => ({ meta: [{ title: "About Us — Coyn Booster" }] }),
@@ -10,6 +11,7 @@ export const Route = createFileRoute("/about")({
 });
 
 function AboutPage() {
+  const { user } = useSiteAuth();
   return (
     <CBPageFrame className="bg-[#050507]">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-5 sm:px-7">
@@ -90,27 +92,33 @@ function AboutPage() {
             <p className="mt-1 text-xs text-zinc-400">
               Reach our team directly by email or Telegram for account, billing, or setup help.
             </p>
-            <CBSupportButtons className="mt-4" />
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-              <Link
-                to="/sign-up"
-                className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-red-500"
-              >
-                Create account
-              </Link>
-              <CBSocialLinks />
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+              <CBSupportButtons />
+              {!user && (
+                <Link
+                  to="/sign-up"
+                  className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-red-500"
+                >
+                  Create account
+                </Link>
+              )}
             </div>
           </div>
         </section>
 
-        <footer className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5 text-xs text-zinc-500">
-          <nav className="flex flex-wrap gap-x-4 gap-y-2">
-            <Link to="/legal/terms" className="hover:text-white">Terms &amp; Conditions</Link>
-            <Link to="/legal/refund" className="hover:text-white">Refund Policy</Link>
-            <Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link>
-            <Link to="/legal/disclaimer" className="hover:text-white">Risk Disclaimer</Link>
-          </nav>
-          <span>© 2026 Coyn Booster Pty LTD</span>
+        <footer className="mt-8 space-y-4 border-t border-white/10 pt-5 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <nav className="flex flex-wrap gap-x-4 gap-y-2">
+              <Link to="/legal/terms" className="hover:text-white">Terms &amp; Conditions</Link>
+              <Link to="/legal/refund" className="hover:text-white">Refund Policy</Link>
+              <Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link>
+              <Link to="/legal/disclaimer" className="hover:text-white">Risk Disclaimer</Link>
+            </nav>
+            <CBSocialLinks />
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Copyright © 2026 Coyn Booster (Pty) Ltd. All rights reserved.
+          </p>
         </footer>
       </main>
     </CBPageFrame>

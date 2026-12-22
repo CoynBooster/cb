@@ -49,15 +49,20 @@ export function LegalLayout({
             <CBSupportButtons className="mt-3" />
           </div>
         </div>
-        <footer className="mt-8 flex flex-col gap-4 border-t border-white/10 pt-6 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between">
-          <nav className="flex flex-wrap gap-x-4 gap-y-2">
-            <Link to="/about" className="hover:text-white">About Us</Link>
-            <Link to="/legal/terms" className="hover:text-white">Terms &amp; Conditions</Link>
-            <Link to="/legal/refund" className="hover:text-white">Refund Policy</Link>
-            <Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link>
-            <Link to="/legal/disclaimer" className="hover:text-white">Risk Disclaimer</Link>
-          </nav>
-          <CBSocialLinks />
+        <footer className="mt-8 space-y-4 border-t border-white/10 pt-6 text-xs text-zinc-500">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <nav className="flex flex-wrap gap-x-4 gap-y-2">
+              <Link to="/about" className="hover:text-white">About Us</Link>
+              <Link to="/legal/terms" className="hover:text-white">Terms &amp; Conditions</Link>
+              <Link to="/legal/refund" className="hover:text-white">Refund Policy</Link>
+              <Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link>
+              <Link to="/legal/disclaimer" className="hover:text-white">Risk Disclaimer</Link>
+            </nav>
+            <CBSocialLinks />
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Copyright © 2026 Coyn Booster (Pty) Ltd. All rights reserved.
+          </p>
         </footer>
       </main>
     </CBPageFrame>
