@@ -20,7 +20,12 @@ try {
   const html = await preview.text();
   assert.match(html, /Layout preview/);
   assert.match(html, /COYN BOOSTER BOT:/);
-  assert.match(html, /CHECKING WORKER/);
+  assert.match(html, /CONNECTION UNAVAILABLE/);
+  assert.ok(!html.includes("Execution worker:"));
+  assert.ok(!html.includes("Verify closed test in MT5 history"));
+  assert.ok(!html.includes("Start requests bounded scanning"));
+  assert.ok(!html.includes("Windows worker needs"));
+  assert.ok(!html.includes("Last heartbeat:"));
   assert.ok(!html.includes("This page didn&#x27;t load"));
   console.log("PASS preview SSR renders without Clerk credentials");
   const root = await fetch(origin, { redirect: "manual" });
