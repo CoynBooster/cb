@@ -12,13 +12,13 @@ import {
 import type { CBAccountStatus, CBEAStatus } from "./types";
 
 const statusCopy: Record<CBAccountStatus, { label: string; icon: typeof Wifi; tone: string }> = {
-  connected: { label: "Connected", icon: Wifi, tone: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30" },
+  connected: { label: "Connected", icon: Wifi, tone: "text-red-300 bg-red-500/15 border-red-500/40" },
   disconnected: { label: "Not connected", icon: WifiOff, tone: "text-zinc-300 bg-white/[0.05] border-white/15" },
   error: { label: "Connection issue", icon: AlertCircle, tone: "text-red-400 bg-red-500/10 border-red-500/30" },
 };
 
 const eaCopy: Record<CBEAStatus, { label: string; tone: string; note: string }> = {
-  running: { label: "Running", tone: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30", note: "Your EA reports that it is running." },
+  running: { label: "Running", tone: "text-red-300 bg-red-500/15 border-red-500/40", note: "Your EA reports that it is running." },
   stopped: { label: "Stopped", tone: "text-red-400 bg-red-500/10 border-red-500/30", note: "The EA is not currently running." },
   "setup-required": { label: "Setup required", tone: "text-zinc-200 bg-white/[0.06] border-white/15", note: "Connect your Exness demo account in Settings to continue." },
 };
@@ -30,7 +30,7 @@ export function CBMark({ compact = false }: { compact?: boolean }) {
       <img
         width={size}
         height={size}
-        src={`${import.meta.env.BASE_URL}coyn-booster-face-coin.png`}
+        src={`${import.meta.env.BASE_URL}coyn-booster-mascot.png`}
         alt="Coyn Booster"
         className="object-contain drop-shadow-[0_6px_14px_rgba(239,68,68,0.35)]"
       />
@@ -95,7 +95,7 @@ export function CBTopBar({ user, active = "home", onSignOut, onNavigate }: {
               <p className="text-sm font-semibold text-white">{user.displayName}</p>
               <p className="text-xs text-zinc-500">{user.email}</p>
             </div>
-            <span className="grid h-9 w-9 place-items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-xs font-bold text-emerald-300">
+            <span className="grid h-9 w-9 place-items-center rounded-full border border-red-500/40 bg-red-500/15 text-xs font-bold text-red-300">
               {initials(user.displayName)}
             </span>
             {onSignOut && (
@@ -123,7 +123,7 @@ export function CBTopBar({ user, active = "home", onSignOut, onNavigate }: {
             disabled={!onNavigate}
             aria-current={active === item.id ? "page" : undefined}
             className={`py-2.5 text-xs font-semibold transition-colors disabled:cursor-default ${
-              active === item.id ? "text-emerald-400" : "text-zinc-500 hover:text-white disabled:hover:text-zinc-500"
+              active === item.id ? "text-red-400" : "text-zinc-500 hover:text-white disabled:hover:text-zinc-500"
             }`}
           >
             {item.label}
@@ -151,7 +151,7 @@ export function CBPageHeading({ eyebrow, title, description, action }: {
   return (
     <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
-        <p className="text-[11px] font-bold uppercase tracking-[0.19em] text-emerald-400">{eyebrow}</p>
+        <p className="text-[11px] font-bold uppercase tracking-[0.19em] text-red-400">{eyebrow}</p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-[-0.045em] text-white sm:text-[2.55rem]">
           {title}
         </h1>
@@ -185,7 +185,7 @@ export function EAStatusPill({ status }: { status: CBEAStatus }) {
     >
       <span
         className={`h-1.5 w-1.5 rounded-full ${
-          status === "running" ? "bg-emerald-400" : status === "stopped" ? "bg-red-400" : "bg-zinc-400"
+          status === "running" ? "bg-red-500" : status === "stopped" ? "bg-red-400" : "bg-zinc-400"
         }`}
       />
       {item.label}
@@ -299,7 +299,7 @@ export function CheckLine({ label, value }: { label: string; value: ReactNode })
   return (
     <div className="flex items-center justify-between gap-3 py-3">
       <span className="flex items-center gap-2 text-sm text-zinc-300">
-        <Check className="h-4 w-4 text-emerald-400" />
+        <Check className="h-4 w-4 text-red-400" />
         {label}
       </span>
       <span className="text-xs text-zinc-400">{value}</span>

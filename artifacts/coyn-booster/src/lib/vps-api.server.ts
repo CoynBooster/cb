@@ -31,7 +31,33 @@ async function body(request: Request, max: number) {
   } finally { reader.releaseLock(); }
 }
 
+// A website-only review cannot release the independent Windows journal.
+async function journalBlock(db: pg.Pool | pg.PoolClient, user: string, report: {journal?:string;error?:string}|null) {
+  const journal = report?.journal;
+  const reviewed = journal?.startsWith('reviewed:') ? journal.slice(9) : '';
+  const mismatch = await db.query(`SELECT id FROM public.cb_vps_commands WHERE user_id=$1
+    AND result->>'status'='REVIEWED_NO_ORDER' LIMIT 2`,[user]);
+  const matched = mismatch.rows.length === 1 && mismatch.rows[0].id === reviewed;
+  let commandId = matched ? undefined : mismatch.rows[0]?.id ?? (reviewed || undefined);
+  if (!journal && !commandId) {
+    const latest = await db.query(`SELECT id,result->>'reason' AS reason FROM public.cb_vps_commands
+      WHERE user_id=$1 AND kind IN ('DEMO_ENTRY','DEMO_TEST_ORDER') ORDER BY created_at DESC LIMIT 1`,[user]);
+    if (latest.rows[0]?.reason==='DUPLICATE_OR_UNCERTAIN') commandId=latest.rows[0].id;
+  }
+  if (!commandId && journal!=='locked' && report?.error!=='RECONCILIATION_REQUIRED') return null;
+  return { code:'UNCERTAIN_EXECUTION' as const, commandId,
+    message:'The Windows worker has not confirmed the trade journal is clear. Stop new instructions and review the local journal before retrying. No new order will be queued.' };
+}
+
 /** Outbound credential path. No cookie/user-supplied UUID selects another worker. */
+async function burstLimit(db: pg.PoolClient, user: string, local: number | undefined) {
+  const settings = await db.query(`SELECT m.mode, p.max_orders FROM public.cb_owner_execution_modes m
+    LEFT JOIN public.cb_site_trade_policy p ON p.id=1 WHERE m.user_id=$1`, [user]);
+  if (settings.rows[0]?.mode !== 'hft_tick') return 0;
+  if (!local) return -1;
+  return Math.min(6,local,Number(settings.rows[0].max_orders)||1);
+}
+
 export async function vpsPoll(request: Request, pool: pg.Pool) {
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const token = request.headers.get("x-cb-worker-token") || "";
@@ -66,15 +92,31 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
       await db.query("UPDATE public.cb_vps_commands SET state='finished',result=coalesce(result,'{}'::jsonb) || $1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
     }
     const pause = await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    let stopped = w.stopped || pause.rows[0]?.maintenance === true;
-    await db.query("UPDATE public.cb_vps_workers SET report=$1::jsonb,received_at=now() WHERE user_id=$2", [JSON.stringify(input), w.user_id]);
+    // Only the authenticated worker supplies this assertion, never the owner UI.
+    const header=request.headers.get('x-cb-journal') ?? '';
+    const journal=/^(clear|locked|reviewed:[a-f0-9-]{36})$/.test(header) ? header : undefined;
+    const trail = request.headers.get('x-cb-trail') ?? '';
+    const trailStatus = /^(READY|WATCHING|LOCKED|UNVERIFIED|REJECTED|STALE|DISARMED|UNAVAILABLE)$/.test(trail) ? trail : undefined;
+    const limit=request.headers.get('x-cb-basket') ?? '';
+    const basketLimit=/^[1-6]$/.test(limit) ? Number(limit) : undefined;
+    const storedReport={...input,journal,trailStatus,basketLimit};
+    const locked=await journalBlock(db,w.user_id,storedReport);
+    const rejected=input.result?.reason==='DUPLICATE_OR_UNCERTAIN' || input.result?.status==='UNKNOWN';
+    let stopped = w.stopped || pause.rows[0]?.maintenance === true || Boolean(locked) || rejected;
+    if ((locked || rejected) && !w.stopped) {
+      await db.query('UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1',[w.user_id]);
+      await db.query("UPDATE public.cb_vps_commands SET state='cancelled' WHERE user_id=$1 AND state='queued'",[w.user_id]);
+    }
+    await db.query("UPDATE public.cb_vps_workers SET report=$1::jsonb,received_at=now() WHERE user_id=$2", [JSON.stringify(storedReport), w.user_id]);
     // Uncertain/delivered execution locks survive timeouts, server restarts and secret rotation.
     await db.query("UPDATE public.cb_vps_commands SET state='expired' WHERE user_id=$1 AND state='queued' AND expires_at<now()", [w.user_id]);
     const sessions = await db.query("SELECT * FROM public.cb_vps_scan_sessions WHERE user_id=$1 FOR UPDATE", [w.user_id]);
     const session = sessions.rows[0];
+    const burst=session?.state==='scanning' ? await burstLimit(db,w.user_id,basketLimit) : 0;
     if (session?.state === "scanning") {
       let next = sessionTransition({ state: session.state, expiresAt: session.expires_at, generation: session.generation, workerBootId: session.worker_boot_id, untilStop: session.run_until_stop === true },
         { generation: w.generation, bootId: input.bootId, stopped, connected: input.mt5Connected });
+      if (burst<0 || (burst>0 && !['READY','WATCHING','LOCKED'].includes(trailStatus??'') && !session.active_entry && input.result?.status!=='ACKNOWLEDGED')) next='local_disarmed';
       if (!workerFresh(w.received_at)) next="connection_lost";
       const prior = await db.query("SELECT id,kind,state,result,expires_at FROM public.cb_vps_commands WHERE user_id=$1 AND created_at >= $2 ORDER BY created_at DESC LIMIT 1", [w.user_id,session.started_at]);
       const previous = prior.rows[0];
@@ -107,12 +149,12 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
           if(trade.lifecycle==='CLOSED'){
             activeEntry=null;justClosed=true;
             await db.query("UPDATE public.cb_vps_scan_sessions SET active_entry=NULL,last_bar=$1,last_reason='Closed position verified; waiting for next candle' WHERE user_id=$2",[bar??null,w.user_id]);
-          }else if(!session.last_watch || Date.now()-new Date(session.last_watch).getTime()>=10000){
+          }else if(!session.last_watch || Date.now()-new Date(session.last_watch).getTime()>=(burst>0?1500:10000)){
             await db.query("INSERT INTO public.cb_vps_commands(user_id,generation,kind,reviewed,expires_at,result) VALUES($1,$2,'RECONCILE',false,now()+interval '20 seconds',$3::jsonb)",[w.user_id,w.generation,JSON.stringify({reconcileTarget:activeEntry,watchOpen:true})]);
             await db.query("UPDATE public.cb_vps_scan_sessions SET last_watch=now(),last_reason='Monitoring tracked position and broker history' WHERE user_id=$1",[w.user_id]);
           }
         }
-        if (!activeEntry && !justClosed && !active.rows.length && bar && bar!==Number(session.last_bar) && bar*1000+60000<=Date.now() && Date.now()-(bar*1000+60000)<90000) {
+        if (!activeEntry && !justClosed && !active.rows.length && bar && (burst>0 || bar!==Number(session.last_bar)) && bar*1000+60000<=Date.now() && Date.now()-(bar*1000+60000)<90000) {
           await db.query("INSERT INTO public.cb_vps_commands(user_id,generation,kind,reviewed,expires_at) VALUES($1,$2,'DEMO_ENTRY',true,CASE WHEN $4::boolean THEN now()+interval '20 seconds' ELSE least($3::timestamptz,now()+interval '20 seconds') END)",[w.user_id,w.generation,session.expires_at,session.run_until_stop === true]);
           await db.query("UPDATE public.cb_vps_scan_sessions SET last_bar=$1,last_reason='Evaluating closed M1 candle' WHERE user_id=$2",[bar,w.user_id]);
         }
@@ -122,9 +164,9 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
     if (input.mt5Connected) {
       const pending = await db.query(`SELECT * FROM public.cb_vps_commands WHERE user_id=$1 AND generation=$2 AND state IN ('delivered','queued') ORDER BY created_at LIMIT 1 FOR UPDATE`, [w.user_id, w.generation]);
       const cmd = pending.rows[0];
-      if (cmd && (!stopped || cmd.kind === 'RECONCILE') && new Date(cmd.expires_at).getTime() > Date.now()) {
+      if (cmd && !locked && !rejected && (!stopped || cmd.kind === 'RECONCILE') && new Date(cmd.expires_at).getTime() > Date.now()) {
         await db.query("UPDATE public.cb_vps_commands SET state='delivered',delivered_at=coalesce(delivered_at,now()) WHERE id=$1", [cmd.id]);
-        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(cmd.kind === "RECONCILE" ? {targetCommandId:cmd.result?.reconcileTarget,...(cmd.result?.watchOpen === true?{watchOpen:true}:{})} : {}), ...(session?.state === "scanning" && cmd.kind === "DEMO_ENTRY" ? { requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
+        command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(cmd.kind === "RECONCILE" ? {targetCommandId:cmd.result?.reconcileTarget,...(cmd.result?.watchOpen === true?{watchOpen:true}:{})} : {}), ...(session?.state === "scanning" && cmd.kind === "DEMO_ENTRY" ? { ...(burst>0 ? {burst} : {}), requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
       }
     }
     await db.query("COMMIT");
@@ -186,7 +228,7 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string, pe
     const scan = await pool.query("SELECT id,state,expires_at,requested_lots,last_reason,run_until_stop,repeat_enabled,active_entry,started_at FROM public.cb_vps_scan_sessions WHERE user_id=$1",[targetUser]);
     const blockers = await pool.query(blockingCommandSql, [targetUser]);
     const settings = await pool.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    const block=executionBlock(settings.rows[0]?.maintenance === true,blockers.rows[0]);
+    const block=await journalBlock(pool,targetUser,w?.report) ?? executionBlock(settings.rows[0]?.maintenance === true,blockers.rows[0]);
     const activeRun=scan.rows[0]?.repeat_enabled===true && scan.rows[0]?.state==='scanning';
     const ownTracked=block?.code==='ONE_SHOT_COMPLETE' && activeRun && scan.rows[0]?.active_entry===block.commandId;
     const managed=block?.code==='PENDING_INSTRUCTION' && activeRun ? await pool.query("SELECT 1 FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND generation=$3 AND created_at >= $4 AND state IN ('queued','delivered') AND kind IN ('DEMO_ENTRY','RECONCILE')",[block.commandId,targetUser,w?.generation,scan.rows[0].started_at]) : {rows:[]};
@@ -197,6 +239,10 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string, pe
   try {
     await db.query("BEGIN"); await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`vps:${targetUser}`]);
     const found = await db.query("SELECT * FROM public.cb_vps_workers WHERE user_id=$1 FOR UPDATE", [targetUser]); const w = found.rows[0];
+    if (w && request.method==='POST' && /\/(command|session|reconcile|credential)$/.test(path)) {
+      const block=await journalBlock(db,targetUser,w.report);
+      if (block) {await db.query('ROLLBACK');return json({error:block.message,code:block.code,block},409);}
+    }
     if (path.endsWith("/reconcile") && request.method === "POST") {
       const parsed=z.object({targetCommandId:z.string().uuid()}).strict().safeParse(raw);
       if(!parsed.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.capabilities?.includes('closed-trade-v1')){
@@ -217,6 +263,10 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string, pe
       const input=startSessionSchema.safeParse(raw);
       if (!input.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.localOrdersEnabled || !w.report?.capabilities?.includes("bounded-scan-v1") || !w.report?.bootId) {
         await db.query("ROLLBACK"); return json({error:"Updated connected worker with local execution authorization and current session/news review required. Existing connection is unchanged."},409);
+      }
+      const cap=await burstLimit(db,targetUser,w.report.basketLimit);
+      if(cap<0 || (cap>0 && w.report.trailStatus!=='READY')){
+        await db.query('ROLLBACK');return json({error:'Updated demo worker with trailing ready required before starting.'},409);
       }
       if(input.data.repeatUntilStop && (!w.report?.repeatEnabled || !w.report?.capabilities?.includes('demo-repeat-v1'))){await db.query('ROLLBACK');return json({error:'Updated locally authorized repeat-demo worker required. Existing session unchanged.'},409);}
       const unresolved=await db.query(blockingCommandSql,[targetUser]);

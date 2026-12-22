@@ -51,6 +51,8 @@ type WorkerState = {
       localOrdersEnabled: boolean;
       repeatEnabled?: boolean; demoRiskPercent?: number; fixedLots?: number|null;
       capabilities?: string[];
+      trailStatus?: string;
+      basketLimit?: number;
       snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;floatingProfit:number;positions:unknown[] } | null;
     };
   };
@@ -319,8 +321,7 @@ export function MemberWorkspace({
   const [pendingHighLot, setPendingHighLot] = useState<number | null>(null);
   const [highLotAccepted, setHighLotAccepted] = useState(false);
   const [riskCheckAccepted, setRiskCheckAccepted] = useState(false);
-  const [aiProtectEnabled, setAiProtectEnabled] = useState(false);
-  const [aiAssistTrail, setAiAssistTrail] = useState(false);
+
   const [multiSymbolMode, setMultiSymbolMode] = useState(false);
   const [multiSymbols, setMultiSymbols] = useState<string[]>([]);
   const [multiSymbolDraft, setMultiSymbolDraft] = useState("");
@@ -336,6 +337,7 @@ export function MemberWorkspace({
     currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
   });
   const [profitTargetInput, setProfitTargetInput] = useState<string>("5.80");
+  const [riskProfile, setRiskProfile] = useState<"low" | "high">("low");
   const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
   const [propFormat, setPropFormat] = useState<"instant" | "two_step">("two_step");
   const [dailyDrawdownPct, setDailyDrawdownPct] = useState<string>("4");
@@ -371,7 +373,9 @@ export function MemberWorkspace({
       const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
       const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
       const savedTarget = window.localStorage.getItem(`cb-target-v1:${user.id}`);
+      const savedRisk = window.localStorage.getItem(`cb-risk-v1:${user.id}`);
       const savedCertRaw = window.localStorage.getItem(`cb-certs-v1:${user.id}`);
+      if (savedRisk === "low" || savedRisk === "high") setRiskProfile(savedRisk);
       if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) setLotSize(Number(savedLot));
       if (savedSym) setSymbol(savedSym);
       if (savedBroker) setBroker(savedBroker);
@@ -382,12 +386,6 @@ export function MemberWorkspace({
       }
       if (window.localStorage.getItem(`cb-high-lot-ok-v1:${user.id}`) === "1") {
         setHighLotAccepted(true);
-      }
-      if (window.localStorage.getItem(`cb-ai-protect-v1:${user.id}`) === "1") {
-        setAiProtectEnabled(true);
-      }
-      if (window.localStorage.getItem(`cb-ai-trail-v1:${user.id}`) === "1") {
-        setAiAssistTrail(true);
       }
       if (window.localStorage.getItem(`cb-multi-sym-on-v1:${user.id}`) === "1") {
         setMultiSymbolMode(true);
@@ -757,11 +755,6 @@ export function MemberWorkspace({
               <span>{label}</span>
             </button>
           ))}
-          {ownerAccess && (
-            <a href="/cb-control-10111-no-access" className="cw-secondary mt-3 text-center">
-              Admin Portal
-            </a>
-          )}
         </nav>
 
         <div className="cw-sidebar-bottom">
@@ -799,13 +792,13 @@ export function MemberWorkspace({
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
                 isConnected
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-red-500/35 bg-red-500/10 text-red-300"
+                  ? "border-red-500/50 bg-red-600/20 text-red-200 shadow-[0_0_16px_rgba(239,68,68,0.28)]"
+                  : "border-red-500/30 bg-red-500/10 text-red-300"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  isConnected ? "bg-emerald-400" : "bg-red-400"
+                  isConnected ? "animate-pulse bg-red-400" : "bg-zinc-500"
                 }`}
               />
               {botRunning ? "BOT ON" : workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
@@ -844,7 +837,7 @@ export function MemberWorkspace({
                     <span
                       className={`h-2.5 w-2.5 rounded-full ${
                         isConnected
-                          ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.85)]"
+                          ? "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.85)]"
                           : "bg-red-500"
                       }`}
                     />
@@ -1001,7 +994,7 @@ export function MemberWorkspace({
                 <div
                   className={`mt-4 rounded-2xl border p-4 transition ${
                     botRunning
-                      ? "border-emerald-500/55 bg-emerald-950/20 shadow-[0_0_30px_-12px_rgba(16,185,129,0.55)]"
+                      ? "border-red-500/65 bg-red-950/25 shadow-[0_0_30px_-12px_rgba(239,68,68,0.55)]"
                       : "border-red-500/35 bg-black/65"
                   }`}
                 >
@@ -1010,13 +1003,13 @@ export function MemberWorkspace({
                       <span className="relative flex h-4 w-4 shrink-0" aria-hidden="true">
                         <span
                           className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                            botRunning ? "bg-emerald-400" : "bg-red-500"
+                            botRunning ? "bg-red-400" : "bg-zinc-600"
                           }`}
                         />
                         <span
                           className={`relative inline-flex h-4 w-4 rounded-full ${
                             botRunning
-                              ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]"
+                              ? "bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.95)]"
                               : "bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.95)]"
                           }`}
                         />
@@ -1024,7 +1017,7 @@ export function MemberWorkspace({
                       <div>
                         <p className="text-sm font-black tracking-wide text-white">
                           {botRunning ? (
-                            <span className="text-emerald-400">BOT ON</span>
+                            <span className="text-red-400">BOT ON</span>
                           ) : (
                             <span className="text-red-400">BOT OFF</span>
                           )}
@@ -1215,17 +1208,51 @@ export function MemberWorkspace({
                     </div>
                   )}
 
-                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
-                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (report?.demoRiskPercent ?? 0.25)) / 100).toFixed(2)})` : ""} · Est. commission ~${((report?.fixedLots ?? lotSize) * 7).toFixed(2)}.</p>
+                  {/* Risk Mode Selector (Low Risk / High Risk — glowing crimson active state) */}
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={botRunning}
+                      onClick={() => {
+                        setRiskProfile("low");
+                        try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "low"); } catch {}
+                      }}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                        riskProfile === "low"
+                          ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_22px_rgba(239,68,68,0.38)]"
+                          : "border-white/10 bg-black/50 text-zinc-400 hover:border-red-500/40 hover:text-zinc-200"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">Low Risk</span>
+                      <span className="mt-0.5 block text-[10px] opacity-80">Steady · Capital protection</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={botRunning}
+                      onClick={() => {
+                        setRiskProfile("high");
+                        try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "high"); } catch {}
+                      }}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                        riskProfile === "high"
+                          ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_22px_rgba(239,68,68,0.38)]"
+                          : "border-white/10 bg-black/50 text-zinc-400 hover:border-red-500/40 hover:text-zinc-200"
+                      }`}
+                    >
+                      <span className="block text-xs font-bold">High Risk</span>
+                      <span className="mt-0.5 block text-[10px] opacity-80">Aggressive · Faster growth</span>
+                    </button>
+                  </div>
+
+                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-950/35 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
+                    All-Bundle Strategy · Multi-Confluence Active
+                  </p>
+
+                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" className="accent-red-500" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
+                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5)}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5))) / 100).toFixed(2)})` : ""}.</p>
                   {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
-                  {aiProtectEnabled && (
-                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                      <ShieldCheck className="h-3 w-3" />
-                      AI Trade Protection Monitoring: ON
-                    </p>
-                  )}
                   <label className="mt-3 grid gap-1 text-[11px] font-semibold text-zinc-300">
-                    <span>Session Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
+                    <span>Session Profit Goal ({currencyBadge(displayedSnapshot?.currency)}) — overall target, auto-stops when hit</span>
                     <input
                       type="number"
                       min="0"
@@ -1236,39 +1263,25 @@ export function MemberWorkspace({
                         setProfitTargetInput(e.target.value);
                         try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
                       }}
-                      placeholder={`e.g. ${resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} (0 = off)`}
+                      placeholder={`e.g. ${displayedSnapshot?.balance && displayedSnapshot.balance <= 25 ? displayedSnapshot.balance.toFixed(0) : resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} (0 = off)`}
                       className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                     />
                   </label>
                   <p className="mt-1 text-[10px] text-zinc-400">
-                    Admin default for {currencyBadge(displayedSnapshot?.currency)}: {resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} · Max orders setting: {tradePolicy.maxOrders}
+                    Overall session goal (separate from each trade&apos;s TP &amp; trailing stop) · Maximum tickets: {Math.min(6, tradePolicy.maxOrders, report?.basketLimit ?? 1)} (subject to sizing)
                   </p>
 
-                  {/* AI Trade Assist & Real-Time Profit Trail Preference */}
-                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3">
-                    <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-zinc-200">
-                      <input
-                        type="checkbox"
-                        checked={aiAssistTrail}
-                        disabled={botRunning}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          setAiAssistTrail(on);
-                          try { window.localStorage.setItem(`cb-ai-trail-v1:${user.id}`, on ? "1" : "0"); } catch {}
-                        }}
-                        className="mt-0.5 accent-emerald-500"
-                      />
-                      <span>AI Trade Assist &amp; Real-Time Profit Trail</span>
-                    </label>
-                    <p className="mt-1 text-[10px] leading-4 text-zinc-400">
-                      {aiAssistTrail
-                        ? "Enabled preference: trail winning trades, lock profits, and exit early when conditions turn against open orders. Current Windows demo worker uses deterministic SL/TP until the trailing-exit update is installed."
-                        : "Optional: activate to prefer real-time profit trailing and early protection exits alongside your Session Profit Target."}
-                    </p>
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3" role="status">
+                    <strong className="text-xs text-zinc-200">Trailing stop · {!workerOnline ? 'Offline' : ({
+                      LOCKED:'Stop verified beyond entry', WATCHING:'Watching for enough profit', READY:'Ready · waiting for a trade',
+                      REJECTED:'Broker rejected update', STALE:'Quote is stale', DISARMED:'Disabled on Windows',
+                      UNVERIFIED:'Check stop in terminal', UNAVAILABLE:'Check terminal connection',
+                    } as Record<string,string>)[report?.trailStatus ?? ''] ?? 'Update Windows worker'}</strong>
+                    <p className="mt-1 text-[11px] text-zinc-400">The Windows worker must stay running. At 75% of the initial risk distance it tries to cover estimated costs and tighten the stop. Check the actual S/L in your terminal.</p>
                   </div>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
-                    <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
-                      Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
+                    <p className="mt-2 font-mono text-[11px] font-semibold text-red-300">
+                      Session goal progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
                     </p>
                   )}
                   {targetHitBanner && (
@@ -1278,7 +1291,7 @@ export function MemberWorkspace({
                         setTargetHitBanner("");
                         go("account");
                       }}
-                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-red-500/50 bg-red-600/20 px-3.5 py-2.5 text-left text-xs font-bold text-red-100 transition hover:bg-red-600/30"
                     >
                       <span>{targetHitBanner}</span>
                       <span>View →</span>
@@ -1286,7 +1299,7 @@ export function MemberWorkspace({
                   )}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
-                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One position at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
+                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One fully reconciled group at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}
@@ -1323,7 +1336,7 @@ export function MemberWorkspace({
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                         billing.plan.tier === "pro"
-                          ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          ? "border border-red-500/50 bg-red-600/20 text-red-200"
                           : "border border-red-500/40 bg-red-500/15 text-red-300"
                       }`}
                     >
@@ -1478,23 +1491,6 @@ export function MemberWorkspace({
               <div className="flex justify-end">
                 <AccountActions preview={preview} />
               </div>
-              {ownerAccess && (
-                <a
-                  href="/cb-control-10111-no-access"
-                  className="flex items-center justify-between rounded-2xl border border-red-500/35 bg-[#150b0e] p-4 text-left transition hover:border-red-500/70"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/20 text-red-400">
-                      <ShieldCheck className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">Admin Portal</p>
-                      <p className="text-xs text-zinc-400">Members and account settings</p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-red-400">Open →</span>
-                </a>
-              )}
             </div>
           )}
 
@@ -1546,19 +1542,7 @@ export function MemberWorkspace({
                 />
                 <span>I accept the higher risk of trading this lot size on my account.</span>
               </label>
-              <label className="flex cursor-pointer items-start gap-2.5 text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={aiProtectEnabled}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setAiProtectEnabled(checked);
-                    try { window.localStorage.setItem(`cb-ai-protect-v1:${user.id}`, checked ? "1" : "0"); } catch {}
-                  }}
-                  className="mt-0.5 accent-emerald-500"
-                />
-                <span>Optional: Let AI Trade Protection monitor my open trades and drawdown guardrails.</span>
-              </label>
+
             </div>
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               <button
@@ -1670,7 +1654,7 @@ function ProfileCard({
           )}
         </div>
         {message && (
-          <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-300">
+          <p role="status" className="flex items-center gap-1.5 text-xs text-red-300">
             <CheckCircle2 className="h-3.5 w-3.5" />
             {message}
           </p>

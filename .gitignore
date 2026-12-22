@@ -72,3 +72,9 @@ signal-replay*.json
 # Offline research inputs/results remain local; never commit private MT5 exports
 /research-data/
 /research-results/
+
+/generated-artifacts/Coyn-Demo-Repair.zip
+
+/generated-artifacts/Coyn-Booster-VPS-Update.zip
+
+/generated-artifacts/Coyn-Windows10-Verified-Trail.zip

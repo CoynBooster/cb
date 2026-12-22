@@ -172,7 +172,7 @@ function TopBar() {
           to="/"
           className="flex items-center gap-2 font-display text-lg font-black tracking-tight"
         >
-          <img src="/coyn-booster-mark.svg" alt="" className="h-8 w-8" />
+          <img src="/coyn-booster-mascot.png" alt="" className="h-8 w-8" />
           <span className="text-primary">CB</span>
         </Link>
         <nav className="flex items-center gap-2 text-sm">
@@ -448,7 +448,7 @@ function SiteFooter() {
       />
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 px-4 py-12">
         <div className="flex items-center gap-2 font-display text-lg font-bold">
-          <img src="/coyn-booster-mark.svg" alt="" className="h-9 w-9" />
+          <img src="/coyn-booster-mascot.png" alt="" className="h-9 w-9" />
           <span>CB</span>
         </div>
 

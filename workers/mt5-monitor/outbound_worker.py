@@ -18,8 +18,8 @@ from decimal import Decimal
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
-from demo_scalper import ScalpingPolicy, analyze_m1, plan_demo_order
-from demo_order_adapter import DemoOrderAdapter
+from demo_scalper import ScalpingPolicy, analyze_m1, compute_trailing_stop, plan_demo_order
+from demo_order_adapter import DemoOrderAdapter, NotSubmitted
 from worker import snapshot, NoRedirects
 
 STATUSES = {"NONE", "TERMINAL_UNAVAILABLE", "ACCOUNT_MISMATCH", "REAL_ACCOUNT_BLOCKED", "MARKET_DATA_UNAVAILABLE", "LOCAL_CONFIGURATION", "RECONCILIATION_REQUIRED"}
@@ -33,6 +33,7 @@ def validate_config(config):
         raise ValueError("Use a fixed final HTTPS website origin.")
     if not re.fullmatch(r"[0-9]{1,20}", str(config["LOGIN"])) or not 2 <= len(config["SERVER"]) <= 128 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._#!+\-]{0,31}", config["SYMBOL"]):
         raise ValueError("Invalid exact demo account/server/symbol binding.")
+    if type(config.get("PROFIT_TRAIL_ENABLED",True)) is not bool: raise ValueError("Invalid trailing policy")
     if type(config.get("SPREAD_FILTER_ENABLED",True)) is not bool:
         raise ValueError("SPREAD_FILTER_ENABLED must be a JSON Boolean, not text.")
     demo_policy(config)
@@ -49,10 +50,18 @@ def demo_policy(config):
     if risk>.5 and config.get('DEMO_HIGH_RISK_ACCEPTED') is not True:raise ValueError('Explicit local high-risk demo acceptance required above 0.5 percent.')
     if fixed is not None and (type(fixed) not in (int,float) or not math.isfinite(fixed) or not .01<=fixed<=1):raise ValueError('Explicit demo fixed lots must be 0.01 to 1, or null for automatic.')
     if type(config.get('DEMO_REPEAT_ENABLED',False)) is not bool:raise ValueError('Repeat mode must be Boolean.')
-    return ScalpingPolicy(risk_percent=risk,fixed_lots=fixed,spread_filter_enabled=config.get('SPREAD_FILTER_ENABLED',True))
+    max_pos=config.get('MAX_OPEN_POSITIONS',1)
+    if type(max_pos) is not int or not 1<=max_pos<=6:raise ValueError('MAX_OPEN_POSITIONS must be an integer from 1 to 6.')
+    allow_real=config.get('ALLOW_REAL_ACCOUNTS',False)
+    if type(allow_real) is not bool:raise ValueError('ALLOW_REAL_ACCOUNTS must be Boolean.')
+    return ScalpingPolicy(risk_percent=risk,fixed_lots=fixed,spread_filter_enabled=config.get('SPREAD_FILTER_ENABLED',True),max_open_positions=max_pos,allow_real_account=allow_real)
 
 
 def command_valid(command, config, now, boot_id=None):
+    if isinstance(command,dict) and 'burst' in command:
+        command=command.copy()
+        cap=command.pop('burst')
+        if type(cap)!=int or not 1<=cap<=6 or command.get('kind')!='DEMO_ENTRY' or 'workerBootId' not in command:return False
     return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId", "watchOpen"})
         and ("watchOpen" not in command or command["kind"]=="RECONCILE" and type(command["watchOpen"]) is bool)
         and ((command.get("kind")=="RECONCILE") == ("targetCommandId" in command))
@@ -72,6 +81,8 @@ class OutboundWorker:
         self.mt5 = mt5
         self.clock = clock or (lambda: int(time.time() * 1000))
         self.allow = allow_demo_orders is True
+        self.basket_limit = 1
+        self.trail_retry = {}
         self.boot_id = str(uuid.uuid4())
         directory = Path(config["STATE_DIRECTORY"]); directory.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(directory / "outbound.sqlite", timeout=5)
@@ -81,6 +92,7 @@ class OutboundWorker:
           CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,status TEXT NOT NULL,result TEXT,acknowledged INTEGER NOT NULL DEFAULT 0);
           CREATE TABLE IF NOT EXISTS reconciled(command_id TEXT PRIMARY KEY,receipt TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS risk(id INTEGER PRIMARY KEY CHECK(id=1),peak REAL NOT NULL,day TEXT NOT NULL,day_equity REAL NOT NULL,week TEXT NOT NULL,week_equity REAL NOT NULL);
+          CREATE TABLE IF NOT EXISTS mistake_guard(pattern TEXT PRIMARY KEY,blocked_until_ms INTEGER NOT NULL,losses INTEGER NOT NULL DEFAULT 1);
         """)
         binding = json.dumps([str(config["LOGIN"]), config["SERVER"], config["SYMBOL"]])
         self.db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (binding,)); self.db.commit()
@@ -133,6 +145,24 @@ class OutboundWorker:
             report.update(mt5Connected=False, snapshot=None, market=None, error="MARKET_DATA_UNAVAILABLE")
             return report
 
+    def journal_state(self):
+        # Check the whole journal, not just the website's last 20 rows.
+        if self.db.execute("""SELECT 1 FROM commands WHERE status IN ('UNKNOWN','PROCESSING')
+                OR result IS NULL OR NOT json_valid(result) OR json_extract(result,'$.status') IS NOT status
+                OR json_extract(result,'$.commandId') IS NOT id LIMIT 1""").fetchone():
+            return 'locked'
+        if self.adapter.db.execute("SELECT 1 FROM intents WHERE status NOT IN ('CLOSED','ACKNOWLEDGED','NOT_SUBMITTED_CHANGED','NOT_SUBMITTED_EXPIRED') LIMIT 1").fetchone():
+            return 'locked'
+        reviews = self.db.execute("SELECT id FROM commands WHERE status='REVIEWED_NO_ORDER'").fetchall()
+        if not reviews:
+            return 'clear'
+        if len(reviews)!=1 or not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='command_reviews'").fetchone():
+            return 'locked'
+        target = reviews[0][0]
+        if not self.db.execute("SELECT 1 FROM command_reviews WHERE command_id=? AND conclusion='REVIEWED_NO_ORDER'",(target,)).fetchone():
+            return 'locked'
+        return 'reviewed:' + target
+
     def pending_result(self):
         row = self.db.execute("SELECT id,status,result FROM commands WHERE acknowledged=0 ORDER BY rowid LIMIT 1").fetchone()
         if not row: return None
@@ -161,7 +191,7 @@ class OutboundWorker:
             self.db.execute("BEGIN IMMEDIATE")
             if self.db.execute("SELECT 1 FROM commands WHERE id=?", (identity,)).fetchone():
                 self.db.rollback(); return None
-            unresolved = self.db.execute("SELECT 1 FROM commands WHERE status IN ('PROCESSING','UNKNOWN')").fetchone()
+            unresolved = self.journal_state() == 'locked'
             self.db.execute("INSERT INTO commands(id,status,kind) VALUES(?,'PROCESSING',?)", (identity,command["kind"])); self.db.commit()
         except Exception: self.db.rollback(); raise
         result = {"commandId":identity,"status":"BLOCKED","reason":"FAILED","order":"","deal":""}
@@ -175,6 +205,8 @@ class OutboundWorker:
                 elif command["kind"]=="PROBE": result.update(status="PROBE_OK",reason="READ_ONLY_OK")
                 elif command["kind"]=="DEMO_TEST_ORDER": result.update(self._demo_test_order(command, report))
                 else: result.update(self._evaluate(command, report))
+        except NotSubmitted as rejection:
+            result.update(status="BLOCKED", reason="RISK_REJECTED", planReason="Not submitted: " + str(rejection)[:190])
         except Exception:
             if command["kind"]=="RECONCILE":
                 # No broker write is attempted by this command. Preserve original
@@ -197,6 +229,11 @@ class OutboundWorker:
         if len(p):
             # Wait only; never infers closed history or sends another order.
             value=json.loads(original[1]);ticket=value.get('order','')
+            if value.get('legs'):
+                tickets={leg['order'] for leg in value['legs']}
+                if all(str(pos.ticket) in tickets and pos.symbol==self.config['SYMBOL'] and pos.magic==self.adapter.magic and pos.sl>0 and pos.tp>0 for pos in p):
+                    return {'status':'WAIT','reason':'POSITION_OPEN','analysisReason':'Waiting for every tracked ticket to close.'}
+                return {'status':'BLOCKED','reason':'RECONCILIATION_REQUIRED'}
             if len(p)==1 and p[0].symbol==self.config['SYMBOL'] and p[0].magic==self.adapter.magic and str(p[0].ticket)==ticket and p[0].sl>0 and p[0].tp>0:
                 return {"status":"WAIT","reason":"POSITION_OPEN","analysisReason":"Tracked position remains open with SL/TP; no new entry."}
             return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":"Unmatched or unprotected exposure requires review."}
@@ -213,7 +250,28 @@ class OutboundWorker:
         def blocked(detail):return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":detail}
         row=self.db.execute("SELECT status,result FROM commands WHERE id=?",(target,)).fetchone()
         if not row or row[0]!="ACKNOWLEDGED" or not row[1]:return blocked("Known locally acknowledged command required; uncertain outcomes remain locked.")
-        original=json.loads(row[1]);order=original.get("order","");deal=original.get("deal","")
+        original=json.loads(row[1])
+        parts=original.get('legs') or [original]
+        results=[]
+        for part in parts:
+            result=self._closed_leg(target,part)
+            if result['status']!='RECONCILED':return result
+            results.append(result)
+        receipt={**results[0],'netProfit':round(sum(r['netProfit'] for r in results),8),
+                 'closedVolume':round(sum(r['closedVolume'] for r in results),8),'closedAtMs':max(r['closedAtMs'] for r in results)}
+        if receipt['closedVolume']!=original.get('volume') or len({r['positionId'] for r in results})!=len(parts):return blocked('Basket mismatch.')
+        self.db.execute('INSERT INTO reconciled VALUES(?,?)',(target,json.dumps(receipt,allow_nan=False)))
+        if receipt['netProfit']<0:
+            from datetime import datetime,timezone
+            hour=datetime.fromtimestamp(receipt['closedAtMs']/1000,timezone.utc).hour
+            pattern=f"{self.config['SYMBOL']}:{original.get('side','UNKNOWN')}:H{hour}"
+            self.db.execute('INSERT INTO mistake_guard VALUES(?,?,1) ON CONFLICT(pattern) DO UPDATE SET blocked_until_ms=excluded.blocked_until_ms,losses=losses+1',(pattern,self.clock()+900000))
+        self.db.commit()
+        return receipt
+
+    def _closed_leg(self,target,original):
+        def blocked(detail):return {'status':'BLOCKED','reason':'RECONCILIATION_REQUIRED','analysisReason':detail}
+        order=original.get('order','');deal=original.get('deal','')
         if not order.isdigit() or not deal.isdigit() or int(order)<=0 or int(deal)<=0:return blocked("Broker opening identifiers are unavailable.")
         m=self.mt5
         # collect() has just validated exact demo identity. Recheck here before reads.
@@ -299,7 +357,6 @@ class OutboundWorker:
         # Local adapter first, then receipt. Crash in-between safely accepts CLOSED
         # only with same original ACK and rechecked broker history next attempt.
         self.adapter.db.execute("UPDATE intents SET status='CLOSED' WHERE id=? AND status='ACKNOWLEDGED'",(intent[0][0],));self.adapter.db.commit()
-        self.db.execute("INSERT INTO reconciled VALUES(?,?)",(target,json.dumps(receipt,allow_nan=False)));self.db.commit()
         return receipt
 
     def _demo_test_order(self, command, report):
@@ -339,6 +396,111 @@ class OutboundWorker:
             if not protected:status="UNKNOWN"
         return {**output,"status":status,"reason":"BROKER_ACK" if status=="ACKNOWLEDGED" else "UNCERTAIN","order":response.get("brokerOrder",""),"deal":response.get("brokerDeal","")}
 
+    def is_pattern_cooled_down(self, symbol, side, now_ms):
+        from datetime import datetime, timezone
+        hour = datetime.fromtimestamp(now_ms / 1000.0, timezone.utc).hour
+        pattern = f"{symbol}:{side}:H{hour}"
+        row = self.db.execute("SELECT blocked_until_ms FROM mistake_guard WHERE pattern=?", (pattern,)).fetchone()
+        return bool(row and row[0] > now_ms)
+
+    def protect(self):
+        """Run on the MT5 thread, including while the HTTP thread is waiting."""
+        if not self.allow or not self.config.get('PROFIT_TRAIL_ENABLED', True):
+            return 'DISARMED'
+        try:
+            m = self.mt5
+            symbol = self.config['SYMBOL']
+            def authorized():
+                a, t = m.account_info(), m.terminal_info()
+                return (a and t and t.connected and t.trade_allowed and a.trade_allowed and a.trade_expert
+                        and a.trade_mode == m.ACCOUNT_TRADE_MODE_DEMO and str(a.login)==str(self.config['LOGIN'])
+                        and a.server == self.config['SERVER'] and 'exness' in a.company.lower())
+            if not authorized(): return 'DISARMED'
+            positions = m.positions_get(symbol=symbol)
+            if positions is None: return 'UNAVAILABLE'
+            tracked = {r[0] for r in self.adapter.db.execute("SELECT broker_order FROM intents WHERE status='ACKNOWLEDGED'")}
+            states = []
+            for p in positions:
+                if p.magic != self.adapter.magic or p.symbol != symbol: continue
+                if str(getattr(p,'identifier',p.ticket)) not in tracked or not (p.sl>0 and p.tp>0):
+                    states.append('UNVERIFIED'); continue
+                spec, tick = m.symbol_info(symbol), m.symbol_info_tick(symbol)
+                if not tick or not spec or not 0 <= self.clock()-tick.time_msc <= 2000 or not 0<tick.bid<=tick.ask:
+                    states.append('STALE'); continue
+                buy = p.type == m.POSITION_TYPE_BUY
+                price = tick.bid if buy else tick.ask
+                size = spec.trade_tick_size
+                gap = max(spec.trade_stops_level,getattr(spec,'trade_freeze_level',0))*spec.point
+                # Original 1.5R target is unchanged by SL updates. Use as stable volatility proxy.
+                risk = abs(p.tp-p.price_open)/1.5
+                per_tick = getattr(spec,'trade_tick_value_profit',0) or spec.trade_tick_value_loss
+                costs = self.config['COMMISSION_PER_LOT'] + max(0,-p.swap)/p.volume
+                offset = (math.ceil(costs/per_tick)+1)*size
+                sl = compute_trailing_stop(side='BUY' if buy else 'SELL', entry=p.price_open,
+                    current_sl=p.sl,current_price=price,atr=risk/1.5,tick_size=size,
+                    stops_level_distance=gap,initial_distance=risk,cost_offset=offset)
+                if sl is None:
+                    states.append('LOCKED' if (p.sl-p.price_open)*(1 if buy else -1)>=offset else 'WATCHING'); continue
+                current = m.positions_get(ticket=p.ticket)
+                if not current or len(current)!=1 or current[0].ticket!=p.ticket or current[0].sl!=p.sl or current[0].tp!=p.tp or not authorized():
+                    states.append('UNVERIFIED'); continue
+                if self.clock()<self.trail_retry.get(p.ticket,0):
+                    states.append('UNVERIFIED'); continue
+                previous=p.sl
+                self.trail_retry[p.ticket]=self.clock()+2000
+                req = dict(action=m.TRADE_ACTION_SLTP,position=p.ticket,symbol=symbol,sl=sl,tp=p.tp,magic=p.magic)
+                res = m.order_send(req)
+                if not res or res.retcode != m.TRADE_RETCODE_DONE:
+                    print('TRAIL rejected; MT5 code',getattr(res,'retcode',None),flush=True)
+                    states.append('REJECTED'); continue
+                after = m.positions_get(ticket=p.ticket)
+                if not after or len(after)!=1 or after[0].ticket!=p.ticket or abs(after[0].sl-sl)>size/2 or after[0].tp!=p.tp:
+                    states.append('UNVERIFIED'); continue
+                self.trail_retry.pop(p.ticket,None)
+                print('TRAIL VERIFIED',p.ticket,previous,'->',sl,flush=True)
+                states.append('LOCKED')
+            return next((s for s in ('REJECTED','UNVERIFIED','STALE','WATCHING','LOCKED') if s in states),'READY')
+        except Exception as exc:
+            print('TRAIL unavailable:',type(exc).__name__,flush=True)
+            return 'UNAVAILABLE'
+
+    def _burst(self, command, plan, output, started):
+        # One short-lived command, one aggregate volume/risk budget. No top-ups.
+        m=self.mt5
+        symbol=self.config['SYMBOL']
+        a=m.account_info()
+        spec=m.symbol_info(symbol)
+        cap=min(command['burst'], self.basket_limit)
+        if cap>1 and getattr(a,'margin_mode',None)!=getattr(m,'ACCOUNT_MARGIN_MODE_RETAIL_HEDGING',-1):
+            raise NotSubmitted('Multiple tickets require a hedging demo account.')
+        count=min(cap, math.floor((plan['volume']+1e-10)/spec.volume_min))
+        if count<1:raise NotSubmitted('Below minimum ticket size.')
+        lots=round(math.floor((plan['volume']/count+1e-12)/spec.volume_step)*spec.volume_step,8)
+        expiry=min(command['expiresAtMs'],self.clock()+2000)
+        legs=[]
+        for i in range(count):
+            child={**plan,'volume':lots,'budget':plan['budget']/count}
+            margin=m.order_calc_margin(m.ORDER_TYPE_BUY if plan['side']=='BUY' else m.ORDER_TYPE_SELL,symbol,lots,plan['entry'])
+            if margin is None or not math.isfinite(margin) or margin<0 or margin+child['budget']>m.account_info().margin_free or self.clock()>=expiry:
+                if legs: break
+                raise NotSubmitted('Margin or burst permit unavailable.')
+            try:
+                res=self.adapter.submit(child,allow_order_send=True,permit={'armed':True,'stop':False,'sessionAllowed':True,'newsSafe':True,'expiresAtMs':expiry},
+                    max_risk_percent=demo_policy(self.config).risk_percent,burst=command['id'],siblings=tuple(x['order'] for x in legs))
+            except NotSubmitted:
+                if not legs: raise
+                break
+            order,deal=res['brokerOrder'],res['brokerDeal']
+            if res['status']!='ACKNOWLEDGED' or not order.isdigit() or not deal.isdigit() or min(int(order),int(deal))<=0:
+                return {'status':'UNKNOWN','reason':'UNCERTAIN'}
+            legs.append(dict(order=order,deal=deal,volume=lots))
+            positions=m.positions_get()
+            if (not positions or len(positions)!=len(legs) or {str(p.ticket) for p in positions}!={x['order'] for x in legs}
+                or any(p.magic!=self.adapter.magic or p.symbol!=symbol or p.volume!=lots or p.sl!=plan['sl'] or p.tp!=plan['tp'] for p in positions)):
+                return {'status':'UNKNOWN','reason':'UNCERTAIN'}
+        return {**output,**legs[0],'volume':round(lots*len(legs),8),'legs':legs,'status':'ACKNOWLEDGED','reason':'BROKER_ACK',
+                'submissionMs':round((time.perf_counter()-started)*1000,3)}
+
     def _evaluate(self, command, report):
         began=time.perf_counter();m=self.mt5;now=self.clock();market=report["market"];account=m.account_info();symbol=self.config["SYMBOL"];spec=m.symbol_info(symbol)
         commission=self.config["COMMISSION_PER_LOT"]
@@ -352,7 +514,7 @@ class OutboundWorker:
             last_close=bars[-1]["close"] if bars else None
             breakout=bool(prior and last_close is not None and (last_close>prior_high or last_close<prior_low))
             detail="TREND_OR_RSI_FILTER" if breakout else "NO_BREAKOUT"
-            if analysis.get("reason") and "No aligned closed-bar breakout" not in analysis["reason"]:
+            if analysis.get("reason") and "No aligned closed-bar breakout" not in analysis["reason"] and "All-Bundle Strategy waiting" not in analysis["reason"]:
                 detail="DATA_OR_FRESHNESS_CHECK"
             return {
                 "status":"WAIT",
@@ -367,6 +529,26 @@ class OutboundWorker:
                 "priorLow":prior_low,
                 "analysisMs":round((time.perf_counter()-began)*1000,3),
             }
+        if 'burst' in command:
+            # Local virtual breakout: require a fresh quote beyond the setup range.
+            from dataclasses import replace
+            if self.protect()!='READY' or not self.allow or not command['sessionAndNewsReviewed'] or command['burst']>self.basket_limit:
+                return {'status':'BLOCKED','reason':'LOCAL_DISARMED'}
+            buy=analysis['signal']=='BUY'
+            bars=market['m1'][-5:]
+            level=max(b['high'] for b in bars) if buy else min(b['low'] for b in bars)
+            until=min(command['expiresAtMs'],now+650)
+            while True:
+                tick=m.symbol_info_tick(symbol)
+                now=self.clock()
+                if tick and 0<=now-tick.time_msc<=2000 and (tick.bid>level if buy else tick.ask<level):
+                    market={**market,'bid':tick.bid,'ask':tick.ask,'timeMs':tick.time_msc}
+                    break
+                if now>=until or time.perf_counter()-began>.65:
+                    return {'status':'WAIT','reason':'NO_SIGNAL','detail':'NO_BREAKOUT','analysisReason':'Waiting for tick breakout.'}
+                time.sleep(.05)
+        if self.is_pattern_cooled_down(symbol, analysis["signal"], now):
+            return {"status":"WAIT","reason":"NO_SIGNAL","detail":"TREND_OR_RSI_FILTER","analysisReason":"Mistake guard active: cooling down after recent loss in this setup/hour.","analysisMs":round((time.perf_counter()-began)*1000,3)}
         positions,orders=m.positions_get(),m.orders_get()
         if positions is None or orders is None:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
         daily,weekly,drawdown=self._risk(account.equity)
@@ -381,7 +563,11 @@ class OutboundWorker:
             "dailyLossPercent":daily,"weeklyLossPercent":weekly,"drawdownPercent":drawdown,"lossStreak":streak,"openPositions":len(positions)+len(orders),"lastOrderMs":last}
         contract={"point":spec.point,"tickSize":spec.trade_tick_size,"tickValueLoss":spec.trade_tick_value_loss,"volumeMin":spec.volume_min,
             "volumeMax":spec.volume_max,"volumeStep":spec.volume_step,"stopsLevelPoints":spec.trade_stops_level,"commissionRoundTurnPerLot":commission}
-        plan=plan_demo_order(policy=demo_policy(self.config),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
+        policy=demo_policy(self.config)
+        if 'burst' in command:
+            if last and now-last<5000:return {'status':'WAIT','reason':'NO_SIGNAL'}
+            policy=replace(policy,cooldown_seconds=5,max_open_positions=1,spread_filter_enabled=True)
+        plan=plan_demo_order(policy=policy,analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
             account={"demo":True,"connected":True,"equity":account.equity},controls=controls,now_ms=now)
         if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":plan.get("reason",""),**{k:plan[k] for k in ('riskBudget','minimumLotRisk','requestedLotRisk','riskPercent','sizingMode') if k in plan}}
         if "requestedLots" in command and demo_policy(self.config).fixed_lots is None:
@@ -405,6 +591,7 @@ class OutboundWorker:
         margin=m.order_calc_margin(kind,symbol,plan["volume"],plan["entry"])
         if margin is None or not math.isfinite(margin) or margin<0 or margin+plan["modeledLoss"]>account.margin_free:return {**output,"status":"BLOCKED","reason":"RISK_REJECTED"}
         submitted=time.perf_counter()
+        if send and 'burst' in command:return self._burst(command,plan,output,submitted)
         response=self.adapter.submit(plan,allow_order_send=send,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True),max_risk_percent=demo_policy(self.config).risk_percent)
         output["submissionMs"]=round((time.perf_counter()-submitted)*1000,3) # Entire local precheck+adapter, NOT isolated broker latency.
         if response["status"]=="DRY_RUN":return {**output,"status":"DRY_RUN","reason":"CHECKED_NO_ORDER"}
@@ -418,13 +605,27 @@ class OutboundWorker:
             "order":response.get("brokerOrder", ""),"deal":response.get("brokerDeal", "")}
 
 
-def run(config_path, allow):
+def run(config_path, allow, basket_limit=1):
     config=validate_config(json.loads(Path(config_path).read_text(encoding="utf-8-sig")))
+    config["ARMED_BASKET_LIMIT"]=basket_limit
     token=os.environ.get("CB_VPS_WORKER_TOKEN","")
     if not re.fullmatch(r"cbvps_[a-f0-9]{64}",token):raise ValueError("Dedicated worker credential missing. Do not use the chart token.")
     import MetaTrader5 as mt5
     endpoint=config["APP_URL"].rstrip("/")+"/api/cb/vps/poll"
     worker=OutboundWorker(mt5,config,allow_demo_orders=allow)
+    from concurrent.futures import ThreadPoolExecutor
+    network = ThreadPoolExecutor(max_workers=1)
+    def fetch(request):
+        with opener.open(request,timeout=15) as response:
+            raw=response.read(65537)
+            if len(raw)>65536:raise ValueError('Invalid reply')
+            return json.loads(raw)
+    def watch(seconds, future=None):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end and not (future and future.done()):
+            worker.protect()
+            time.sleep(min(.25,max(0,end-time.monotonic())))
+    worker.basket_limit=config.get("ARMED_BASKET_LIMIT",1) if allow else 1
     opener=urllib.request.build_opener(NoRedirects());delay=5
     try:
         while True:
@@ -433,12 +634,15 @@ def run(config_path, allow):
                     # No password replay or account switching. Restore locally saved terminal session only.
                     mt5.initialize(config["TERMINAL_PATH"],portable=True,timeout=10000)
                 report=worker.collect()
+                trail=worker.protect()
+                journal = worker.journal_state()
+                if journal == 'locked':
+                    report.update(error='RECONCILIATION_REQUIRED', localOrdersEnabled=False)
                 data=json.dumps(report,allow_nan=False).encode()
-                request=urllib.request.Request(endpoint,data=data,method="POST",headers={"content-type":"application/json","X-CB-Worker-Token":token})
-                with opener.open(request,timeout=15) as response:
-                    raw=response.read(65537)
-                    if len(raw)>65536:raise ValueError("Invalid reply")
-                    reply=json.loads(raw)
+                request=urllib.request.Request(endpoint,data=data,method="POST",headers={"content-type":"application/json","X-CB-Worker-Token":token,"X-CB-Journal":journal,"X-CB-Trail":trail,"X-CB-Basket":str(worker.basket_limit)})
+                future=network.submit(fetch,request)
+                while not future.done():watch(1,future)
+                reply=future.result()
                 if reply.get("version")!=1 or type(reply.get("stopped")) is not bool:raise ValueError("Invalid reply")
                 worker.observed_stopped = reply["stopped"]
                 if report["result"] and reply.get("acknowledgedResultId")==report["result"]["commandId"]:worker.acknowledge(report["result"]["commandId"])
@@ -447,18 +651,21 @@ def run(config_path, allow):
                     worker.handle(reply["command"],stopped=reply["stopped"])
                     handled = True
                 delay = 0.35 if handled else (1.2 if allow else 2.5)
-                print("Worker report accepted; MT5="+("connected" if report["mt5Connected"] else report["error"]),flush=True)
+                print("TRAIL="+trail+"; Worker report accepted; MT5="+("connected" if report["mt5Connected"] else report["error"]),flush=True)
             except urllib.error.HTTPError as error:
                 worker.communication_error="HTTP_REJECTED"
                 print("Worker request rejected HTTP "+str(error.code)+"; no new order dispatched.",flush=True)
-                if error.code in (401,403,409):break
+                if error.code in (401,403,409):
+                    print('Website rejected connection. No entries; maintaining tracked stops until Ctrl+C.',flush=True)
+                    while allow:watch(1)
+                    break
                 delay=min(60,max(2,delay*2))
             except Exception:
                 # Never echo raw exceptions, bodies, terminal paths, passwords or tokens.
                 worker.communication_error="NETWORK_OR_TERMINAL"
                 print("Communication/terminal issue; backing off without replaying orders.",flush=True);delay=min(60,max(2,delay*2))
-            time.sleep(delay if delay < 2 else delay + random.random() * 0.25)
-    finally:worker.close();mt5.shutdown()
+            watch(delay if delay < 2 else delay + random.random() * 0.25)
+    finally:network.shutdown();worker.close();mt5.shutdown()
 
 
 def main():
@@ -466,6 +673,11 @@ def main():
     a=p.parse_args()
     if os.name!="nt":raise SystemExit("Windows MT5 host required. Use unit-test fakes only on other platforms.")
     if a.allow_demo_orders and input("Type YES to authorize locally bounded demo commands (website Start still required): ")!="YES":raise SystemExit("Not activated.")
+    limit=1
+    if a.allow_demo_orders and os.environ.get('CB_DEMO_BASKET')=='YES':
+        answer=input('Maximum demo positions per burst (1-6, hedging accounts only): ')
+        if answer not in ('1','2','3','4','5','6'):raise SystemExit('Not activated.')
+        limit=int(answer)
     # Prevent duplicate worker processes on this Windows account/profile.
     import msvcrt
     cfg=validate_config(json.loads(Path(a.config).read_text(encoding="utf-8-sig")))
@@ -474,7 +686,7 @@ def main():
         lock.seek(0);lock.write(b"0");lock.flush();lock.seek(0)
         try:msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         except OSError:raise SystemExit("Another worker already uses this state directory.")
-        try:run(a.config,a.allow_demo_orders)
+        try:run(a.config,a.allow_demo_orders,limit)
         finally:lock.seek(0);msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
 
 if __name__=="__main__":main()

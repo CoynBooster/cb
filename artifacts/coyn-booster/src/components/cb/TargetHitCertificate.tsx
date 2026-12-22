@@ -64,7 +64,7 @@ export function TargetHitCertificate({
         img.crossOrigin = "anonymous";
         img.onload = () => resolve(img);
         img.onerror = () => resolve(null);
-        img.src = "/coyn-booster-face-coin.png";
+        img.src = "/coyn-booster-mascot.png";
       });
 
       if (coinImg) {
@@ -169,25 +169,25 @@ export function TargetHitCertificate({
       <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-red-500/50 bg-gradient-to-b from-[#24090f] via-[#10070a] to-[#060608] p-6 text-center shadow-[0_32px_90px_-24px_rgba(220,38,38,0.65)]">
         {/* Decorative supporting coin backdrop */}
         <img
-          src="/coyn-booster-face-coin.png"
+          src="/coyn-booster-mascot.png"
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute -left-8 top-12 h-32 w-32 opacity-[0.13] blur-[0.5px]"
         />
         <img
-          src="/coyn-booster-face-coin.png"
+          src="/coyn-booster-mascot.png"
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute -right-8 top-16 h-36 w-36 opacity-[0.13] blur-[0.5px]"
         />
         <img
-          src="/coyn-booster-face-coin.png"
+          src="/coyn-booster-mascot.png"
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute bottom-12 left-8 h-24 w-24 opacity-[0.09]"
         />
         <img
-          src="/coyn-booster-face-coin.png"
+          src="/coyn-booster-mascot.png"
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute bottom-10 right-8 h-24 w-24 opacity-[0.09]"
@@ -204,7 +204,7 @@ export function TargetHitCertificate({
 
         <div className="relative z-10 flex flex-col items-center">
           <img
-            src="/coyn-booster-face-coin.png"
+            src="/coyn-booster-mascot.png"
             alt="Coyn Booster logo"
             className="h-16 w-16 rounded-full border-2 border-red-500/60 shadow-[0_0_28px_rgba(239,68,68,0.65)]"
           />

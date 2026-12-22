@@ -1,0 +1,9 @@
+Coyn Booster | Windows 10 / Windows Server | existing Exness DEMO installation only
+
+1. Deploy the matching website first. Stop website scanning. Check MT5 positions and orders before shutting down: no local trailing while the worker is off. Update when flat. Do not delete the old installation or journals.
+2. In the running Windows worker press Ctrl+C. Extract the entire ZIP. Double-click UPDATE-WORKER.cmd. Wait for UPDATE COMPLETE. No reinstall, token, or password change.
+3. With your bound demo terminal open, run START-DEMO.cmd. Type YES only to allow demo orders and protective updates. Enter a local limit from 1 to 6. Start with 1. Leave this window running. If Windows blocks scripts, do not disable security controls; use your existing approved PowerShell launcher for single-ticket mode.
+4. Look for TRAIL=READY. In Administration > Robot choose Standard for single-ticket scalping, or HFT Tick Mode for demo tick breakout bursts. Save your max orders. Use Start bot only after reviewing risk and news. Existing repeat setting is preserved. Stop blocks new dispatch; it does not flatten trades or revoke an in-flight permit.
+5. Watch the S/L field in MT5. WATCHING means not locked. TRAIL VERIFIED indicates the terminal returned the new stop; LOCKED means a stop beyond estimated costs was observed. REJECTED, UNAVAILABLE, UNVERIFIED or STALE: check the trade directly. Do not assume profit is protected. Slippage, gaps and fees can still cause a loss.
+
+Burst: current closed M1 strategy plus fresh quote beyond last five bars. Samples about every 50 ms for up to 650 ms per authorized evaluation; gaps between evaluations. One group at a time, hedging required for multiple tickets. Total approved volume is split, not multiplied. A 0.01 total at 0.01 minimum means one ticket. Each has independent SL/TP. No mass close, no resting pending orders. Wait for verified full closure before repeat. No live trading. Local simulated tests only.

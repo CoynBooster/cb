@@ -149,7 +149,7 @@ async function renderCertificate(cert: CertificateData): Promise<HTMLCanvasEleme
   // Exactly one brand logo, shared with navigation and authentication.
   const cx = width / 2;
   const logo = new Image();
-  logo.src = `${import.meta.env.BASE_URL}coyn-booster-mark.svg`;
+  logo.src = `${import.meta.env.BASE_URL}coyn-booster-mascot.png`;
   await logo.decode();
   ctx.drawImage(logo, cx - 58, 84, 116, 116);
 

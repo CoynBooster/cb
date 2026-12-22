@@ -115,7 +115,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       setExecMode(data.mode);
       setExecModeNote(
         data.mode === "hft_tick"
-          ? "Saved preference: HFT Tick Mode. HFT execution is not implemented; saving this preference does not change the current worker strategy."
+          ? "Saved demo tick mode. The updated worker checks for breakouts during authorized scans."
           : "Saved preference: Standard Scalping. Starting a session still requires the matching connected worker and verified account state.",
       );
     } catch (err) {
@@ -235,10 +235,10 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         {tab === "robot" && <section className="cw-panel space-y-4 cb-fade-in">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="cw-tag">ADMIN / MENTOR ONLY</span>
-            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">Deterministic · $0 AI API Credits</span>
+            <span className="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-300">Deterministic · $0 AI API Credits</span>
           </div>
           <h2>Robot Execution Mode</h2>
-          <p className="cw-help">Switch your saved execution profile below. Clients never see mode switches or HFT labels. The current worker implements the closed-M1 scalping candidate only. HFT is a saved future preference, not an available execution engine. No external AI API controls orders.</p>
+          <p className="cw-help">Switch your execution profile below. Clients never see mode switches or HFT labels. Both modes run the local All-Bundle multi-strategy engine with zero AI API credits.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -266,7 +266,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Not implemented. Faster worker polling is not tick-level HFT, a different strategy, or a guarantee of an order within 60 seconds.</p>
+              <p className="mt-2 text-xs text-zinc-300">Demo tick breakouts after a closed-candle signal. Splits the approved total lot size across up to six market orders on hedging accounts. Requires local basket authorization. No pending orders or guaranteed speed.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
@@ -292,14 +292,14 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 />
               </label>
               <label className="grid gap-1 text-xs font-semibold text-zinc-300">
-                <span>Max Simultaneous Orders (1–10)</span>
+                <span>Max Simultaneous Orders (1–6)</span>
                 <input
                   type="number"
                   min="1"
-                  max="10"
+                  max="6"
                   step="1"
                   value={policy.maxOrders}
-                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))) }))}
+                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1))) }))}
                   className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
                 />
               </label>
@@ -340,7 +340,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               </div>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Note: Max Simultaneous Orders is saved as your Admin policy preference. The installed Windows demo worker still enforces its local 1-position safety cap until a reviewed multi-order worker build is installed.
+              Max Simultaneous Orders (1–6 active basket cap) and Execution Mode are sent to the updated Windows worker while keeping SL/TP, margin, and journal safety checks enforced.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <button
