@@ -528,8 +528,6 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
           </div>
         </section>
 
-        <CertificateShowcase />
-
         <footer className="mt-12 space-y-6 border-t border-white/10 pt-7 text-xs text-zinc-400">
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
             <div className="space-y-2.5">

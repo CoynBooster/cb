@@ -23,6 +23,8 @@ export interface RobotConfig {
   dailyLossPercent: number;
   maxDrawdownPercent: number;
   maxSpreadPoints: number;
+  sessionProfitTargetUsd?: number | null;
+  scanCadenceMinutes?: number;
   sessionWindow: "all_sessions" | "london_ny" | "london" | "new_york";
 }
 
@@ -38,6 +40,8 @@ export const DEFAULT_ROBOTS: RobotConfig[] = [
     dailyLossPercent: 2,
     maxDrawdownPercent: 5,
     maxSpreadPoints: 30,
+    sessionProfitTargetUsd: null,
+    scanCadenceMinutes: 1,
     sessionWindow: "all_sessions",
   },
 ];
@@ -104,6 +108,12 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
 
   function handleSave() {
     const clampedLot = Math.min(1, Math.max(0.01, Number(draft.lotSize) || 0.01));
+    const rawTarget = draft.sessionProfitTargetUsd;
+    const cleanTarget =
+      rawTarget !== null && rawTarget !== undefined && Number.isFinite(Number(rawTarget)) && Number(rawTarget) > 0
+        ? Number(Number(rawTarget).toFixed(2))
+        : null;
+    const cleanCadence = Math.min(5, Math.max(1, Math.round(Number(draft.scanCadenceMinutes) || 1)));
     const cleaned: RobotConfig = {
       ...draft,
       lotSize: Number(clampedLot.toFixed(2)),
@@ -111,6 +121,8 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
       dailyLossPercent: Math.min(10, Math.max(0.5, Number(draft.dailyLossPercent) || 2)),
       maxDrawdownPercent: Math.min(20, Math.max(1, Number(draft.maxDrawdownPercent) || 5)),
       maxSpreadPoints: Math.min(200, Math.max(5, Math.round(draft.maxSpreadPoints) || 30)),
+      sessionProfitTargetUsd: cleanTarget,
+      scanCadenceMinutes: cleanCadence,
     };
     const isHighRisk =
       cleaned.lotSize > 0.01 ||
@@ -436,52 +448,97 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
                   )}
 
                   {key === "risk" && (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Daily loss limit (%)
-                        <input
-                          type="number"
-                          min={0.5}
-                          max={10}
-                          step={0.5}
-                          disabled={lockedByRunning}
-                          value={draft.dailyLossPercent}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, dailyLossPercent: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Max drawdown (%)
-                        <input
-                          type="number"
-                          min={1}
-                          max={20}
-                          step={0.5}
-                          disabled={lockedByRunning}
-                          value={draft.maxDrawdownPercent}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, maxDrawdownPercent: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-zinc-300">
-                        Max spread (points)
-                        <input
-                          type="number"
-                          min={5}
-                          max={200}
-                          step={5}
-                          disabled={lockedByRunning}
-                          value={draft.maxSpreadPoints}
-                          onChange={(e) =>
-                            setDraft((p) => ({ ...p, maxSpreadPoints: Number(e.target.value) }))
-                          }
-                          className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
-                        />
-                      </label>
+                    <div className="space-y-4">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Daily loss limit (%)
+                          <input
+                            type="number"
+                            min={0.5}
+                            max={10}
+                            step={0.5}
+                            disabled={lockedByRunning}
+                            value={draft.dailyLossPercent}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, dailyLossPercent: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Max drawdown (%)
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            step={0.5}
+                            disabled={lockedByRunning}
+                            value={draft.maxDrawdownPercent}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, maxDrawdownPercent: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Max spread (points)
+                          <input
+                            type="number"
+                            min={5}
+                            max={200}
+                            step={5}
+                            disabled={lockedByRunning}
+                            value={draft.maxSpreadPoints}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, maxSpreadPoints: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Session profit target (USD · optional)
+                          <input
+                            type="number"
+                            min={0}
+                            step={5}
+                            disabled={lockedByRunning}
+                            placeholder="No limit (keep trading)"
+                            value={draft.sessionProfitTargetUsd ?? ""}
+                            onChange={(e) =>
+                              setDraft((p) => ({
+                                ...p,
+                                sessionProfitTargetUsd:
+                                  e.target.value === "" ? null : Number(e.target.value),
+                              }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                          <span className="text-[11px] text-zinc-500">
+                            Leave blank to keep trading; set a target to pause new entries once reached.
+                          </span>
+                        </label>
+                        <label className="grid gap-1 text-xs text-zinc-300">
+                          Scan cadence (minutes · min 1m)
+                          <input
+                            type="number"
+                            min={1}
+                            max={5}
+                            step={1}
+                            disabled={lockedByRunning}
+                            value={draft.scanCadenceMinutes ?? 1}
+                            onChange={(e) =>
+                              setDraft((p) => ({ ...p, scanCadenceMinutes: Number(e.target.value) }))
+                            }
+                            className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                          />
+                          <span className="text-[11px] text-zinc-500">
+                            1-minute closed-candle scanning. Optional BYO AI wakes up only on live setups &amp; re-entries.
+                          </span>
+                        </label>
+                      </div>
                     </div>
                   )}
 

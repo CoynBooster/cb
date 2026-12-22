@@ -19,9 +19,9 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
     <button className="cw-secondary" onClick={() => void refresh()}>Refresh AI status</button>
     {error && <p className="cw-notice" role="status">{error}</p>}
     <div className="mt-6 rounded-xl border border-white/10 bg-black/40 p-4">
-      <h3 className="text-sm font-semibold text-white">Bring Your Own AI Key (Optional)</h3>
+      <h3 className="text-sm font-semibold text-white">Bring Your Own AI Key (On-Demand Wake-Up)</h3>
       <p className="mt-1 text-xs leading-5 text-zinc-400">
-        Coyn Booster&apos;s 6-family price-action confluence runs locally at $0 AI credits by default. If you want to plug in your own AI model for enhanced contextual analysis, add these environment variables in Replit Secrets or Render Environment:
+        Coyn Booster&apos;s 6-family price-action confluence scans every 1-minute closed candle locally at $0 AI cost. When you configure your own AI key, it stays idle between setups and wakes up only when a live setup or re-entry opportunity forms — sizing within your equity, free margin, lot cap, and daily drawdown limits.
       </p>
       <ul className="mt-2.5 space-y-1 font-mono text-[11px] text-zinc-300">
         <li>TRADING_AI_PROVIDER (e.g. openai, openrouter, gemini)</li>

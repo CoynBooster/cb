@@ -145,18 +145,14 @@ export function MemberWorkspace({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [ownerAccess, setOwnerAccess] = useState(false);
 
-  // Robot list & selection
+  // Single unified robot configuration
   const [robots, setRobots] = useState<RobotConfig[]>(DEFAULT_ROBOTS);
   const [selectedRobotId, setSelectedRobotId] = useState<string>(DEFAULT_ROBOTS[0].id);
-  const [addingBot, setAddingBot] = useState(false);
-  const [newBotName, setNewBotName] = useState("");
-  const [newBotPair, setNewBotPair] = useState("XAUUSD");
 
   // Live worker state (for real Start / Stop & Logs)
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerNotice, setWorkerNotice] = useState("");
-  const [reviewed, setReviewed] = useState(false);
   const [clock, setClock] = useState(0);
 
   const connected = !preview && account.connected && account.bridgeLive;
@@ -274,38 +270,6 @@ export function MemberWorkspace({
     } finally {
       setWorkerBusy(false);
     }
-  }
-
-  function handleAddRobot(event: FormEvent) {
-    event.preventDefault();
-    const clean = newBotName.trim();
-    const pair = newBotPair.trim().toUpperCase() || "XAUUSD";
-    if (!clean) return;
-    const created: RobotConfig = {
-      id: `cb-bot-${Date.now()}`,
-      name: clean,
-      pairs: [pair],
-      brokerSymbol: pair,
-      maxOpenTrades: 1,
-      lotSize: 0.01,
-      tradeDirection: "buy_and_sell",
-      dailyLossPercent: 2,
-      maxDrawdownPercent: 5,
-      maxSpreadPoints: 35,
-      sessionWindow: "all_sessions",
-    };
-    const next = [...robots, created];
-    saveRobots(next);
-    setSelectedRobotId(created.id);
-    setNewBotName("");
-    setAddingBot(false);
-  }
-
-  function handleRemoveRobot(id: string) {
-    if (robots.length <= 1) return;
-    const next = robots.filter((r) => r.id !== id);
-    saveRobots(next);
-    if (selectedRobotId === id) setSelectedRobotId(next[0].id);
   }
 
   function handleSaveRobot(updated: RobotConfig) {
@@ -505,7 +469,8 @@ export function MemberWorkspace({
                           : "WORKER OFFLINE"}
                     </span>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-zinc-300">
-                      {selectedRobot.pairs.join(" · ")} · {selectedRobot.lotSize.toFixed(2)} lot
+                      {selectedRobot.pairs.join(" · ")} · {selectedRobot.lotSize.toFixed(2)} lot · {selectedRobot.scanCadenceMinutes ?? 1}m scan
+                      {selectedRobot.sessionProfitTargetUsd ? ` · Target $${selectedRobot.sessionProfitTargetUsd}` : ""}
                     </span>
                   </div>
 
@@ -794,6 +759,21 @@ export function MemberWorkspace({
                   </div>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
+
+                <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e0e12] p-4 text-left opacity-80">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.06] text-zinc-300">
+                      <FileText className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">Session Certificates</p>
+                      <p className="text-xs text-zinc-400">Downloadable session P&amp;L summaries</p>
+                    </div>
+                  </div>
+                  <span className="rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-red-300">
+                    Coming Soon
+                  </span>
+                </div>
 
                 {ownerAccess && (
                   <a
