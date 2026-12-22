@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
-import appCss from "../styles.css?inline";
+import appCss from "../styles.css?url";
 import { reportClientError } from "../lib/error-reporting";
 import { SiteAuthProvider } from "@/components/cb/SiteAuth";
 
@@ -83,7 +83,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-
+      { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/coyn-booster-mark.svg", type: "image/svg+xml" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=cb1" },
       { rel: "manifest", href: "/site.webmanifest" },
@@ -104,10 +104,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootShell({ children }: { children: ReactNode }) {
   const preview = useRouterState({ select: (s) => s.location.pathname === "/preview" });
   return (
-    <html lang="en" className="dark">
-      <head>
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head suppressHydrationWarning>
         <HeadContent />
-        <style data-coyn-global-styles dangerouslySetInnerHTML={{ __html: appCss }} />
       </head>
       <body style={{ margin: 0, background: "#050505", color: "#fff", minHeight: "100dvh" }}>
         {preview ? children : <SiteAuthProvider>{children}</SiteAuthProvider>}
