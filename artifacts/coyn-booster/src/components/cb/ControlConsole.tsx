@@ -14,12 +14,11 @@ import "./workspace.css";
 type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "connection";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "robot", label: "Robot & Modes", icon: Bot },
-  { id: "connection", label: "VPS & MT5 Setup", icon: Settings },
-  { id: "members", label: "Users & Access", icon: Users },
-  { id: "plans", label: "Subscriptions", icon: CreditCard },
+  { id: "connection", label: "VPS & Tokens", icon: Settings },
+  { id: "members", label: "Users & Site", icon: Users },
+  { id: "robot", label: "Robot Modes", icon: Bot },
+  { id: "plans", label: "Plans", icon: CreditCard },
   { id: "support", label: "Support", icon: LifeBuoy },
-  { id: "ai", label: "AI Usage", icon: Activity },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
 type ExecutionMode = "standard_scalping" | "hft_tick";
@@ -89,7 +88,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     <aside className={`cw-sidebar ${menu ? "cw-sidebar-open" : ""}`}>
       <div className="cw-brand"><CBMark compact /><div><strong>COYN BOOSTER</strong><span>ADMIN &amp; MENTOR PORTAL</span></div><button className="cw-mobile-close" aria-label="Close control navigation" onClick={() => setMenu(false)}><X size={20} /></button></div>
       <p className="cw-nav-label">ADMINISTRATION</p><nav aria-label="Control navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} aria-current={tab === id ? "page" : undefined} className={tab === id ? "cw-nav-active" : ""} onClick={() => { selectTab(id); setMenu(false); setError(""); window.scrollTo(0, 0); }}><Icon size={18} />{label}</button>)}</nav>
-      <div className="cw-sidebar-bottom"><p className="cw-nav-label">YOUR MEMBER WORKSPACE</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-secondary cw-full">My dashboard</Link><Link to="/ea" preload="intent" className="cw-secondary cw-full">Trading bot · Start / Stop</Link><Link to="/settings" preload="intent" className="cw-secondary cw-full">Settings & profile</Link></div><p className="cw-help">Administrator access has no subscription charge. Trading execution and provider usage still have their own limits.</p></div>
+      <div className="cw-sidebar-bottom"><p className="cw-nav-label">YOUR BOT</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-primary cw-full">Open Bot Dashboard</Link></div><p className="cw-help">Administrator access has no subscription charge.</p></div>
     </aside>{menu && <button className="cw-scrim" aria-label="Close control overlay" onClick={() => setMenu(false)} />}
     <div className="cw-main"><header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open control navigation" onClick={() => setMenu(true)}><Menu size={20} /></button><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-tag">{preview ? "LAYOUT PREVIEW" : "ADMIN ACCESS"}</span><AccountActions preview={preview} /></div></header>
       <main className="cw-content">{preview && <div className="cw-banner">Layout preview only. No account data or admin operations are available.</div>}
@@ -152,12 +151,12 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         {tab === "ai" && <TradingAiStatus preview={preview} />}
         {tab === "connection" && <div className="space-y-5 cb-fade-in">
           <section className="cw-panel">
-            <h2>Quick Connection Summary</h2>
-            <p className="cw-help">Your Windows VPS worker and MT5 monitor settings are kept safely below. Nothing has been removed — open the section you need whenever you want to update tokens or reconnect.</p>
+            <h2>Your VPS &amp; MQ5 Tokens (Safe &amp; Preserved)</h2>
+            <p className="cw-help">Your existing tokens in the database are <strong>never deleted</strong> by website updates. If your Python Windows VPS worker is already connected, you do <strong>not</strong> need to generate a new MQ5 token — only generate a new token if you want to rotate credentials.</p>
           </section>
           <VpsConnection preview={preview} />
-          <details className="cw-panel">
-            <summary className="cursor-pointer font-semibold text-white">Advanced MT5 Chart Monitor &amp; WebRequest Setup (Safe Storage)</summary>
+          <details className="cw-panel" open>
+            <summary className="cursor-pointer font-semibold text-white">Optional: MQ5 Chart Monitor Token &amp; WebRequest Setup</summary>
             <div className="mt-4 space-y-5">
               <AdminMonitorSetup preview={preview} />
               <div className="border-t border-white/10 pt-4">
