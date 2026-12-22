@@ -1,4 +1,4 @@
-modules = ["nodejs-20", "python-3.12", "web"]
+modules = ["python-3.12", "web", "nodejs-24"]
 
 [deployment]
 router = "application"
@@ -9,7 +9,7 @@ args = ["pnpm", "store", "prune"]
 env = { "CI" = "true" }
 
 [workflows]
-runButton = "Project"
+runButton = "artifacts/coyn-booster: web"
 
 [agent]
 stack = "PNPM_WORKSPACE"
