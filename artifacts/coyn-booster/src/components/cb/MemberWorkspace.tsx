@@ -1,29 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  Activity,
-  Bot,
-  ChevronRight,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleHelp,
-  Database,
-  FileText,
-  Home,
-  LayoutDashboard,
-  Link2,
+  CreditCard,
+  Eye,
   Menu,
-  Play,
-  Plus,
-  Radio,
   RefreshCw,
-  ScanLine,
-  Settings,
-  Settings2,
   ShieldCheck,
-  SlidersHorizontal,
-  Square,
-  Trash2,
-  Wifi,
-  WifiOff,
+  User,
   X,
+  Zap,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { CBMark } from "./shared";
@@ -31,20 +20,19 @@ import { AnimatedMascot } from "./AnimatedMascot";
 import { CBSupportQuickActions } from "./SocialLinks";
 import { memberFetch } from "./SiteAuth";
 import type { ClientBotState } from "./CBMemberPages";
-import { ExnessConnectionFlow } from "./ExnessConnectionFlow";
-import { LiveMarketScanner } from "./LiveMarketScanner";
-import { DEFAULT_ROBOTS, RobotSettingsPanel, type RobotConfig } from "./RobotSettingsPanel";
-import { RobotLogsPanel, type WorkerCommandLog } from "./RobotLogsPanel";
+import type { WorkerCommandLog } from "./RobotLogsPanel";
 import "./workspace.css";
 
 export type WorkspaceSection =
   | "dashboard"
+  | "plans"
+  | "support"
+  | "account"
   | "connection"
   | "scanner"
   | "bot"
   | "logs"
   | "settings"
-  | "support"
   | "certificates";
 
 type WorkerState = {
@@ -68,14 +56,44 @@ type WorkerState = {
   commands: WorkerCommandLog[];
 };
 
-const desktopNav = [
-  { id: "dashboard", label: "Robot Home", icon: Home },
-  { id: "connection", label: "MetaTrader", icon: Database },
-  { id: "scanner", label: "Live Scanner", icon: ScanLine },
-  { id: "bot", label: "Bot Settings", icon: SlidersHorizontal },
-  { id: "logs", label: "Trading Logs", icon: FileText },
-  { id: "settings", label: "Settings", icon: Settings },
+type BillingState = {
+  plan: {
+    tier: "free" | "pro";
+    trialRemainingSeconds: number;
+    trialLimitSeconds: number;
+    trialCreditsRemaining: number;
+    trialCreditsTotal: number;
+    trialCooldownUntil: string | null;
+    trialExhausted: boolean;
+    canRunBot: boolean;
+    blockReason: string | null;
+  };
+  controls: {
+    subscriptionsPaused: boolean;
+    freeTrialEnabled: boolean;
+    freeTrialMinutes: number;
+    freeTrialCooldownHours: number;
+  };
+  plans: {
+    id: "lite" | "pro" | "unlimited";
+    name: string;
+    priceUsd: number;
+    priceZar: number;
+    durationLabel: string;
+    billingCurrency: string;
+    popular?: boolean;
+  }[];
+};
+
+const BROKERS = ["Exness", "XM", "Deriv", "IC Markets", "FBS", "Other"] as const;
+const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US30", "USTEC"] as const;
+const LOT_SIZES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0] as const;
+
+const navItems = [
+  { id: "dashboard", label: "Bot", icon: Zap },
+  { id: "plans", label: "Plans", icon: CreditCard },
   { id: "support", label: "Support", icon: CircleHelp },
+  { id: "account", label: "Account", icon: User },
 ] as const;
 
 export const disconnectedWorkspaceState: ClientBotState = {
@@ -120,15 +138,11 @@ type Props = {
 
 const api = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/cb${path}`;
 
-function loadRobots(userId: string): RobotConfig[] {
-  try {
-    const raw = window.localStorage.getItem(`cb-robots-v1:${userId}`);
-    if (!raw) return DEFAULT_ROBOTS;
-    const parsed = JSON.parse(raw) as RobotConfig[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_ROBOTS;
-  } catch {
-    return DEFAULT_ROBOTS;
-  }
+function normalizeSection(raw?: WorkspaceSection): "dashboard" | "plans" | "support" | "account" {
+  if (raw === "plans") return "plans";
+  if (raw === "support") return "support";
+  if (raw === "account" || raw === "settings") return "account";
+  return "dashboard";
 }
 
 export function MemberWorkspace({
@@ -141,104 +155,89 @@ export function MemberWorkspace({
   onManageAccount,
 }: Props) {
   const account = state ?? disconnectedWorkspaceState;
-  const [section, setSection] = useState<WorkspaceSection>(initialSection);
+  const [section, setSection] = useState<"dashboard" | "plans" | "support" | "account">(
+    normalizeSection(initialSection),
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [ownerAccess, setOwnerAccess] = useState(false);
 
-  // Single unified robot configuration
-  const [robots, setRobots] = useState<RobotConfig[]>(DEFAULT_ROBOTS);
-  const [selectedRobotId, setSelectedRobotId] = useState<string>(DEFAULT_ROBOTS[0].id);
+  // Single-page MT5 form fields
+  const [broker, setBroker] = useState<string>("Exness");
+  const [login, setLogin] = useState<string>(account.accountNumber || "");
+  const [password, setPassword] = useState<string>("");
+  const [server, setServer] = useState<string>(account.server || "");
+  const [symbol, setSymbol] = useState<string>(account.activeSymbol || "XAUUSD");
+  const [lotSize, setLotSize] = useState<number>(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01);
+  const [passwordReady, setPasswordReady] = useState(false);
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectMsg, setConnectMsg] = useState("");
+  const [showAccountInfo, setShowAccountInfo] = useState(false);
+  const [riskModalOpen, setRiskModalOpen] = useState(false);
 
-  // Live worker state (for real Start / Stop & Logs)
+  // Live worker & billing state
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerNotice, setWorkerNotice] = useState("");
   const [clock, setClock] = useState(0);
-  const [billing, setBilling] = useState<{
-    plan: {
-      tier: "free" | "pro";
-      trialRemainingSeconds: number;
-      trialLimitSeconds: number;
-      trialCreditsRemaining: number;
-      trialCreditsTotal: number;
-      trialCooldownUntil: string | null;
-      trialExhausted: boolean;
-      canRunBot: boolean;
-      blockReason: string | null;
-    };
-    controls: {
-      subscriptionsPaused: boolean;
-      freeTrialEnabled: boolean;
-      freeTrialMinutes: number;
-      freeTrialCooldownHours: number;
-    };
-    plans: {
-      id: "lite" | "pro" | "unlimited";
-      name: string;
-      priceUsd: number;
-      priceZar: number;
-      durationLabel: string;
-      billingCurrency: string;
-      popular?: boolean;
-    }[];
-  } | null>(null);
+  const [billing, setBilling] = useState<BillingState | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState("");
+
+  useEffect(() => {
+    if (account.accountNumber) setLogin(account.accountNumber);
+    if (account.server) setServer(account.server);
+    if (account.activeSymbol) setSymbol(account.activeSymbol);
+  }, [account.accountNumber, account.server, account.activeSymbol]);
+
+  useEffect(() => {
+    try {
+      const savedLot = window.localStorage.getItem(`cb-lot-v1:${user.id}`);
+      const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
+      const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
+      if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) setLotSize(Number(savedLot));
+      if (savedSym) setSymbol(savedSym);
+      if (savedBroker) setBroker(savedBroker);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [user.id]);
+
+  function updateLot(next: number) {
+    setLotSize(next);
+    try {
+      window.localStorage.setItem(`cb-lot-v1:${user.id}`, String(next));
+    } catch {
+      // ignore
+    }
+  }
+
+  function updateSymbol(next: string) {
+    setSymbol(next);
+    try {
+      window.localStorage.setItem(`cb-sym-v1:${user.id}`, next);
+    } catch {
+      // ignore
+    }
+  }
+
+  function updateBroker(next: string) {
+    setBroker(next);
+    try {
+      window.localStorage.setItem(`cb-broker-v1:${user.id}`, next);
+    } catch {
+      // ignore
+    }
+  }
 
   const refreshBilling = useCallback(async () => {
     if (preview) return;
     try {
       const r = await memberFetch(api("/billing/status"));
       if (r.ok) setBilling(await r.json());
-    } catch { /* Non-fatal if billing endpoint is momentarily unreachable. */ }
-  }, [preview]);
-
-  async function startProCheckout(planId: "lite" | "pro" | "unlimited" = "pro") {
-    if (preview) return;
-    setCheckoutBusy(planId);
-    setCheckoutError("");
-    try {
-      const r = await memberFetch(api("/billing/checkout"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ planId }),
-      });
-      const data = await r.json();
-      if (!r.ok || !data.authorizationUrl) throw new Error(data.error || "Could not start Paystack ZAR checkout.");
-      window.location.href = data.authorizationUrl;
-    } catch (err) {
-      setCheckoutError(err instanceof Error ? err.message : "Could not start Paystack checkout.");
-      setCheckoutBusy(null);
-    }
-  }
-
-  function formatCooldown(untilIso: string | null): string | null {
-    if (!untilIso) return null;
-    const diff = Math.max(0, Math.floor((Date.parse(untilIso) - clock) / 1000));
-    if (diff <= 0) return "Resetting now...";
-    const h = Math.floor(diff / 3600);
-    const m = Math.floor((diff % 3600) / 60);
-    const s = diff % 60;
-    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
-  }
-
-  const connected = !preview && account.connected && account.bridgeLive;
-  const selectedRobot = robots.find((r) => r.id === selectedRobotId) ?? robots[0];
-
-  useEffect(() => {
-    const stored = loadRobots(user.id);
-    setRobots(stored);
-    setSelectedRobotId((prev) => (stored.some((r) => r.id === prev) ? prev : stored[0].id));
-  }, [user.id]);
-
-  function saveRobots(next: RobotConfig[]) {
-    setRobots(next);
-    try {
-      window.localStorage.setItem(`cb-robots-v1:${user.id}`, JSON.stringify(next));
     } catch {
-      // ignore storage quota
+      // non-fatal
     }
-  }
+  }, [preview]);
 
   const refreshWorker = useCallback(async () => {
     if (preview) return;
@@ -274,17 +273,18 @@ export function MemberWorkspace({
         if (active) setOwnerAccess(["owner", "admin"].includes(value.role));
       })
       .catch(() => {});
+    memberFetch(api("/client/connection-options"))
+      .then((r) => r.json())
+      .then((value) => {
+        if (active) setPasswordReady(value.passwordVerificationConfigured === true);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, [preview, user.id]);
 
-  const go = (next: WorkspaceSection) => {
-    setSection(next);
-    setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: "auto" });
-  };
-
+  const connected = !preview && account.connected && account.bridgeLive;
   const w = workerState?.worker;
   const report = w?.report;
   const workerOnline =
@@ -293,11 +293,14 @@ export function MemberWorkspace({
     clock - new Date(w!.received_at!).getTime() >= 0 &&
     clock - new Date(w!.received_at!).getTime() < 45000 &&
     report?.mt5Connected === true;
+  const isConnected = connected || workerOnline;
   const botRunning =
     workerState?.scanSession?.state === "scanning" &&
     Date.parse(workerState.scanSession.expires_at) > clock &&
     workerOnline;
   const workerCompatible = report?.capabilities?.includes("bounded-scan-v1") === true;
+  const isRealServer = /real/i.test(server) || account.isDemo === false;
+
   const canStartBot =
     !preview &&
     !workerBusy &&
@@ -305,8 +308,88 @@ export function MemberWorkspace({
     workerOnline &&
     workerCompatible &&
     Boolean(report?.localOrdersEnabled) &&
-    selectedRobot.lotSize >= 0.01 &&
-    selectedRobot.lotSize <= 1;
+    lotSize >= 0.01 &&
+    lotSize <= 1;
+
+  function formatCooldown(untilIso: string | null): string | null {
+    if (!untilIso) return null;
+    const diff = Math.max(0, Math.floor((Date.parse(untilIso) - clock) / 1000));
+    if (diff <= 0) return "Resetting now...";
+    const h = Math.floor(diff / 3600);
+    const m = Math.floor((diff % 3600) / 60);
+    const s = diff % 60;
+    return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+  }
+
+  async function startProCheckout(planId: "lite" | "pro" | "unlimited" = "pro") {
+    if (preview) return;
+    setCheckoutBusy(planId);
+    setCheckoutError("");
+    try {
+      const r = await memberFetch(api("/billing/checkout"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data.authorizationUrl) throw new Error(data.error || "Could not start Paystack ZAR checkout.");
+      window.location.href = data.authorizationUrl;
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : "Could not start Paystack checkout.");
+      setCheckoutBusy(null);
+    }
+  }
+
+  async function handleConnectOrRefresh(event: FormEvent) {
+    event.preventDefault();
+    if (preview) {
+      setConnectMsg("Preview mode: sign in to connect your live MT5 account.");
+      return;
+    }
+    setConnectBusy(true);
+    setConnectMsg("");
+    try {
+      // If user typed a password and password verification is configured, verify via Windows MT5
+      if (password.trim() && passwordReady) {
+        const res = await memberFetch(api("/client/connect"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify({
+            broker: broker.toLowerCase(),
+            accountId: login.trim(),
+            password,
+            server: server.trim(),
+            symbol: symbol.trim(),
+            accountMode: isRealServer ? "real" : "demo",
+          }),
+        });
+        const data = await res.json();
+        setPassword("");
+        if (!res.ok || data.verified !== true) {
+          throw new Error(data.error || "Could not verify MT5 credentials.");
+        }
+        setConnectMsg(`MT5 account verified (${data.specifications?.symbol || symbol}). Ready to start.`);
+      } else {
+        // Refresh existing MT5 & VPS worker connection without wiping saved tokens
+        const stateRes = await memberFetch(api("/client/state"), { signal: AbortSignal.timeout(10000) });
+        const stateData = await stateRes.json();
+        if (stateRes.ok) onStateUpdated?.(stateData);
+        await refreshWorker();
+        setPassword("");
+        setConnectMsg(
+          workerOnline || stateData.bridgeLive
+            ? "Connected ✓ Your MT5 account and VPS worker are online."
+            : "Waiting for your Windows VPS worker to report MT5=connected. Existing tokens stay untouched.",
+        );
+      }
+    } catch (err) {
+      setPassword("");
+      setConnectMsg(err instanceof Error ? err.message : "Connection check failed. Please try again.");
+    } finally {
+      setConnectBusy(false);
+    }
+  }
 
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
@@ -322,7 +405,7 @@ export function MemberWorkspace({
         body: JSON.stringify(
           kind === "session"
             ? {
-                requestedLots: selectedRobot.lotSize,
+                requestedLots: lotSize,
                 confirmDemo: true,
                 sessionAndNewsReviewed: true,
               }
@@ -331,7 +414,7 @@ export function MemberWorkspace({
       });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
-      setWorkerNotice(v.notice || "Request accepted; waiting for worker acknowledgment.");
+      setWorkerNotice(v.notice || (kind === "session" ? "Bot started — analysing market." : "Bot stopped."));
       await refreshWorker();
     } catch (err) {
       setWorkerNotice(err instanceof Error ? err.message : "Worker command failed.");
@@ -340,26 +423,45 @@ export function MemberWorkspace({
     }
   }
 
-  function handleSaveRobot(updated: RobotConfig) {
-    const next = robots.map((r) => (r.id === updated.id ? updated : r));
-    saveRobots(next);
+  function handleBotToggle() {
+    if (workerBusy || preview) return;
+    if (botRunning) {
+      void triggerBot("stop");
+      return;
+    }
+    if (!canStartBot) {
+      setWorkerNotice(
+        !workerOnline
+          ? "Connect your Windows VPS worker first (wait for MT5=connected)."
+          : !workerCompatible
+            ? "Update outbound_worker.py on your Windows VPS to enable Start."
+            : !report?.localOrdersEnabled
+              ? "Start your VPS worker with -AllowOneShotDemoOrders to arm trading."
+              : "Check your lot size (0.01 – 1.00) and try again.",
+      );
+      return;
+    }
+    if (lotSize >= 0.1) {
+      setRiskModalOpen(true);
+      return;
+    }
+    void triggerBot("session");
   }
 
-  const money = (value: number | null) =>
-    connected && value !== null && Number.isFinite(value)
-      ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${account.currency ?? ""}`
-      : "—";
+  const go = (next: "dashboard" | "plans" | "support" | "account") => {
+    setSection(next);
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
 
-  const activeNavTab =
-    section === "connection"
-      ? "connection"
-      : section === "settings" || section === "support"
-        ? "settings"
-        : "dashboard";
+  const money = (value: number | null) =>
+    isConnected && value !== null && Number.isFinite(value)
+      ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${account.currency ?? "USD"}`
+      : "—";
 
   return (
     <div className="cw-shell cw-theme-red">
-      {/* Desktop Sidebar */}
+      {/* Clean Minimal Sidebar (4 items only — zero duplicates) */}
       <aside
         className={`cw-sidebar ${mobileOpen ? "cw-sidebar-open" : ""}`}
         aria-label="Workspace navigation"
@@ -367,7 +469,7 @@ export function MemberWorkspace({
         <div className="cw-brand">
           <CBMark compact />
           <div>
-            <strong>COYN BOOSTER</strong>
+            <strong className="whitespace-nowrap">COYN BOOSTER</strong>
           </div>
           <button
             className="cw-mobile-close"
@@ -378,9 +480,9 @@ export function MemberWorkspace({
           </button>
         </div>
 
-        <p className="cw-nav-label">CONTROL</p>
+        <p className="cw-nav-label">MENU</p>
         <nav aria-label="Main navigation">
-          {desktopNav.map(({ id, label, icon: Icon }) => (
+          {navItems.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -390,12 +492,11 @@ export function MemberWorkspace({
             >
               <Icon size={17} />
               <span>{label}</span>
-              {id === "scanner" && <i className="cw-nav-dot" />}
             </button>
           ))}
           {ownerAccess && (
             <a href="/cb-control-10111-no-access" className="cw-secondary mt-3 text-center">
-              Administration
+              Admin Portal
             </a>
           )}
         </nav>
@@ -403,19 +504,9 @@ export function MemberWorkspace({
         <div className="cw-sidebar-bottom">
           <div className="cw-preview-card">
             <ShieldCheck size={16} />
-            <strong>Demo Protected</strong>
-            <p>Real-money automation stays locked until demo validation passes.</p>
+            <strong>{isRealServer ? "Real Server Entered" : "Demo Protected"}</strong>
+            <p>Demo execution runs live now; real-money automation stays locked until demo validation passes.</p>
           </div>
-          <button className="cw-account" onClick={() => go("settings")}>
-            <span className="cw-avatar">
-              {(user.displayName || "CB").slice(0, 2).toUpperCase()}
-            </span>
-            <span>
-              <strong>{user.displayName || "Member"}</strong>
-              <small>{preview ? "Preview mode" : user.email || "Signed in"}</small>
-            </span>
-            <ChevronRight size={15} />
-          </button>
         </div>
       </aside>
 
@@ -438,181 +529,335 @@ export function MemberWorkspace({
             >
               <Menu size={20} />
             </button>
-            <span className="hidden sm:inline">Coyn Booster</span>
-            <ChevronRight size={14} className="hidden sm:inline" />
-            <strong>
-              {section === "dashboard"
-                ? selectedRobot.name
-                : section === "connection"
-                  ? "MetaTrader · Exness"
-                  : section === "scanner"
-                    ? "Live Market Scanner"
-                    : section === "bot"
-                      ? "Bot Settings"
-                      : section === "logs"
-                        ? "Trading Logs"
-                        : section === "support"
-                          ? "Support"
-                          : "Settings"}
-            </strong>
+            <strong className="whitespace-nowrap">COYN BOOSTER</strong>
           </div>
 
           <div className="cw-topbar-right">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                connected || workerOnline
+                isConnected
                   ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                   : "border-red-500/35 bg-red-500/10 text-red-300"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  connected || workerOnline ? "bg-emerald-400" : "bg-red-400"
+                  isConnected ? "bg-emerald-400" : "bg-red-400"
                 }`}
               />
-              {botRunning
-                ? "Scanning"
-                : connected || workerOnline
-                  ? "MT5 Connected"
-                  : "MT5 Offline"}
+              {botRunning ? "BOT ON" : isConnected ? "CONNECTED ✓" : "OFFLINE"}
             </span>
             <AccountActions preview={preview} />
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-4xl px-4 pt-5 sm:px-7 sm:pt-7" id="workspace-content">
+        <main className="mx-auto w-full max-w-lg px-4 pt-5 sm:px-6 sm:pt-7" id="workspace-content">
           {preview && (
-            <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-950/25 p-3.5 text-xs leading-5 text-red-200">
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/25 p-3 text-xs text-red-200">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
               <p>
-                <strong>Development preview</strong> — interface navigation and layout only. Live MT5 connection and order commands require signing in.
+                <strong>Layout preview</strong> — sign in to connect your live MT5 account and run Coyn Booster.
               </p>
             </div>
           )}
 
-          {/* MAIN ROBOT HOME DASHBOARD */}
+          {/* SINGLE-PAGE ALL-IN-ONE BOT SCREEN */}
           {section === "dashboard" && (
-            <div className="space-y-6 cb-fade-in">
-              {/* Hero Robot Control Stage */}
-              <section className="relative overflow-hidden rounded-3xl border border-red-500/25 bg-gradient-to-b from-[#160a0d] via-[#0d0d11] to-[#09090c] px-5 py-7 text-center shadow-[0_24px_80px_-36px_rgba(220,38,38,0.45)] sm:px-8 sm:py-9">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-24 left-1/2 h-56 w-80 -translate-x-1/2 rounded-full bg-red-600/20 blur-3xl"
-                />
+            <div className="space-y-4 cb-fade-in">
+              {/* Brand & Connection Banner */}
+              <section className="rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-5 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.45)]">
+                <div className="flex flex-col items-center text-center">
+                  <AnimatedMascot variant="workspace" />
+                  <h1 className="mt-3 font-display text-xl font-black tracking-tight text-white">
+                    COYN BOOSTER
+                  </h1>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    Smart MT5 Connector · One-Page Bot
+                  </p>
+                </div>
 
-                <div className="relative flex flex-col items-center">
-                  {/* Robot Emblem */}
-                  <div className="relative grid place-items-center">
-                    <AnimatedMascot variant="workspace" />
+                {/* Status Bar */}
+                <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-black/55 px-4 py-3">
+                  <div className="flex items-center gap-2">
                     <span
-                      className={`absolute bottom-1 right-1 z-30 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
-                        botRunning
-                          ? "bg-emerald-400"
-                          : workerOnline || connected
-                            ? "bg-amber-400"
-                            : "bg-red-500"
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        isConnected
+                          ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.85)]"
+                          : "bg-red-500"
                       }`}
                     />
-                  </div>
-
-                  <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                    {selectedRobot.name}
-                  </h1>
-
-                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${
-                        botRunning
-                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-                          : workerOnline || connected
-                            ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                            : "border-red-500/35 bg-red-500/10 text-red-300"
-                      }`}
-                    >
-                      <Radio className="h-3 w-3" />
-                      {botRunning
-                        ? "SCANNING LIVE M1"
-                        : workerOnline || connected
-                          ? "CONNECTED · STOPPED"
-                          : "WORKER OFFLINE"}
-                    </span>
-                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-zinc-300">
-                      {selectedRobot.pairs.join(" · ")} · {selectedRobot.lotSize.toFixed(2)} lot · {selectedRobot.scanCadenceMinutes ?? 1}m scan
-                      {selectedRobot.sessionProfitTargetUsd ? ` · Target $${selectedRobot.sessionProfitTargetUsd}` : ""}
+                    <span className="text-xs font-extrabold tracking-wide text-white">
+                      {isConnected ? "CONNECTED ✓" : "WAITING FOR MT5"}
                     </span>
                   </div>
+                  <span className="font-mono text-[11px] text-zinc-400">
+                    {w?.symbol || symbol} · {isRealServer ? "Real" : "Demo"}
+                  </span>
+                </div>
 
-                  {/* Primary Action Dock: SETTINGS · START/STOP · LOGS */}
-                  <div className="mt-7 flex w-full max-w-sm items-center justify-between rounded-full border border-white/10 bg-black/75 px-5 py-2.5 backdrop-blur">
-                    <button
-                      type="button"
-                      onClick={() => go("bot")}
-                      className="flex flex-col items-center gap-1 px-2 py-1 text-zinc-300 transition hover:text-white"
+                {/* All-in-One Broker + MT5 Form */}
+                <form onSubmit={handleConnectOrRefresh} className="mt-4 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                      Broker
+                      <select
+                        value={broker}
+                        onChange={(e) => updateBroker(e.target.value)}
+                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                      >
+                        {BROKERS.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                      MT5 Login Number
+                      <input
+                        value={login}
+                        onChange={(e) => setLogin(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="e.g. 2709839"
+                        autoComplete="off"
+                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                    MT5 Password
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        passwordReady
+                          ? "Enter MT5 password to verify (never saved)"
+                          : "Optional — VPS worker already handles MT5 login"
+                      }
+                      autoComplete="off"
+                      className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                    />
+                  </label>
+
+                  <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                    Server
+                    <input
+                      value={server}
+                      onChange={(e) => setServer(e.target.value)}
+                      placeholder="e.g. Exness-MT5Trial10 or Exness-MT5Real"
+                      autoComplete="off"
+                      className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                    />
+                  </label>
+
+                  {/* Symbol & Lot Size side by side */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                      Symbol
+                      <select
+                        value={symbol}
+                        disabled={botRunning}
+                        onChange={(e) => updateSymbol(e.target.value)}
+                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
+                      >
+                        {SYMBOLS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                      Lot Size
+                      <select
+                        value={String(lotSize)}
+                        disabled={botRunning}
+                        onChange={(e) => updateLot(Number(e.target.value))}
+                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
+                      >
+                        {LOT_SIZES.map((l) => (
+                          <option key={l} value={String(l)}>
+                            {l.toFixed(2)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {/* Connect / Refresh Primary Button */}
+                  <button
+                    type="submit"
+                    disabled={connectBusy}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-red-600 text-xs font-extrabold uppercase tracking-wider text-white shadow-[0_10px_28px_-10px_rgba(239,68,68,0.85)] transition hover:bg-red-500 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${connectBusy ? "animate-spin" : ""}`} />
+                    {connectBusy
+                      ? "Checking MT5..."
+                      : isConnected
+                        ? "Connected · Refresh MT5"
+                        : "Connect MT5 Account"}
+                  </button>
+
+                  {connectMsg && (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-white/10 bg-black/60 px-3 py-2 text-xs text-zinc-200"
                     >
-                      <SlidersHorizontal className="h-5 w-5 text-red-400" />
-                      <span className="text-[10px] font-bold uppercase tracking-wider">Settings</span>
-                    </button>
+                      {connectMsg}
+                    </p>
+                  )}
+                </form>
 
-                    {botRunning ? (
+                {/* View Account Info Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setShowAccountInfo((prev) => !prev)}
+                  className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] text-xs font-semibold text-zinc-200 transition hover:border-red-500/45 hover:text-white"
+                >
+                  <Eye className="h-4 w-4 text-red-400" />
+                  View Account Info
+                  {showAccountInfo ? (
+                    <ChevronUp className="h-4 w-4 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-zinc-400" />
+                  )}
+                </button>
+
+                {showAccountInfo && (
+                  <div className="mt-3 space-y-3 rounded-2xl border border-white/10 bg-black/60 p-4">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {[
+                        ["Balance", money(account.balance)],
+                        ["Equity", money(account.equity)],
+                        ["Floating P&L", money(account.floatingProfit)],
+                        ["Open Trades", isConnected ? String(account.positions.length) : "—"],
+                      ].map(([label, val]) => (
+                        <div
+                          key={label}
+                          className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5"
+                        >
+                          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</p>
+                          <p className="mt-1 font-display text-sm font-bold text-white">{val}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {account.accountNumber && (
+                      <p className="font-mono text-[11px] text-zinc-400">
+                        Account: ••••{account.accountNumber.slice(-4)} · {account.server || server || "Saved server"}
+                      </p>
+                    )}
+                    {workerState?.commands && workerState.commands.length > 0 && (
+                      <div className="border-t border-white/10 pt-2.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                          Latest Activity
+                        </p>
+                        <div className="mt-1.5 space-y-1">
+                          {workerState.commands.slice(0, 3).map((cmd) => (
+                            <div
+                              key={cmd.id}
+                              className="flex items-center justify-between text-[11px] text-zinc-300"
+                            >
+                              <span className="truncate">{cmd.kind}</span>
+                              <span className="font-mono text-zinc-400">{cmd.result?.status || cmd.state}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* COYN BOOSTER BOT: ON / OFF Card (Right on the same page!) */}
+                <div
+                  className={`mt-4 rounded-2xl border p-4 transition ${
+                    botRunning
+                      ? "border-emerald-500/55 bg-emerald-950/20 shadow-[0_0_30px_-12px_rgba(16,185,129,0.55)]"
+                      : "border-red-500/35 bg-black/65"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={botRunning}
                         disabled={workerBusy || preview}
-                        onClick={() => void triggerBot("stop")}
-                        data-testid="button-stop-robot"
-                        className="flex h-20 w-20 -my-5 flex-col items-center justify-center gap-1 rounded-full border-2 border-red-400 bg-gradient-to-b from-red-600 to-red-700 text-white shadow-[0_0_32px_-4px_rgba(239,68,68,0.9)] transition hover:scale-105 disabled:opacity-50"
+                        onClick={handleBotToggle}
+                        data-testid="button-toggle-robot"
+                        className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
+                          botRunning
+                            ? "border-emerald-400 bg-emerald-500"
+                            : "border-white/20 bg-zinc-800"
+                        }`}
                       >
-                        <Square className="h-5 w-5 fill-current" />
-                        <span className="text-[10px] font-extrabold uppercase tracking-widest">Stop</span>
+                        <span
+                          className={`inline-block h-6 w-6 rounded-full bg-white shadow transition-transform ${
+                            botRunning ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
                       </button>
-                    ) : (
+                      <div>
+                        <p className="text-sm font-black tracking-wide text-white">
+                          COYN BOOSTER BOT:{" "}
+                          <span className={botRunning ? "text-emerald-400" : "text-red-400"}>
+                            {botRunning ? "ON" : "OFF"}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {lotSize.toFixed(2)} lot · {symbol}
+                        </p>
+                      </div>
+                    </div>
+
+                    {billing && (
                       <button
                         type="button"
-                        disabled={!canStartBot}
-                        onClick={() => void triggerBot("session")}
-                        data-testid="button-start-robot"
-                        title={
-                          !workerOnline
-                            ? "Requires an online MT5 worker"
-                            : !workerCompatible
-                              ? "Worker needs bounded-scan-v1 update"
-                              : !report?.localOrdersEnabled
-                                ? "Local execution is disarmed on Windows VPS"
-                                : "Start Coyn Booster"
-                        }
-                        className="flex h-20 w-20 -my-5 flex-col items-center justify-center gap-1 rounded-full border-2 border-red-500 bg-gradient-to-b from-[#1e0b0f] to-[#0a0a0d] text-white shadow-[0_0_30px_-6px_rgba(239,68,68,0.85)] transition hover:scale-105 hover:border-red-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
+                        onClick={() => go("plans")}
+                        className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-200 hover:border-red-500/45"
                       >
-                        <Play className="ml-0.5 h-5 w-5 fill-current text-red-400" />
-                        <span className="text-[10px] font-extrabold uppercase tracking-widest">Start</span>
+                        {billing.plan.tier === "pro"
+                          ? "Pro"
+                          : `${billing.plan.trialCreditsRemaining} Credits`}
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => go("logs")}
-                      className="flex flex-col items-center gap-1 px-2 py-1 text-zinc-300 transition hover:text-white"
-                    >
-                      <FileText className="h-5 w-5 text-red-400" />
-                      <span className="text-[10px] font-bold uppercase tracking-wider">Logs</span>
-                    </button>
                   </div>
 
-                  {/* Honest Worker Status Helper */}
-                  <p className="mt-4 max-w-md text-[11px] leading-5 text-zinc-400">
-                    {!workerOnline
-                      ? "Your Windows MT5 worker is currently offline. Start unlocks automatically once fresh MT5 reports arrive."
-                      : !workerCompatible
-                        ? "Worker connected, but it needs the latest outbound_worker.py update before website Start can arm scanning."
-                        : !report?.localOrdersEnabled
-                          ? "Worker connected, but local execution is disarmed on your Windows VPS."
-                          : botRunning
-                            ? "Scanning live closed candles on your connected demo account. Press Stop anytime."
-                            : "Worker connected and ready. Press Start to run Coyn Booster."}
+                  <p className="mt-3 text-xs leading-5 text-zinc-300">
+                    Bot automatically analyses <strong>{symbol}</strong> and executes trades on your connected MT5 VPS bridge with stop-loss &amp; take-profit protection.
                   </p>
+
+                  <p
+                    className={`mt-2 text-xs font-semibold ${
+                      botRunning
+                        ? "text-emerald-400"
+                        : isConnected
+                          ? "text-amber-300"
+                          : "text-zinc-400"
+                    }`}
+                  >
+                    {botRunning
+                      ? `Bot is analysing ${symbol}...`
+                      : !workerOnline
+                        ? "Waiting for Windows VPS worker connection..."
+                        : !report?.localOrdersEnabled
+                          ? "Worker connected · Start with -AllowOneShotDemoOrders to arm"
+                          : "Connected · Toggle ON to start"}
+                  </p>
+
+                  {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
+                    <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
+                      Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}
+                    </p>
+                  )}
 
                   {workerNotice && (
                     <p
                       role="status"
-                      className="mt-3 max-w-md rounded-xl border border-red-500/35 bg-red-950/35 px-3.5 py-2 text-xs text-red-200"
+                      className="mt-3 rounded-xl border border-red-500/35 bg-red-950/35 px-3 py-2 text-xs text-red-200"
                     >
                       {workerNotice}
                     </p>
@@ -620,356 +865,205 @@ export function MemberWorkspace({
                 </div>
               </section>
 
-              {/* Plan & Free Trial Status Card */}
-              {billing && (
-                <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                          billing.plan.tier === "pro"
-                            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                            : "border border-red-500/40 bg-red-500/15 text-red-300"
-                        }`}>
-                          {billing.plan.tier === "pro" ? "Pro Plan Active" : "Free Trial"}
-                        </span>
-                        {billing.plan.tier === "free" && billing.controls.freeTrialEnabled && (
-                          <span className="font-mono text-xs font-semibold text-white">
-                            {billing.plan.trialCreditsRemaining} / {billing.plan.trialCreditsTotal} Credits
-                          </span>
-                        )}
-                        {billing.plan.tier === "free" && billing.plan.trialCooldownUntil && (
-                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-200">
-                            Resets in {formatCooldown(billing.plan.trialCooldownUntil)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1.5 text-xs text-zinc-400">
-                        {billing.plan.tier === "pro"
-                          ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
-                          : billing.plan.blockReason
-                            ? billing.plan.blockReason
-                            : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) — resets automatically every ${billing.controls.freeTrialCooldownHours}h after use.`}
-                      </p>
-                    </div>
-                  </div>
+              {/* Quick Admin Shortcut for Owners */}
+              {ownerAccess && (
+                <a
+                  href="/cb-control-10111-no-access"
+                  className="flex items-center justify-between rounded-2xl border border-red-500/30 bg-[#140a0d] px-4 py-3 text-xs font-semibold text-zinc-200 transition hover:border-red-500/60 hover:text-white"
+                >
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-red-400" />
+                    Admin Portal · VPS Tokens, Users &amp; Site Controls
+                  </span>
+                  <span className="text-red-400">Open →</span>
+                </a>
+              )}
+            </div>
+          )}
 
-                  {billing.plan.tier === "free" && (
-                    billing.controls.subscriptionsPaused ? (
-                      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs text-zinc-400">
+          {/* PLANS & BILLING */}
+          {section === "plans" && (
+            <div className="space-y-4 cb-fade-in">
+              <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-xl font-bold text-white">Plans &amp; Free Trial</h2>
+                  {billing && (
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        billing.plan.tier === "pro"
+                          ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          : "border border-red-500/40 bg-red-500/15 text-red-300"
+                      }`}
+                    >
+                      {billing.plan.tier === "pro"
+                        ? "Pro Active"
+                        : `${billing.plan.trialCreditsRemaining} / ${billing.plan.trialCreditsTotal} Credits`}
+                    </span>
+                  )}
+                </div>
+
+                {billing ? (
+                  <>
+                    <p className="mt-2 text-xs leading-5 text-zinc-400">
+                      {billing.plan.tier === "pro"
+                        ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
+                        : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) reset automatically every ${billing.controls.freeTrialCooldownHours}h. Upgrade anytime below — charged in ZAR via Paystack.`}
+                    </p>
+                    {billing.plan.tier === "free" && billing.plan.trialCooldownUntil && (
+                      <p className="mt-2 inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 font-mono text-xs font-bold text-amber-200">
+                        Resets in {formatCooldown(billing.plan.trialCooldownUntil)}
+                      </p>
+                    )}
+
+                    {billing.controls.subscriptionsPaused ? (
+                      <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-zinc-400">
                         Subscriptions are temporarily paused by the administrator.
                       </p>
                     ) : (
-                      <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                      <div className="mt-4 grid gap-3">
                         {billing.plans.map((p) => (
                           <button
                             key={p.id}
                             type="button"
                             disabled={checkoutBusy !== null}
                             onClick={() => void startProCheckout(p.id)}
-                            className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                            className={`flex items-center justify-between rounded-2xl border p-4 text-left transition disabled:opacity-50 ${
                               p.popular
-                                ? "border-red-500/60 bg-gradient-to-b from-red-600/20 to-black/60 hover:border-red-400"
-                                : "border-white/15 bg-black/45 hover:border-red-500/45"
+                                ? "border-red-500/60 bg-gradient-to-r from-red-600/20 to-black/70 hover:border-red-400"
+                                : "border-white/15 bg-black/50 hover:border-red-500/45"
                             }`}
                           >
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <span className="text-xs font-extrabold uppercase tracking-wider text-white">{p.name}</span>
-                              <span className="text-[10px] font-semibold text-zinc-400">{p.durationLabel}</span>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-black uppercase tracking-wider text-white">
+                                  {p.name}
+                                </span>
+                                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                                  {p.durationLabel}
+                                </span>
+                              </div>
+                              <p className="mt-1 font-display text-lg font-bold text-white">
+                                R{p.priceZar.toLocaleString()}{" "}
+                                <span className="text-xs font-normal text-zinc-400">(~${p.priceUsd})</span>
+                              </p>
                             </div>
-                            <p className="mt-1.5 font-display text-base font-bold text-white">
-                              R{p.priceZar.toLocaleString()} <span className="text-xs font-normal text-zinc-400">(~${p.priceUsd})</span>
-                            </p>
-                            <span className="mt-1 text-[10px] font-semibold text-red-300">
-                              {checkoutBusy === p.id ? "Opening Paystack..." : "Pay in ZAR →"}
+                            <span className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white">
+                              {checkoutBusy === p.id ? "Opening..." : "Pay ZAR →"}
                             </span>
                           </button>
                         ))}
                       </div>
-                    )
-                  )}
-                  {checkoutError && (
-                    <p role="alert" className="mt-3 text-xs text-red-300">{checkoutError}</p>
-                  )}
-                </section>
-              )}
-
-              {/* Inline Live Market Scanner Preview */}
-              <section className="rounded-2xl border border-red-500/30 bg-gradient-to-b from-[#150b0e] to-[#0e0e12] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
-                      <ScanLine className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="font-display text-base font-bold text-white">
-                          Live Market Scanner
-                        </h2>
-                        <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                          6-Family Confluence
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-zinc-400">
-                        Structure · Liquidity Sweep · Order Blocks · Break &amp; Retest · Failure Wave · OTE
+                    )}
+                    {checkoutError && (
+                      <p role="alert" className="mt-3 text-xs text-red-300">
+                        {checkoutError}
                       </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => go("scanner")}
-                    data-testid="button-open-live-scanner"
-                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/50 hover:text-white"
-                  >
-                    Full Scanner
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
-                    <p className="text-[11px] text-zinc-500">Active Symbol</p>
-                    <p className="mt-1 font-mono text-sm font-bold text-white">
-                      {w?.symbol || selectedRobot.brokerSymbol || "XAUUSD"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
-                    <p className="text-[11px] text-zinc-500">Bid / Ask</p>
-                    <p className="mt-1 font-mono text-sm font-bold text-white">
-                      {account.liveQuote
-                        ? `${account.liveQuote.bid.toFixed(2)} / ${account.liveQuote.ask.toFixed(2)}`
-                        : "Waiting for feed"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
-                    <p className="text-[11px] text-zinc-500">Spread</p>
-                    <p className="mt-1 font-mono text-sm font-bold text-zinc-200">
-                      {account.liveQuote
-                        ? `${(account.liveQuote.ask - account.liveQuote.bid).toFixed(2)}`
-                        : "—"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
-                    <p className="text-[11px] text-zinc-500">Engine State</p>
-                    <p className="mt-1 text-sm font-bold text-red-300">
-                      {botRunning ? "Scanning Live" : workerOnline ? "Standby · Ready" : "Offline"}
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              {/* Connected Exness Account Summary */}
-              <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#FFCF01] font-display text-sm font-black text-black">
-                      ex
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">
-                        Exness MT5 · {account.isDemo === false ? "Real" : "Demo"}
-                      </p>
-                      <p className="font-mono text-xs text-zinc-400">
-                        {account.accountNumber
-                          ? `••••${account.accountNumber.slice(-4)} · ${account.server || "Server saved"}`
-                          : "No Exness account connected yet"}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => go("connection")}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-500/20"
-                  >
-                    {connected ? "Manage MT5" : "Connect Exness"}
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {[
-                    ["Balance", money(account.balance)],
-                    ["Equity", money(account.equity)],
-                    ["Floating P&L", money(account.floatingProfit)],
-                    ["Open Positions", connected ? String(account.positions.length) : "—"],
-                  ].map(([label, val]) => (
-                    <div
-                      key={label}
-                      className="rounded-xl border border-white/[0.07] bg-black/45 p-3"
-                    >
-                      <p className="text-[11px] text-zinc-500">{label}</p>
-                      <p className="mt-1.5 font-display text-base font-bold text-white sm:text-lg">
-                        {val}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="mt-3 text-xs text-zinc-400">
+                    Sign in to view your Free Trial credits and Paystack ZAR plans (LITE R1,000 · PRO R2,500 · UNLIMITED R10,000).
+                  </p>
+                )}
               </section>
             </div>
           )}
 
-          {/* EXNESS BROKER & MT5 SERVER CONNECTION */}
-          {section === "connection" && (
-            <ExnessConnectionFlow
-              connected={connected || workerOnline}
-              account={account}
-              preview={preview}
-              admin={ownerAccess}
-              selectedRobotName={selectedRobot.name}
-              onStateUpdated={onStateUpdated}
-              onVerifiedNavigateHome={() => go("dashboard")}
-            />
-          )}
+          {/* SUPPORT */}
+          {section === "support" && <SupportCard preview={preview} onBack={() => go("dashboard")} />}
 
-          {/* LIVE MARKET SCANNER */}
-          {section === "scanner" && (
-            <LiveMarketScanner
-              preview={preview}
-              onBack={() => go("dashboard")}
-              onOpenConnection={() => go("connection")}
-            />
-          )}
-
-          {/* EXPANDABLE ROBOT SETTINGS */}
-          {section === "bot" && (
-            <RobotSettingsPanel
-              robot={selectedRobot}
-              lockedByRunning={botRunning}
-              onSave={handleSaveRobot}
-              onBack={() => go("dashboard")}
-            />
-          )}
-
-          {/* TRADING LOGS */}
-          {section === "logs" && (
-            <RobotLogsPanel
-              commands={workerState?.commands ?? []}
-              account={account}
-              connected={connected || workerOnline}
-              onRefresh={() => void refreshWorker()}
-              onBack={() => go("dashboard")}
-            />
-          )}
-
-          {/* SETTINGS & PROFILE */}
-          {section === "settings" && (
-            <div className="space-y-5 cb-fade-in">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-400">
-                  Workspace Settings
-                </p>
-                <h2 className="mt-1 font-display text-2xl font-bold text-white">Settings</h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Manage your profile, bot preferences, support, and administration.
-                </p>
-              </div>
-
-              <div className="grid gap-3">
-                <button
-                  type="button"
-                  onClick={() => go("bot")}
-                  className="flex items-center justify-between rounded-2xl border border-red-500/25 bg-[#0e0e12] p-4 text-left transition hover:border-red-500/55"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/15 text-red-400">
-                      <SlidersHorizontal className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">Bot Settings</p>
-                      <p className="text-xs text-zinc-400">
-                        {selectedRobot.name} · {selectedRobot.lotSize.toFixed(2)} lots ·{" "}
-                        {selectedRobot.pairs.join(", ")}
-                      </p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => go("support")}
-                  className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e0e12] p-4 text-left transition hover:border-red-500/45"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.06] text-zinc-300">
-                      <CircleHelp className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">Support Tickets</p>
-                      <p className="text-xs text-zinc-400">Get help with setup and account questions</p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
-
-                <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e0e12] p-4 text-left opacity-80">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/[0.06] text-zinc-300">
-                      <FileText className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-semibold text-white">Session Certificates</p>
-                      <p className="text-xs text-zinc-400">Downloadable session P&amp;L summaries</p>
-                    </div>
-                  </div>
-                  <span className="rounded-full border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-red-300">
-                    Coming Soon
-                  </span>
-                </div>
-
-                {ownerAccess && (
-                  <a
-                    href="/cb-control-10111-no-access"
-                    className="flex items-center justify-between rounded-2xl border border-red-500/35 bg-[#150b0e] p-4 text-left transition hover:border-red-500/70"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/20 text-red-400">
-                        <ShieldCheck className="h-5 w-5" />
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold text-white">Administration Control Room</p>
-                        <p className="text-xs text-zinc-400">VPS setup, members, delegation, and diagnostics</p>
-                      </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 text-red-400" />
-                  </a>
-                )}
-              </div>
-
+          {/* ACCOUNT */}
+          {section === "account" && (
+            <div className="space-y-4 cb-fade-in">
               <ProfileCard
                 preview={preview}
                 user={user}
                 onSaveName={onSaveName}
                 onManageAccount={onManageAccount}
               />
+              {ownerAccess && (
+                <a
+                  href="/cb-control-10111-no-access"
+                  className="flex items-center justify-between rounded-2xl border border-red-500/35 bg-[#150b0e] p-4 text-left transition hover:border-red-500/70"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-red-500/20 text-red-400">
+                      <ShieldCheck className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-white">Admin Portal</p>
+                      <p className="text-xs text-zinc-400">VPS tokens, members &amp; website controls</p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-red-400">Open →</span>
+                </a>
+              )}
             </div>
           )}
 
-          {/* SUPPORT */}
-          {section === "support" && <SupportCard preview={preview} onBack={() => go("settings")} />}
-
-          <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-5 text-[11px] text-zinc-500">
+          <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-zinc-500">
             <span>Copyright © 2026 Coyn Booster (Pty) Ltd. All rights reserved.</span>
-            <span>Trading involves risk. Demo-only protection active.</span>
+            <span>Trading involves risk.</span>
           </footer>
         </main>
       </div>
 
-      {/* Persistent Mobile Bottom Navigation (METATRADER · HOME · SETTINGS) */}
+      {/* High-Risk Lot Size Warning Modal */}
+      {riskModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="risk-modal-title"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 px-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-red-500/45 bg-[#120a0c] p-6 shadow-2xl">
+            <div className="flex items-center gap-2.5 text-red-400">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <h2 id="risk-modal-title" className="font-display text-base font-bold text-white">
+                High Lot Size Risk Warning
+              </h2>
+            </div>
+            <p className="mt-3 text-xs leading-5 text-zinc-300">
+              You selected <strong>{lotSize.toFixed(2)} lots</strong> on <strong>{symbol}</strong>. Larger lot sizes increase drawdown and potential losses quickly. Do you accept this risk?
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRiskModalOpen(false)}
+                className="h-11 rounded-xl border border-white/15 bg-white/[0.04] text-xs font-bold text-zinc-200 hover:text-white"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRiskModalOpen(false);
+                  void triggerBot("session");
+                }}
+                className="h-11 rounded-xl bg-red-600 text-xs font-extrabold text-white hover:bg-red-500"
+              >
+                Accept &amp; Start
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clean 3-Item Mobile Bottom Bar (BOT · PLANS · ACCOUNT) */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-red-500/25 bg-gradient-to-t from-[#16080b] via-[#0c0c10]/95 to-[#0c0c10]/90 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-red-500/25 bg-[#0c0c10]/95 px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-3 items-center py-2">
           <button
             type="button"
-            onClick={() => go("connection")}
+            onClick={() => go("plans")}
             className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
-              activeNavTab === "connection" ? "text-red-400" : "text-zinc-400 hover:text-white"
+              section === "plans" ? "text-red-400" : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Database className="h-5 w-5" />
-            <span>MetaTrader</span>
+            <CreditCard className="h-5 w-5" />
+            <span>Plans</span>
           </button>
 
           <button
@@ -979,31 +1073,33 @@ export function MemberWorkspace({
           >
             <span
               className={`-mt-6 grid h-12 w-12 place-items-center rounded-full border-2 transition ${
-                activeNavTab === "dashboard"
+                section === "dashboard"
                   ? "border-red-400 bg-red-600 text-white shadow-[0_0_24px_-4px_rgba(239,68,68,0.9)]"
                   : "border-white/15 bg-[#141418] text-zinc-300"
               }`}
             >
-              <Home className="h-5 w-5" />
+              <Zap className="h-5 w-5" />
             </span>
             <span
               className={`text-[10px] font-bold uppercase tracking-wider ${
-                activeNavTab === "dashboard" ? "text-red-400" : "text-zinc-400"
+                section === "dashboard" ? "text-red-400" : "text-zinc-400"
               }`}
             >
-              Home
+              Bot
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => go("settings")}
+            onClick={() => go("account")}
             className={`flex flex-col items-center gap-1 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
-              activeNavTab === "settings" ? "text-red-400" : "text-zinc-400 hover:text-white"
+              section === "account" || section === "support"
+                ? "text-red-400"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Settings className="h-5 w-5" />
-            <span>Settings</span>
+            <User className="h-5 w-5" />
+            <span>Account</span>
           </button>
         </div>
       </nav>
@@ -1050,7 +1146,7 @@ function ProfileCard({
 
   return (
     <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
-      <h3 className="text-sm font-semibold text-white">Your Profile</h3>
+      <h3 className="text-sm font-semibold text-white">Your Account</h3>
       <p className="mt-0.5 text-xs text-zinc-400">{user.email || "Signed-in account"}</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <label className="grid gap-1.5 text-xs font-semibold text-zinc-300">
@@ -1081,7 +1177,8 @@ function ProfileCard({
           )}
         </div>
         {message && (
-          <p role="status" className="text-xs text-emerald-300">
+          <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
             {message}
           </p>
         )}
@@ -1141,66 +1238,68 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
         onClick={onBack}
         className="text-xs font-semibold text-red-400 hover:text-red-300"
       >
-        ← Back to Settings
+        ← Back to Bot
       </button>
       <section className="space-y-5 rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
         <div>
           <h2 className="font-display text-xl font-bold text-white">Support &amp; Help</h2>
           <p className="mt-1 text-xs text-zinc-400">
-            Chat with us on Telegram for fast questions, or tap an email option below for refunds, cancellations, or billing. Never share broker passwords, API keys, or tokens.
+            Chat with us on Telegram for fast help, or send an email below for billing or account questions. Never share broker passwords or private tokens.
           </p>
         </div>
         <CBSupportQuickActions />
         <div className="border-t border-white/10 pt-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">Or send an in-app support message</p>
-        <form onSubmit={submit} className="mt-3 space-y-3">
-          <input
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            required
-            minLength={5}
-            maxLength={120}
-            placeholder="Subject (5–120 characters)"
-            className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
-          />
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            required
-            minLength={15}
-            maxLength={4000}
-            rows={4}
-            placeholder="Describe your setup or question..."
-            className="w-full rounded-xl border border-white/15 bg-black p-3.5 text-sm text-white outline-none focus:border-red-500"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="min-h-11 rounded-xl bg-red-600 px-5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
-          >
-            {busy ? "Sending..." : "Submit ticket"}
-          </button>
-          {message && (
-            <p role="status" className="text-xs text-zinc-200">
-              {message}
-            </p>
-          )}
-        </form>
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+            Or send an in-app support message
+          </p>
+          <form onSubmit={submit} className="mt-3 space-y-3">
+            <input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              required
+              minLength={5}
+              maxLength={120}
+              placeholder="Subject (5–120 characters)"
+              className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+            />
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
+              minLength={15}
+              maxLength={4000}
+              rows={4}
+              placeholder="Describe your setup or question..."
+              className="w-full rounded-xl border border-white/15 bg-black p-3.5 text-sm text-white outline-none focus:border-red-500"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="min-h-11 rounded-xl bg-red-600 px-5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+            >
+              {busy ? "Sending..." : "Submit ticket"}
+            </button>
+            {message && (
+              <p role="status" className="text-xs text-zinc-200">
+                {message}
+              </p>
+            )}
+          </form>
 
-        {tickets.length > 0 && (
-          <div className="mt-6 space-y-2 border-t border-white/10 pt-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">Your tickets</p>
-            {tickets.map((t) => (
-              <div
-                key={t.id}
-                className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3.5 py-2.5 text-xs"
-              >
-                <span className="truncate font-medium text-white">{t.subject}</span>
-                <span className="ml-2 uppercase text-zinc-400">{t.status}</span>
-              </div>
-            ))}
-          </div>
-        )}
+          {tickets.length > 0 && (
+            <div className="mt-6 space-y-2 border-t border-white/10 pt-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">Your tickets</p>
+              {tickets.map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3.5 py-2.5 text-xs"
+                >
+                  <span className="truncate font-medium text-white">{t.subject}</span>
+                  <span className="ml-2 uppercase text-zinc-400">{t.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>
