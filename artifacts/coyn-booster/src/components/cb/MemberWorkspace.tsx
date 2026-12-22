@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { workerConnectionStatus } from "../../lib/vps-health";
+import type { ExecutionBlock } from "../../lib/vps-start-status";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -37,6 +39,8 @@ export type WorkspaceSection =
 
 type WorkerState = {
   online: boolean;
+  serverTimeMs?: number;
+  startBlock?: ExecutionBlock | null;
   worker: null | {
     account_number: string;
     server: string;
@@ -176,6 +180,10 @@ export function MemberWorkspace({
 
   // Live worker & billing state
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
+  const workerRequest = useRef<number | null>(null);
+  const workerInFlight = useRef(false);
+  const [workerFetchError, setWorkerFetchError] = useState("");
+  const [monotonicNow, setMonotonicNow] = useState(0);
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerNotice, setWorkerNotice] = useState("");
   const [clock, setClock] = useState(0);
@@ -240,25 +248,34 @@ export function MemberWorkspace({
   }, [preview]);
 
   const refreshWorker = useCallback(async () => {
-    if (preview) return;
+    if (preview || workerInFlight.current) return null;
+    workerInFlight.current = true;
+    const started = performance.now();
     try {
       const r = await memberFetch(api("/owner/vps"), { signal: AbortSignal.timeout(10000) });
-      if (!r.ok) {
-        setWorkerState(null);
-        return;
-      }
-      setWorkerState(await r.json());
-    } catch {
-      setWorkerState((prev) => (prev ? { ...prev, online: false } : null));
-    }
+      if (!r.ok) throw new Error(r.status === 403
+        ? "Execution-worker status needs administrator access in this personal rollout."
+        : `Worker status could not be loaded (HTTP ${r.status}). Saved account details have not been removed.`);
+      const value: WorkerState = await r.json();
+      workerRequest.current = started;
+      setWorkerState(value);
+      setMonotonicNow(performance.now());
+      setWorkerFetchError("");
+      return value;
+    } catch (error) {
+      setWorkerFetchError(error instanceof Error ? error.message : "Worker status unavailable. Try Refresh; do not replace your token.");
+      return null;
+    } finally { workerInFlight.current = false; }
   }, [preview]);
 
   useEffect(() => {
     setClock(Date.now());
+    setMonotonicNow(performance.now());
     void refreshWorker();
     void refreshBilling();
     const id = window.setInterval(() => {
       setClock(Date.now());
+      setMonotonicNow(performance.now());
       void refreshWorker();
     }, 5000);
     return () => window.clearInterval(id);
@@ -287,16 +304,12 @@ export function MemberWorkspace({
   const connected = !preview && account.connected && account.bridgeLive;
   const w = workerState?.worker;
   const report = w?.report;
-  const workerOnline =
-    workerState?.online === true &&
-    Boolean(w?.received_at) &&
-    clock - new Date(w!.received_at!).getTime() >= 0 &&
-    clock - new Date(w!.received_at!).getTime() < 45000 &&
-    report?.mt5Connected === true;
+  const workerConnection = workerConnectionStatus(workerState, workerRequest.current, monotonicNow, clock, Boolean(workerFetchError));
+  const workerOnline = workerConnection.online;
   const isConnected = connected || workerOnline;
   const botRunning =
     workerState?.scanSession?.state === "scanning" &&
-    Date.parse(workerState.scanSession.expires_at) > clock &&
+    Date.parse(workerState.scanSession.expires_at) > (workerState.serverTimeMs === undefined ? clock : workerState.serverTimeMs + monotonicNow - (workerRequest.current ?? monotonicNow)) &&
     workerOnline;
   const workerCompatible = report?.capabilities?.includes("bounded-scan-v1") === true;
   const isRealServer = /real/i.test(server) || account.isDemo === false;
@@ -308,6 +321,7 @@ export function MemberWorkspace({
     workerOnline &&
     workerCompatible &&
     Boolean(report?.localOrdersEnabled) &&
+    !workerState?.startBlock &&
     lotSize >= 0.01 &&
     lotSize <= 1;
 
@@ -375,13 +389,12 @@ export function MemberWorkspace({
         const stateRes = await memberFetch(api("/client/state"), { signal: AbortSignal.timeout(10000) });
         const stateData = await stateRes.json();
         if (stateRes.ok) onStateUpdated?.(stateData);
-        await refreshWorker();
+        const freshWorker = await refreshWorker();
         setPassword("");
-        setConnectMsg(
-          workerOnline || stateData.bridgeLive
-            ? "Connected ✓ Your MT5 account and VPS worker are online."
-            : "Waiting for your Windows VPS worker to report MT5=connected. Existing tokens stay untouched.",
-        );
+        setConnectMsg(freshWorker?.online && freshWorker.worker?.report?.mt5Connected
+          ? "Execution worker reports MT5 connected."
+          : stateData.bridgeLive ? "Account monitor connected; execution-worker connection is not confirmed."
+          : "No fresh execution-worker report confirmed. Saved account details and tokens stay unchanged.");
       }
     } catch (err) {
       setPassword("");
@@ -418,6 +431,7 @@ export function MemberWorkspace({
       await refreshWorker();
     } catch (err) {
       setWorkerNotice(err instanceof Error ? err.message : "Worker command failed.");
+      await refreshWorker();
     } finally {
       setWorkerBusy(false);
     }
@@ -429,6 +443,7 @@ export function MemberWorkspace({
       void triggerBot("stop");
       return;
     }
+    if (workerState?.startBlock) { setWorkerNotice(workerState.startBlock.message); return; }
     if (!canStartBot) {
       setWorkerNotice(
         !workerOnline
@@ -505,7 +520,7 @@ export function MemberWorkspace({
           <div className="cw-preview-card">
             <ShieldCheck size={16} />
             <strong>{isRealServer ? "Real Server Entered" : "Demo Protected"}</strong>
-            <p>Demo execution runs live now; real-money automation stays locked until demo validation passes.</p>
+            <p>Demo connection and execution are separate checks. Real-money automation remains locked.</p>
           </div>
         </div>
       </aside>
@@ -545,7 +560,7 @@ export function MemberWorkspace({
                   isConnected ? "bg-emerald-400" : "bg-red-400"
                 }`}
               />
-              {botRunning ? "BOT ON" : isConnected ? "CONNECTED ✓" : "OFFLINE"}
+              {botRunning ? "BOT ON" : workerOnline ? "WORKER CONNECTED" : connected ? "MONITOR ONLY" : workerConnection.label}
             </span>
             <AccountActions preview={preview} />
           </div>
@@ -587,7 +602,7 @@ export function MemberWorkspace({
                       }`}
                     />
                     <span className="text-xs font-extrabold tracking-wide text-white">
-                      {isConnected ? "CONNECTED ✓" : "WAITING FOR MT5"}
+                      {workerOnline ? "WORKER CONNECTED" : connected ? "MONITOR ONLY" : workerConnection.label}
                     </span>
                   </div>
                   <span className="font-mono text-[11px] text-zinc-400">
@@ -827,7 +842,7 @@ export function MemberWorkspace({
                   </div>
 
                   <p className="mt-3 text-xs leading-5 text-zinc-300">
-                    Bot automatically analyses <strong>{symbol}</strong> and executes trades on your connected MT5 VPS bridge with stop-loss &amp; take-profit protection.
+                    Start requests bounded scanning on the connected worker’s saved symbol, stopping after the first entry or rejection. Stop prevents new dispatch; it does not close an existing position.
                   </p>
 
                   <p
@@ -845,7 +860,7 @@ export function MemberWorkspace({
                         ? "Waiting for Windows VPS worker connection..."
                         : !report?.localOrdersEnabled
                           ? "Worker connected · Start with -AllowOneShotDemoOrders to arm"
-                          : "Connected · Toggle ON to start"}
+                          : workerState?.startBlock ? "Start blocked — see the reason below" : "Worker connected · Toggle ON to start"}
                   </p>
 
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
@@ -854,6 +869,9 @@ export function MemberWorkspace({
                     </p>
                   )}
 
+                  {workerFetchError && <p role="alert" className="mt-3 text-xs text-amber-300">{workerFetchError}</p>}
+                  <p className="mt-2 text-xs text-zinc-400">Execution worker: {workerConnection.label}. Last report: {w?.received_at ? new Date(w.received_at).toLocaleString() : "None"}.</p>
+                  {workerState?.startBlock && <div role="alert" className="mt-3 rounded-xl border border-amber-500/30 p-3 text-xs text-amber-200"><p>{workerState.startBlock.message}</p>{workerState.startBlock.order && <p>Order: {workerState.startBlock.order} · Deal: {workerState.startBlock.deal || "not reported"}</p>}<p className="break-all">Reference: {workerState.startBlock.commandId || workerState.startBlock.code}</p></div>}
                   {workerNotice && (
                     <p
                       role="status"

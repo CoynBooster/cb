@@ -1,3 +1,4 @@
+import { blockingCommandSql, executionBlock } from "./vps-start-status";
 import { sessionTransition, startSessionSchema } from "./scalping-session.server";
 import type pg from "pg";
 import { newVpsCredential, resultSchema, vpsBindingSchema, vpsCommandSchema, vpsPollSchema, vpsTokenHash, workerFresh } from "./vps-protocol.server";
@@ -101,7 +102,9 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
     const w = worker.rows[0];
     const commands = await pool.query("SELECT id,kind,state,expires_at,created_at,result FROM public.cb_vps_commands WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20", [user]);
     const scan = await pool.query("SELECT id,state,expires_at,requested_lots,last_reason FROM public.cb_vps_scan_sessions WHERE user_id=$1",[user]);
-    return json({ scanSession: scan.rows[0] ?? null, configured: Boolean(w), online: workerFresh(w?.received_at), worker: w ?? null, commands: commands.rows, realTradingEnabled: false });
+    const blockers = await pool.query(blockingCommandSql, [user]);
+    const settings = await pool.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
+    return json({ serverTimeMs: Date.now(), startBlock: executionBlock(settings.rows[0]?.maintenance === true, blockers.rows[0]), scanSession: scan.rows[0] ?? null, configured: Boolean(w), online: workerFresh(w?.received_at), worker: w ?? null, commands: commands.rows, realTradingEnabled: false });
   }
   let raw; try { raw = await body(request, 4096); } catch { return json({ error: "Invalid request." }, 400); }
   const db = await pool.connect();
@@ -113,9 +116,12 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string) {
       if (!input.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.localOrdersEnabled || !w.report?.capabilities?.includes("bounded-scan-v1") || !w.report?.bootId) {
         await db.query("ROLLBACK"); return json({error:"Updated connected worker with local execution authorization and current session/news review required. Existing connection is unchanged."},409);
       }
-      const unresolved=await db.query("SELECT 1 FROM public.cb_vps_commands WHERE user_id=$1 AND (state IN ('queued','delivered') OR result->>'status' IN ('UNKNOWN','ACKNOWLEDGED')) LIMIT 1",[user]);
+      const unresolved=await db.query(blockingCommandSql,[user]);
       const maintenance=await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-      if (unresolved.rows.length || maintenance.rows[0]?.maintenance) {await db.query("ROLLBACK");return json({error:"Existing execution requires reconciliation, or maintenance is active."},409);}
+      const block=executionBlock(maintenance.rows[0]?.maintenance === true,unresolved.rows[0]);
+      if (block) {await db.query("ROLLBACK");return json({error:block.message,code:block.code,block},409);}
+      // Unknown/malformed blocking storage must still fail closed.
+      if (unresolved.rows.length) {await db.query("ROLLBACK");return json({error:"Existing instruction requires manual review. No session started.",code:"EXECUTION_REVIEW"},409);}
       await db.query(`INSERT INTO public.cb_vps_scan_sessions(user_id,generation,worker_boot_id,requested_lots,expires_at) VALUES($1,$2,$3,$4,now()+interval '10 minutes')
         ON CONFLICT(user_id) DO UPDATE SET id=gen_random_uuid(),generation=excluded.generation,worker_boot_id=excluded.worker_boot_id,requested_lots=excluded.requested_lots,state='scanning',started_at=now(),expires_at=excluded.expires_at,last_bar=NULL,last_reason=NULL`,[user,w.generation,w.report.bootId,input.data.requestedLots]);
       await db.query("UPDATE public.cb_vps_workers SET stopped=false WHERE user_id=$1",[user]);
