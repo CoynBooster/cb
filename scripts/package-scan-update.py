@@ -15,42 +15,46 @@ with zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED) as z:
  data=('\r\n'.join(lines)+'\r\n').encode('ascii')
  assert all(b in (10,13) or 32<=b<=126 for b in data)
  z.writestr('UPDATE-AND-START.cmd',data)
- z.writestr('START-HERE.txt', """COYN BOOSTER - EXISTING WINDOWS WORKER UPDATE
+ z.writestr('START-HERE.txt', """COYN BOOSTER - EXISTING DEMO WORKER BUNDLE
 
-Do this INSIDE your Windows VPS, not your phone's local file system.
-This updates the existing installation. No broker password or new key needed.
+Do all Windows steps INSIDE the VPS. No new key or broker password required.
 
-BEFORE YOU START
-The matching website source must be merged and deployed on Render first.
-Keep MetaTrader 5 open on your existing demo account.
+FIRST: merge the matching reviewed source and let Render deploy it LIVE.
+Old website may reject reports from new worker. Keep existing config/journals.
 
-1. In the old worker's dark window, press Ctrl+C once.
-   If asked Terminate batch job (Y/N), type Y then Enter.
-2. Download this ZIP in Edge INSIDE the VPS.
-3. Open Downloads. Right-click the ZIP -> Extract All -> Extract.
-4. In the NEW extracted folder, double-click UPDATE-AND-START.
-   Do NOT run it while viewing the ZIP or open individual .py files.
-5. Press Enter when asked whether the old worker has stopped.
-6. If you authorize local demo commands, type YES at its prompt, then Enter.
-   This does not start a trade. Keep the resulting worker window open.
-7. Wait for Worker report accepted; MT5=connected.
-8. On your Render website, open Administration -> VPS & Tokens.
-   Find Windows worker & closed-trade review.
-9. Click Verify closed test in MT5 history ONCE.
-   Wait for RECONCILED / CLOSED_BROKER_HISTORY. Do not reset journals
-   or replace keys if the check fails. Send its result with secrets hidden.
-10. Return to the member Bot page. A fresh manual Start is separate.
-    If Configure Demo is selected, choose risk, fixed lots (blank=automatic),
-    and repeat YES if wanted. Type ACCEPT DEMO SETTINGS to save explicitly.
-    Repeat mode permits another setup ONLY after exact broker closure.
-    Existing positions exit by broker SL/TP; no BE/trailing/time-exit added.
-    Risk, uncertainty, disconnect/restart or Stop still pauses. No profit promise.
+1. Keep MT5 open on your existing DEMO account.
+2. Stop the old worker window with Ctrl+C once (Y if terminate batch asked).
+3. Download this ZIP using Edge INSIDE the VPS.
+4. Downloads -> right-click ZIP -> Extract All -> Extract.
+5. Open the NEW extracted folder, double-click UPDATE-AND-START.
+   Do not run inside ZIP. Press Enter when asked whether old worker stopped.
+6. IF this is the Configure Demo package, answer these short prompts:
+   a) Risk percentage: blank keeps your current risk. Default is 0.25%.
+      On $500, 0.5% is $2.50, 1% is $5, 2% is $10 risk budget per trade.
+      These are explanations, NOT recommended risk or a guaranteed loss cap.
+   b) Fixed lots: blank means automatic size; e.g.0.01 requests exactly0.01.
+      Fixed size can still be rejected if SL plus fees exceed chosen budget.
+   c) Repeat: type YES only to permit repeated demo entries after verified exits.
+   d) Read the summary, type ACCEPT DEMO SETTINGS to save deliberately.
+      Any other response cancels; no new settings saved. New app may be installed.
+7. At the SEPARATE launch authorization prompt, type YES if authorizing demo.
+8. Keep worker and MT5 open. Wait for Worker report accepted; MT5=connected.
+9. Website -> Administration -> VPS & Tokens: verify actual risk/fixed size,
+   repeat permission and recent report. Old unresolved trades need exact history
+   check before another Start; don't delete keys/journals or force reset.
+10. Member Bot -> Start ONCE, confirm displayed demo risk/repeat mode.
+    No entry guaranteed; existing candidate not proven profitable.
+11. In repeat mode: one position at a time, SL/TP exit or manual MT5 closure,
+    exact closed-history receipt, then next valid candle/setup may trade.
+    No BE/trailing/time-exit or remote close command added in this bundle.
+12. Stop blocks new entries; it does not close an existing position or cancel
+    in-flight order. Uncertain fills, risk failure, lost connection or restart
+    pause instead of blind retry. Review actual MT5 if outcome uncertain.
 
-PRESERVED: Render URL, saved account/server/symbol, commission, encrypted key
-and durable command/order/risk journals. The previous app is backed up.
-Actual Windows execution of the update is not verified by local source tests.
-If red text appears, keep the window open and share only the error, no keys.
-Do not expose RDP passwords or send credential files to chat.
+PRESERVED: website URL, account/server/symbol, commission, spread setting,
+encrypted key and all durable command/order/risk journals. App/config backed up.
+No real funds allowed. Actual Windows execution still needs owner verification.
+If red error appears, keep window open and share only error, no key/password.
 """)
  if option:
   z.writestr('DEMO-SPREAD-OPTION.txt','This package explicitly sets SPREAD_FILTER_ENABLED=false in the EXISTING private config after backup. Only the maximum-spread ceiling is disabled, as requested for this DEMO account. Actual spread still affects cost, SL/TP sizing and broker checks. Cost-to-target/risk/margin/duplicate/quote/account limits remain. No guaranteed entry or unlimited risk. Other config values/key/journals preserved. Restart does not auto-start a website session. Website must deploy before this worker reports the new status field. Windows update not executed here.\n')
