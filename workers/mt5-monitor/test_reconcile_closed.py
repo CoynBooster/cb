@@ -106,3 +106,24 @@ class ReconcileClosedTests(unittest.TestCase):
         states=self.worker.db.execute("SELECT status FROM commands WHERE id LIKE 'unknown-%'").fetchall()
         self.assertEqual(states,[('UNKNOWN',)]*3)
         self.assertEqual(len(self.terminal.sent),1)
+
+    def test_multiple_full_order_fills_select_exact_original_deal(self):
+        from copy import copy
+        first=copy(self.open);first.ticket=10;first.time_msc-=100;first.time-=1
+        first.volume=self.open.volume/2;first.commission=-.0175
+        self.open.volume/=2;self.open.commission=-.0175
+        self.terminal.history_deals_get=lambda *a,**kw:(first,self.open) if 'ticket' in kw else (first,self.open,self.exit)
+        value=self.worker._reconcile(self.request())
+        self.assertEqual(value['status'],'RECONCILED')
+        self.assertAlmostEqual(value['closedVolume'],self.original['volume'])
+        self.assertAlmostEqual(value['netProfit'],-.26)
+        self.assertEqual(len(self.terminal.sent),1)
+
+    def test_missing_query_failure_and_duplicate_opening_report_different_reasons(self):
+        reasons=[]
+        for response in [None,(),(self.open,self.open)]:
+            self.terminal.history_deals_get=lambda *a,**kw:response
+            result=self.worker._reconcile(self.request())
+            self.assertEqual(result['status'],'BLOCKED');reasons.append(result['analysisReason'])
+            self.assertEqual(self.worker.adapter.db.execute('SELECT status FROM intents').fetchone()[0],'ACKNOWLEDGED')
+        self.assertEqual(len(set(reasons)),3)

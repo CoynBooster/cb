@@ -195,15 +195,21 @@ class OutboundWorker:
         intent=self.adapter.db.execute("SELECT id,status FROM intents WHERE broker_order=? AND broker_deal=?",(order,deal)).fetchall()
         if len(intent)!=1 or intent[0][1] not in ("ACKNOWLEDGED","CLOSED"):return blocked("Opening trade does not match one local intent.")
         # MetaQuotes ticket= filters DEAL_ORDER, NOT the deal ticket.
-        opening=m.history_deals_get(ticket=int(order))
-        if opening is None or len(opening)!=1:return blocked("Opening deal history is missing or ambiguous.")
-        opening=opening[0];symbol=self.config["SYMBOL"]
+        order_deals=m.history_deals_get(ticket=int(order))
+        if order_deals is None:return blocked("MT5 could not read opening-order history. Check terminal history synchronization; no trade record was changed.")
+        if not len(order_deals):return blocked("MT5 returned no deals for the recorded opening order. Broker history must be available before closure can be verified.")
+        # One order can generate multiple fills. Locate the exact recorded deal,
+        # then verify ALL position entries/exits below, never pick arbitrary row0.
+        candidates=[d for d in order_deals if str(d.ticket)==deal and str(d.order)==order]
+        if len(candidates)!=1:return blocked("The recorded opening deal is missing or duplicated in MT5 order history. Original trade remains locked.")
+        opening=candidates[0];symbol=self.config["SYMBOL"]
         if str(opening.ticket)!=deal or str(opening.order)!=order or opening.symbol!=symbol or opening.magic!=self.adapter.magic or opening.entry!=m.DEAL_ENTRY_IN or opening.type not in (m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL) or opening.position_id<=0:
             return blocked("Opening deal identity or entry type does not match.")
         deals=m.history_deals_get(position=int(opening.position_id))
         if deals is None or len(deals)<2:return blocked("Complete opening and closing deal history required.")
         seen=set();vin=Decimal('0');vout=Decimal('0');profit=0.;closed=0;has_original=False
-        opened_at=getattr(opening,"time_msc",opening.time*1000)
+        entry_times=[getattr(d,"time_msc",d.time*1000) for d in deals if d.entry==m.DEAL_ENTRY_IN and str(d.order)==order]
+        opened_at=min(entry_times) if entry_times else getattr(opening,"time_msc",opening.time*1000)
         for d in deals:
             if d.ticket in seen or d.symbol!=symbol or d.position_id!=opening.position_id or d.entry not in (m.DEAL_ENTRY_IN,m.DEAL_ENTRY_OUT):return blocked("Duplicate, reversal or unsupported position history.")
             seen.add(d.ticket)
