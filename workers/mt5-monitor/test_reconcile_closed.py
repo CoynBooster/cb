@@ -80,3 +80,29 @@ class ReconcileClosedTests(unittest.TestCase):
     def test_unknown_command_is_never_reconciled_by_closed_screen(self):
         self.worker.db.execute("UPDATE commands SET status='UNKNOWN' WHERE id=?",(ID,));self.worker.db.commit()
         self.assertEqual(self.worker._reconcile(self.request())['status'],'BLOCKED')
+
+    def test_restart_during_readonly_check_reports_blocked_and_keeps_original_ack(self):
+        identity=self.request()['id']
+        self.worker.db.execute("INSERT INTO commands(id,status,kind) VALUES(?,'PROCESSING','RECONCILE')",(identity,));self.worker.db.commit()
+        self.worker.close()
+        self.worker=fixtures.OutboundWorker(self.terminal,self.config,clock=lambda:NOW)
+        recovered=self.worker.pending_result()
+        self.assertEqual(recovered['commandId'],identity)
+        self.assertEqual(recovered['status'],'BLOCKED')
+        self.assertEqual(recovered['reason'],'RECONCILIATION_REQUIRED')
+        self.assertEqual(self.worker.adapter.db.execute('SELECT status FROM intents').fetchone()[0],'ACKNOWLEDGED')
+        self.assertEqual(self.worker.db.execute('SELECT status FROM commands WHERE id=?',(ID,)).fetchone()[0],'ACKNOWLEDGED')
+        self.worker.acknowledge(identity)
+        retry={**self.request(),'id':'33333333-3333-4333-8333-333333333333'}
+        self.assertEqual(self.worker.handle(retry,stopped=True)['status'],'RECONCILED')
+        self.assertEqual(len(self.terminal.sent),1)
+
+    def test_restart_order_or_untyped_processing_remains_unknown(self):
+        for kind in ['DEMO_ENTRY','DEMO_TEST_ORDER',None]:
+            key='unknown-'+str(kind)
+            self.worker.db.execute("INSERT INTO commands(id,status,kind) VALUES(?,'PROCESSING',?)",(key,kind))
+        self.worker.db.commit();self.worker.close()
+        self.worker=fixtures.OutboundWorker(self.terminal,self.config,clock=lambda:NOW)
+        states=self.worker.db.execute("SELECT status FROM commands WHERE id LIKE 'unknown-%'").fetchall()
+        self.assertEqual(states,[('UNKNOWN',)]*3)
+        self.assertEqual(len(self.terminal.sent),1)
