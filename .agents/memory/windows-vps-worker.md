@@ -15,6 +15,9 @@ description: Owner-confirmed deployment facts and safety constraints for the ins
 - The owner confirmed XAUUSD round-trip commission is $7 per lot. Do not apply that fee to BTC or historical years without evidence.
 - The latest trade-decision requirement is deterministic logic with no AI API key. Keep demo-only restrictions until separately authorized. The documented historical strategy sample lost money; do not describe it as profitable.
 - Disconnecting Remote Desktop is not the same as signing out of Windows. Automatic startup and recovery have not been verified.
+- The owner accesses the Windows VPS over Remote Desktop **from a phone**, where long multi-line PowerShell pastes get corrupted.
+  - **Why:** Long clipboard pastes drop/merge characters in mobile RDP clients.
+  - **How to apply:** Prefer browser downloads or short, one-at-a-time commands targeting the installed `%LOCALAPPDATA%\CoynBoosterOutbound\app` directory; state clearly whether each action is installation, connection verification, or an actual demo order.
 - Replit/Render host the website and backend, Supabase holds authentication and database data, and the Windows VPS runs MT5 and the worker. Values configured in Render are not automatically available to the Replit development environment; never copy credentials into source or chat.
   - **Why:** Each host has a separate environment and the existing user data and VPS installation must remain intact.
   - **How to apply:** Reuse the existing Supabase project and configure Replit Secrets only when the owner chooses to do so; do not create a replacement database or alter the VPS as part of website setup.
