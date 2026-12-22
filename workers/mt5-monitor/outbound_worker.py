@@ -14,6 +14,7 @@ import re
 import sqlite3
 import time
 import uuid
+from decimal import Decimal
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -39,10 +40,12 @@ def validate_config(config):
 
 
 def command_valid(command, config, now, boot_id=None):
-    return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"})
+    return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId"})
+        and ((command.get("kind")=="RECONCILE") == ("targetCommandId" in command))
+        and ("targetCommandId" not in command or isinstance(command["targetCommandId"],str) and re.fullmatch(r"[0-9a-fA-F-]{36}",command["targetCommandId"]) is not None)
         and ("workerBootId" not in command or command["workerBootId"] == boot_id and type(command.get("requestedLots")) in (int,float) and math.isfinite(command["requestedLots"]) and .01 <= command["requestedLots"] <= 1)
         and isinstance(command["id"], str) and re.fullmatch(r"[0-9a-fA-F-]{36}", command["id"]) is not None
-        and command["kind"] in {"PROBE", "EVALUATE", "DEMO_ENTRY", "DEMO_TEST_ORDER"}
+        and command["kind"] in {"PROBE", "EVALUATE", "DEMO_ENTRY", "DEMO_TEST_ORDER", "RECONCILE"}
         and type(command["expiresAtMs"]) in (int, float) and math.isfinite(command["expiresAtMs"])
         and now < command["expiresAtMs"] <= now + 31000
         and command["accountNumber"] == str(config["LOGIN"]) and command["server"] == config["SERVER"] and command["symbol"] == config["SYMBOL"]
@@ -62,6 +65,7 @@ class OutboundWorker:
           PRAGMA journal_mode=WAL;
           CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK(id=1),binding TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,status TEXT NOT NULL,result TEXT,acknowledged INTEGER NOT NULL DEFAULT 0);
+          CREATE TABLE IF NOT EXISTS reconciled(command_id TEXT PRIMARY KEY,receipt TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS risk(id INTEGER PRIMARY KEY CHECK(id=1),peak REAL NOT NULL,day TEXT NOT NULL,day_equity REAL NOT NULL,week TEXT NOT NULL,week_equity REAL NOT NULL);
         """)
         binding = json.dumps([str(config["LOGIN"]), config["SERVER"], config["SYMBOL"]])
@@ -80,7 +84,7 @@ class OutboundWorker:
 
     def collect(self):
         report = {"version": 1, "accountNumber": str(self.config["LOGIN"]), "server": self.config["SERVER"], "symbol": self.config["SYMBOL"], "broker": "Exness",
-                  "mt5Connected": False, "localOrdersEnabled": self.allow, "bootId":self.boot_id,"capabilities":["bounded-scan-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
+                  "mt5Connected": False, "localOrdersEnabled": self.allow, "bootId":self.boot_id,"capabilities":["bounded-scan-v1","closed-trade-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
         m = self.mt5
         try:
             account, terminal = m.account_info(), m.terminal_info()
@@ -138,19 +142,85 @@ class OutboundWorker:
         except Exception: self.db.rollback(); raise
         result = {"commandId":identity,"status":"BLOCKED","reason":"FAILED","order":"","deal":""}
         try:
-            if stopped: result["reason"]="STOPPED"
+            if stopped and command["kind"]!="RECONCILE": result["reason"]="STOPPED"
             elif unresolved: result["reason"]="DUPLICATE_OR_UNCERTAIN"
             else:
                 report=self.collect()
                 if not report["mt5Connected"]: result["reason"]="FAILED"
+                elif command["kind"]=="RECONCILE": result.update(self._reconcile(command))
                 elif command["kind"]=="PROBE": result.update(status="PROBE_OK",reason="READ_ONLY_OK")
                 elif command["kind"]=="DEMO_TEST_ORDER": result.update(self._demo_test_order(command, report))
                 else: result.update(self._evaluate(command, report))
         except Exception:
-            # After execution exception, assume unknown and prohibit new entries.
-            result.update(status="UNKNOWN",reason="UNCERTAIN")
+            if command["kind"]=="RECONCILE":
+                # No broker write is attempted by this command. Preserve original
+                # ACK lock; do not label a history-read failure a new uncertain fill.
+                result.update(status="BLOCKED",reason="RECONCILIATION_REQUIRED",analysisReason="Broker history check was not completed. Original trade remains locked.")
+            else:
+                result.update(status="UNKNOWN",reason="UNCERTAIN")
         self.db.execute("UPDATE commands SET status=?,result=? WHERE id=?", (result["status"],json.dumps(result,allow_nan=False),identity)); self.db.commit()
         return result
+
+    def _reconcile(self, command):
+        """No order API. Only release a KNOWN full ACK after complete matching
+        broker history. Unknown/partial/reversal/exposed/missing states stay locked.
+        Original commands/intents retained; result is retried until server ACK.
+        """
+        target=command["targetCommandId"]
+        saved=self.db.execute("SELECT receipt FROM reconciled WHERE command_id=?",(target,)).fetchone()
+        if saved:return json.loads(saved[0])
+        def blocked(detail):return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":detail}
+        row=self.db.execute("SELECT status,result FROM commands WHERE id=?",(target,)).fetchone()
+        if not row or row[0]!="ACKNOWLEDGED" or not row[1]:return blocked("Known locally acknowledged command required; uncertain outcomes remain locked.")
+        original=json.loads(row[1]);order=original.get("order","");deal=original.get("deal","")
+        if not order.isdigit() or not deal.isdigit() or int(order)<=0 or int(deal)<=0:return blocked("Broker opening identifiers are unavailable.")
+        m=self.mt5
+        # collect() has just validated exact demo identity. Recheck here before reads.
+        a=m.account_info();t=m.terminal_info()
+        if a is None or t is None or not t.connected or a.trade_mode!=m.ACCOUNT_TRADE_MODE_DEMO or str(a.login)!=str(self.config["LOGIN"]) or a.server!=self.config["SERVER"]:
+            return blocked("Matching connected demo account required.")
+        positions=m.positions_get();orders=m.orders_get()
+        if positions is None or orders is None or len(positions) or len(orders):return blocked("Open or unverified exposure prevents reconciliation.")
+        if self.adapter.db.execute("SELECT 1 FROM intents WHERE status IN ('SUBMITTING','UNKNOWN','PARTIAL','PENDING')").fetchone():return blocked("Another uncertain local intent must be reviewed.")
+        intent=self.adapter.db.execute("SELECT id,status FROM intents WHERE broker_order=? AND broker_deal=?",(order,deal)).fetchall()
+        if len(intent)!=1 or intent[0][1] not in ("ACKNOWLEDGED","CLOSED"):return blocked("Opening trade does not match one local intent.")
+        # MetaQuotes ticket= filters DEAL_ORDER, NOT the deal ticket.
+        opening=m.history_deals_get(ticket=int(order))
+        if opening is None or len(opening)!=1:return blocked("Opening deal history is missing or ambiguous.")
+        opening=opening[0];symbol=self.config["SYMBOL"]
+        if str(opening.ticket)!=deal or str(opening.order)!=order or opening.symbol!=symbol or opening.magic!=self.adapter.magic or opening.entry!=m.DEAL_ENTRY_IN or opening.type not in (m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL) or opening.position_id<=0:
+            return blocked("Opening deal identity or entry type does not match.")
+        deals=m.history_deals_get(position=int(opening.position_id))
+        if deals is None or len(deals)<2:return blocked("Complete opening and closing deal history required.")
+        seen=set();vin=Decimal('0');vout=Decimal('0');profit=0.;closed=0;has_original=False
+        opened_at=getattr(opening,"time_msc",opening.time*1000)
+        for d in deals:
+            if d.ticket in seen or d.symbol!=symbol or d.position_id!=opening.position_id or d.entry not in (m.DEAL_ENTRY_IN,m.DEAL_ENTRY_OUT):return blocked("Duplicate, reversal or unsupported position history.")
+            seen.add(d.ticket)
+            if d.type not in (m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL) or d.volume<=0 or not math.isfinite(d.volume):return blocked("Invalid position history volume/type.")
+            volume=Decimal(str(d.volume))
+            at=getattr(d,"time_msc",d.time*1000)
+            if at<opened_at or at>self.clock():return blocked("Invalid broker history timestamps.")
+            if d.entry==m.DEAL_ENTRY_IN:
+                if str(d.order)!=order or d.type!=opening.type or d.magic!=self.adapter.magic:return blocked("Unexpected entry/scale-in in position history.")
+                vin+=volume;has_original|=str(d.ticket)==deal
+            else:
+                if d.type==opening.type:return blocked("Closing direction does not match opening.")
+                vout+=volume;closed=max(closed,at)
+            costs=(d.profit,d.commission,d.swap,getattr(d,"fee",0))
+            if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in costs):return blocked("Nonfinite broker cost record.")
+            profit+=sum(costs)
+        expected=Decimal(str(original.get("volume",0)))
+        if not has_original or vin<=0 or vin!=vout or vin!=expected or not closed:return blocked("Position is not fully closed at the originally acknowledged volume.")
+        # No broker writes; protect against account/exposure change during history read.
+        latest=m.account_info();p=m.positions_get();o=m.orders_get()
+        if latest is None or str(latest.login)!=str(self.config["LOGIN"]) or latest.server!=self.config["SERVER"] or latest.trade_mode!=m.ACCOUNT_TRADE_MODE_DEMO or p is None or o is None or len(p) or len(o):return blocked("Account/exposure changed during reconciliation.")
+        receipt={"status":"RECONCILED","reason":"CLOSED_BROKER_HISTORY","targetCommandId":target,"order":order,"deal":deal,"positionId":str(opening.position_id),"closedAtMs":closed,"closedVolume":float(vin),"netProfit":round(profit,8)}
+        # Local adapter first, then receipt. Crash in-between safely accepts CLOSED
+        # only with same original ACK and rechecked broker history next attempt.
+        self.adapter.db.execute("UPDATE intents SET status='CLOSED' WHERE id=? AND status='ACKNOWLEDGED'",(intent[0][0],));self.adapter.db.commit()
+        self.db.execute("INSERT INTO reconciled VALUES(?,?)",(target,json.dumps(receipt,allow_nan=False)));self.db.commit()
+        return receipt
 
     def _demo_test_order(self, command, report):
         """Explicit minimum-lot DEMO connectivity test order (NOT a strategy signal)."""
@@ -222,8 +292,13 @@ class OutboundWorker:
         daily,weekly,drawdown=self._risk(account.equity)
         # Baseline starts with local installation; no invented past loss history.
         last=self.adapter.db.execute("SELECT max(started_ms) FROM intents").fetchone()[0]
+        streak=0
+        closed=[json.loads(r[0]) for r in self.db.execute("SELECT receipt FROM reconciled")]
+        for record in sorted(closed,key=lambda r:r['closedAtMs'],reverse=True):
+            if record['netProfit']<0:streak+=1
+            else:break
         controls={"armed":True,"stop":False,"sessionAllowed":command["sessionAndNewsReviewed"],"newsSafe":command["sessionAndNewsReviewed"],
-            "dailyLossPercent":daily,"weeklyLossPercent":weekly,"drawdownPercent":drawdown,"lossStreak":0,"openPositions":len(positions)+len(orders),"lastOrderMs":last}
+            "dailyLossPercent":daily,"weeklyLossPercent":weekly,"drawdownPercent":drawdown,"lossStreak":streak,"openPositions":len(positions)+len(orders),"lastOrderMs":last}
         contract={"point":spec.point,"tickSize":spec.trade_tick_size,"tickValueLoss":spec.trade_tick_value_loss,"volumeMin":spec.volume_min,
             "volumeMax":spec.volume_max,"volumeStep":spec.volume_step,"stopsLevelPoints":spec.trade_stops_level,"commissionRoundTurnPerLot":commission}
         plan=plan_demo_order(policy=ScalpingPolicy(),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
