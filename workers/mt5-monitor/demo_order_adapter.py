@@ -93,7 +93,7 @@ class DemoOrderAdapter:
             raise ValueError("No supported FOK/IOC filling policy is verified.")
         request = {"action": m.TRADE_ACTION_DEAL, "symbol": self.symbol, "volume": v, "type": kind,
                    "price": price, "sl": plan["sl"], "tp": plan["tp"], "deviation": 5,
-                   "magic": self.magic, "comment": "COYN BOOSTER 1.0 DEMO", "type_time": m.ORDER_TIME_GTC,
+                   "magic": self.magic, "comment": "POWERED BY COYN BOOSTER 1.0", "type_time": m.ORDER_TIME_GTC,
                    "type_filling": filling}
         checked = m.order_check(request)
         if checked is None or checked.retcode != 0:
