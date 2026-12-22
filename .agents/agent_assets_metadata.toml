@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "OOwlGPbfaJQHUvr7kdVY-"
+uri = "file://generated-artifacts/coyn-booster-red-coin-hd.png"
+type = "image"
+title = "Coyn Booster Crimson Mascot Coin (High-Res PNG)"
+description = "1024x1024 high-resolution crimson flame mascot inside red coin logo — ready to download and share."
+logical_id = "03de7555-78a8-42f8-979c-afee74e70541"
+content_hash = "sha256:090e4500903531b6c90fb951006aa3008f7bade6748634714defbdf73f81bbad"
+size = 1048697
+mtime_ms = 1797959294770
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/03de7555-78a8-42f8-979c-afee74e70541/6993abfb-e1ba-46e2-b08a-26922afc29c1"
+storage_version_token = "1797959385380959"
+content_type = "image/png"
