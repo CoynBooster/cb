@@ -192,12 +192,41 @@ class OutboundWorker:
         positions=m.positions_get();orders=m.orders_get()
         if positions is None or orders is None or len(positions) or len(orders):return blocked("Open or unverified exposure prevents reconciliation.")
         if self.adapter.db.execute("SELECT 1 FROM intents WHERE status IN ('SUBMITTING','UNKNOWN','PARTIAL','PENDING')").fetchone():return blocked("Another uncertain local intent must be reviewed.")
-        intent=self.adapter.db.execute("SELECT id,status FROM intents WHERE broker_order=? AND broker_deal=?",(order,deal)).fetchall()
+        intent=self.adapter.db.execute("SELECT id,status,started_ms FROM intents WHERE broker_order=? AND broker_deal=?",(order,deal)).fetchall()
         if len(intent)!=1 or intent[0][1] not in ("ACKNOWLEDGED","CLOSED"):return blocked("Opening trade does not match one local intent.")
-        # MetaQuotes ticket= filters DEAL_ORDER, NOT the deal ticket.
-        order_deals=m.history_deals_get(ticket=int(order))
-        if order_deals is None:return blocked("MT5 could not read opening-order history. Check terminal history synchronization; no trade record was changed.")
-        if not len(order_deals):return blocked("MT5 returned no deals for the recorded opening order. Broker history must be available before closure can be verified.")
+        # MetaQuotes supports both ticket/position and explicit date ranges.
+        # Some terminal/connector combinations reject the filtered call even
+        # while snapshot() already reads a date range successfully. Fall back
+        # to the known intent's bounded UTC window, never guess IDs/closure.
+        def history(*args,**kwargs):
+            try:
+                rows=m.history_deals_get(*args,**kwargs)
+            except Exception:
+                return None,"exception"
+            if rows is not None:return rows,"none"
+            try:
+                code=m.last_error()[0]
+                safe_codes={1,-1,-2,-3,-4,-5,-6,-7,-8,-10000,-10001,-10002,-10003,-10005}
+                return None,str(code) if type(code) is int and code in safe_codes else "unavailable"
+            except Exception:return None,"unavailable"
+        ranged=None;range_code="not requested"
+        def range_history():
+            nonlocal ranged,range_code
+            if range_code!="not requested":return ranged,range_code
+            from datetime import datetime,timezone
+            now=self.clock();began=intent[0][2]
+            if not isinstance(began,(int,float)) or not math.isfinite(began) or began<0 or began>now or now-began>31*86400000:
+                range_code="outside 31-day window";return None,range_code
+            begin=datetime.fromtimestamp(max(0,began-300000)/1000,timezone.utc)
+            end=datetime.fromtimestamp(now/1000,timezone.utc)
+            ranged,range_code=history(begin,end)
+            return ranged,range_code
+        order_deals,order_code=history(ticket=int(order))
+        if order_deals is None or not len(order_deals):
+            recent,range_code=range_history()
+            if recent is None:return blocked(f"MT5 history unavailable: order code {order_code}; UTC-range code {range_code}. No trade record changed.")
+            order_deals=[d for d in recent if str(d.order)==order]
+            if not order_deals:return blocked("Recorded opening order was not found in the bounded UTC history. Closure is not verified; original trade remains locked.")
         # One order can generate multiple fills. Locate the exact recorded deal,
         # then verify ALL position entries/exits below, never pick arbitrary row0.
         candidates=[d for d in order_deals if str(d.ticket)==deal and str(d.order)==order]
@@ -205,8 +234,12 @@ class OutboundWorker:
         opening=candidates[0];symbol=self.config["SYMBOL"]
         if str(opening.ticket)!=deal or str(opening.order)!=order or opening.symbol!=symbol or opening.magic!=self.adapter.magic or opening.entry!=m.DEAL_ENTRY_IN or opening.type not in (m.DEAL_TYPE_BUY,m.DEAL_TYPE_SELL) or opening.position_id<=0:
             return blocked("Opening deal identity or entry type does not match.")
-        deals=m.history_deals_get(position=int(opening.position_id))
-        if deals is None or len(deals)<2:return blocked("Complete opening and closing deal history required.")
+        deals,position_code=history(position=int(opening.position_id))
+        if deals is None or len(deals)<2:
+            recent,range_code=range_history()
+            if recent is None:return blocked(f"MT5 position history unavailable: position code {position_code}; UTC-range code {range_code}. Original trade remains locked.")
+            deals=[d for d in recent if d.position_id==opening.position_id]
+            if len(deals)<2:return blocked("Complete opening and closing deal history was not found in the bounded UTC range. Original trade remains locked.")
         seen=set();vin=Decimal('0');vout=Decimal('0');profit=0.;closed=0;has_original=False
         entry_times=[getattr(d,"time_msc",d.time*1000) for d in deals if d.entry==m.DEAL_ENTRY_IN and str(d.order)==order]
         opened_at=min(entry_times) if entry_times else getattr(opening,"time_msc",opening.time*1000)
