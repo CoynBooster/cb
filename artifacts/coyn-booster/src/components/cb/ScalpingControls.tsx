@@ -1,10 +1,10 @@
-import { workerConnectionStatus } from "../../lib/vps-health";
+import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
 import { useEffect, useRef, useState } from "react";
 import { memberFetch } from "./SiteAuth";
 
 type State = {serverTimeMs?:number;startBlock?:ExecutionBlock|null;online:boolean;worker:null|{account_number:string;server:string;symbol:string;received_at:string|null;report:null|{mt5Connected:boolean;localOrdersEnabled:boolean;capabilities?:string[]}};
- scanSession:null|{state:string;expires_at:string;last_reason:string|null};commands:{id:string;kind:string;state:string;result:null|{status:string;reason:string;detail?:string;order:string}}[]};
+ scanSession:null|{state:string;expires_at:string;run_until_stop?:boolean;last_reason:string|null};commands:{id:string;kind:string;state:string;result:null|{status:string;reason:string;detail?:string;order:string}}[]};
 export function ScalpingControls({preview=false}:{preview?:boolean}) {
  const [state,setState]=useState<State|null>(null),[message,setMessage]=useState(""),[lot,setLot]=useState("0.01"),[busy,setBusy]=useState(false),[reviewed,setReviewed]=useState(false);
  const [clock,setClock]=useState(0),[mono,setMono]=useState(0),[statusError,setStatusError]=useState("");
@@ -22,14 +22,14 @@ export function ScalpingControls({preview=false}:{preview?:boolean}) {
  const w=state?.worker,report=w?.report;
  const connection=workerConnectionStatus(state,startedAt.current,mono,clock,Boolean(statusError));
  const online=connection.online;
- const running=state?.scanSession?.state==='scanning' && Date.parse(state.scanSession.expires_at)>(state.serverTimeMs===undefined?clock:state.serverTimeMs+mono-(startedAt.current??mono)) && online;
+ const running=scanSessionActive(state?.scanSession,online,state?.serverTimeMs===undefined?clock:state.serverTimeMs+mono-(startedAt.current??mono));
  const compatible=report?.capabilities?.includes('bounded-scan-v1')===true;
  async function action(kind:'session'|'stop'){
   if(preview){setMessage('Layout preview only; no worker command sent.');return;}
-  if(kind==='session' && !window.confirm('Start scanning for up to 10 minutes and allow the first qualifying order on your DEMO account? It stops after an entry, rejection, connection loss or expiry. Existing positions are not closed by Stop.'))return;
+  if(kind==='session' && !window.confirm('Start demo scanning that continues when you leave this page? It stops after an entry, risk rejection, connection loss or explicit Stop. Existing positions are not closed by Stop.'))return;
   setBusy(true);setMessage('');try{const r=await memberFetch(`/api/cb/owner/vps/${kind}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(kind==='session'?{requestedLots:Number(lot),confirmDemo:true,sessionAndNewsReviewed:reviewed}:{})});const v=await r.json();if(!r.ok)throw new Error(v.error||'Not confirmed.');setMessage(v.notice||'Request accepted; waiting for worker result.');await refresh();}catch(e){setMessage(e instanceof Error?e.message:'Request failed.');}finally{setBusy(false);setReviewed(false);}}
  return <section className="cw-panel"><header className="cw-panel-heading"><div><h2>Trading bot</h2><p>{w?`Account ••••${w.account_number.slice(-4)} · ${w.server} · ${w.symbol}`:'Your saved trading account'}</p></div><span className="cw-tag">{running?'SCANNING':online?'WORKER CONNECTED · STOPPED':connection.label}</span></header>
- <p className="cw-help">{running?'Checking each completed M1 candle automatically. No need to click Evaluate again.': 'Start scans for up to 10 minutes and stops after the first qualifying entry. A signal is not guaranteed.'}</p>
+ <p className="cw-help">{running?'Checking each completed M1 candle automatically. No need to click Evaluate again.': 'Scanning continues when the page is closed. It pauses after an entry, risk/connection failure or Stop. No signal is guaranteed.'}</p>
  <label className="cw-field" style={{maxWidth:280}}><span>Lot size ceiling</span><input type="number" min="0.01" max="1" step="0.01" value={lot} onChange={e=>setLot(e.target.value)} disabled={running}/></label>
  <label className="cw-check-field"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)} disabled={running}/><span>I have reviewed the current session and relevant news for this account test.</span></label>
  <div className="cw-actions"><button className="cw-primary" disabled={preview||busy||running||!online||!compatible||!report?.localOrdersEnabled||!reviewed||Boolean(state?.startBlock)||!Number.isFinite(Number(lot))||Number(lot)<.01||Number(lot)>1} onClick={()=>void action('session')}>Start bot</button><button className="cw-secondary" disabled={preview||busy||!state?.worker} onClick={()=>void action('stop')}>Stop bot</button><button className="cw-secondary" onClick={()=>{if(preview)setMessage('Layout preview only; no account checked.');else void refresh();}}>Refresh status</button></div>

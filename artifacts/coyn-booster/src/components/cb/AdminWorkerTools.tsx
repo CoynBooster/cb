@@ -5,7 +5,7 @@ import type { ExecutionBlock } from "../../lib/vps-start-status";
 type Status = {
   startBlock?: ExecutionBlock | null;
   online: boolean;
-  worker: null | { received_at: string | null; report: null | { mt5Connected: boolean; capabilities?: string[]; error?: string; communicationError?: string } };
+  worker: null | { received_at: string | null; report: null | { mt5Connected: boolean; spreadFilterEnabled?: boolean; capabilities?: string[]; error?: string; communicationError?: string } };
   commands: { id: string; kind: string; state: string; result: null | { status: string; reason: string; analysisReason?: string; order?: string; deal?: string } }[];
 };
 /** Render ONLY in ControlConsole. All reads/writes still require server-side
@@ -57,6 +57,7 @@ export function AdminWorkerTools({ preview = false }: { preview?: boolean }) {
     </>}
     {preview && <p className="cw-help">Private layout only. No administrator session, report or history check loaded.</p>}
     {message && <p role="status" className="cw-notice">{message}</p>}
+    {status?.worker?.report && <p className="cw-help">Demo spread ceiling: {status.worker.report.spreadFilterEnabled === false ? 'OFF (cost and account-risk checks still active)' : status.worker.report.spreadFilterEnabled === true ? 'ON' : 'Not reported by installed worker'}.</p>}
     <details><summary>Windows update and safe startup</summary><ol className="cw-mt5-steps mt-3"><li>Keep MT5 open. Stop the old worker with Ctrl+C.</li><li>Extract the matching update ZIP completely, then open UPDATE-AND-START.cmd.</li><li>Press Enter after the old worker is stopped. Type YES only to authorize local demo commands.</li><li>Wait for accepted connected reports, then run the history check above once. RECONCILED verifies closure; it does not start trading.</li></ol><p className="cw-help">Do not delete journals or rotate keys to clear a blocker. Start on the member screen still requests a bounded session; Stop is not a close-position command.</p></details>
   </section>;
 }

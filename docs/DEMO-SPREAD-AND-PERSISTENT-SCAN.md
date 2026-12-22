@@ -1,0 +1,39 @@
+# Explicit demo spread ceiling OFF and browser-independent scanning
+
+## Observed report / diagnosis boundary
+
+Owner screenshots show successful RECONCILED and later DEMO_ENTRY BLOCKED/RISK_REJECTED with `Actual spread exceeds the configured limit.` Member screen says BOT OFF but retains `Session requested. Waiting for confirmation.` That is a finished risk rejection plus stale action-copy, NOT evidence that leaving browser itself stops the bot. Source has no pagehide/unload/unmount stop command; only clears a UI refresh interval on unmount. Server sessions previously expired after10min and ended at first entry/rejection/Stop/disconnect/maintenance. Owner requests no spread filter for their existing DEMO and no stopping simply on leaving the page.
+
+## Changes and truthful limits
+
+### Maximum-spread ceiling is optional only by explicit local configuration
+
+`SPREAD_FILTER_ENABLED` in PRIVATE existing config.json: absent defaults TRUE for old/other installations. Only literal JSON Boolean accepted ("false" string,0,null rejected). Explicit false disables maximum-spread ceiling in BOTH deterministic planner and MT5 adapter, including demo connectivity-test path, not a fake raised number/Infinity. Application still rejects real accounts independently. This is not a live-money permission or switch.
+
+Actual spread is NOT changed to0: executable bid/ask, signal/quote freshness, cost-to-target ratio, commission, equity/SL risk budget, volume step/minimum, actual margin, broker stops/order_check, duplicate/unknown/exposure/cooldown and loss guards remain. Very high spreads may STILL fail cost affordability or protective-stop/risk/broker checks. User request 'any spread' is implemented as ceilingOFF, not infinite acceptable risk/cost or guaranteed order. Off applies to current DEMO setup; no real trade/model involved. No order placed by a setting/update.
+
+Worker report adds optional spreadFilterEnabled; existing backend schema updated to accept it. AdminWorkerTools displays actual reported ON/OFF/unavailable; customers don't receive technical config text. Original historical tests/results remain unchanged; changing filter doesn't make strategy profitable.
+
+### Persistent scanning independent of page
+
+Additive `run_until_stop boolean NOT NULL DEFAULT false` on existing cb_vps_scan_sessions via authoritative SESSION_DDL and matching reviewed SQL baseline. Existing sessions keep their original expiry behavior. New explicit Start creates run_until_stopTRUE; legacy expires_at retained for storage/backward safety, but server/browser no longer applies ten-minute expiry for new mode. Every individual order command STILL expires20seconds and is account/generation/bootbound. No extra command fields sent to old worker accidentally. Read-only/separate command API treats new session as active past old timestamp too. Original locks preserved.
+
+NO browser heartbeat, visibility or page-navigation state required to dispatch next CLOSED M1 bar: authenticated Windows worker polls trigger server scheduling. Local browser display uses persistent server state; reload merely reads it. Browser signed-out/read-only UI isn't the trading controller. Code proof and mock worker-only scheduling test past previous expiry are evidence of architecture, not actual long-duration hosting acceptance.
+
+**Does NOT implement limitless repeated automated trading.** Session still PAUSES at first broker-acknowledged entry pending existing closure verification, any risk rejection/unknown, explicit Stop, maintenance, stale worker/disconnect or worker restart. These are real safety lifecycle boundaries, not page navigation. Requires fresh manual Start after pause/restart, no silent rearm. Leaving browser alone doesn't stop it, but shutting down Windows/worker/MT5, losing network or unavailable host does. No guarantee free-tier/Windows/service forever-online. First-entry closure check/rearm remains manual, BE/trailing/automated repeated-cycle management still unfinished. HFT/AI/universal broker execution not added. Request 'only ever stop manually' NOT fully met because these safety stops remain, report that plainly.
+
+Bug fix: previous result must NOT override sessionTransition Stop/restart/disconnect/expiry; process result only while next==scanning. Frontend removes stale waiting-for-confirmation start text after a successful Start API response; status comes from fresh server session instead. Server may accept a Start but still reject later risk checks; do not label that running forever or hide a pause. Member short copy remains; session help/confirmation states actual safety boundaries.
+
+## One source-only updater for this owner-requested override
+
+`python scripts/package-scan-update.py OUTPUT.zip --disable-demo-spread-filter` generates matching package. Standard generator WITHOUT flag leaves existing config untouched, does not turn filter off. Special flag passes DisableDemoSpreadFilter to existing staged updater: preserves incomplete staging dirs and uses a unique fresh staging directory each attempt (no delete/manual rename), verifies file hashes/Python syntax, backs up installed app, then separately backs up config and atomically writes ONLY requested spread Boolean false while preserving other fields. Config key/journals remain private under existing restricted folder; never packaged. New config backup isn't a public source artifact. LocalYES still required, website Start still separate. Risk/SLTP/exposure/real-account/unknown gates retained. Windows code hasn't run in this environment, don't assert successful installation remotely.
+
+**Website merge + Render deployment MUST happen BEFORE updated worker starts reporting spreadFilterEnabled**, otherwise old strict server may reject new report. Includes pending UTC-history-fallback code from PR17 so don't install an earlier package afterward. Preserve RenderURL, exact account/server/symbol, commission7 previously entered, DPAPI secret and journals. No new keys/passwords/install; no raw env values requested. Stop old worker once, extract on VPS, double-clickUPDATE-AND-START, Enter at stopped prompt, YES at auth prompt; then verify admin says Demo spread ceilingOFF and fresh MT5 connected. Use new manual Start after update. No order forced; any later BLOCKED needs exact reason.
+
+## Verification / acceptance still needed
+
+Tests: configurable false permits wide-spread plan/adapter dryrun, defaulttrue rejects; false doesn't waive realaccount/stale/crossed quote/fee/cost/risk/margin; nonboolean policy fails; worker forwards same flag to both layers and reports it. Session tests newuntilStop survives old deadline while Stop/disconnect/restart preserved, browser shared helper agrees, worker polls alone can enqueue on next closedbar without browser requests and newcommands still have short valid expiry, SQL baseline parity. Existing full fake-broker/reconciliation tests retained.
+
+No actual live/DEMO order or private Render state changed/verified. GUI signed-in/browser navigation and long-duration VPS/host acceptance untested; repository AGENTS/handoff/setup has no seeded legitimate owner identity, no impersonation/auth bypass; Render deploy/browser and RDP tools unavailable, Vercel new deployments account-blocked. Built/local SSR smoke is not browser/broker acceptance. Doc/PR records counts/results; don't claim requirements fully met or old screens automatically fixed until installed/deployed versions match.
+
+Local validation:135 TypeScript tests and98 Python worker tests PASS; full workspace typecheck/build, built-server auth/routing/assets and isolated member-preview SSR/API boundaries PASS. Standard versus explicitly spreadOFF archive branches checked for manifest hashes, Python syntax, ASCII launcher and no private config/key/journals. Actual Windows updater/Render deployment/SQL ALTER/long-duration session/private owner browser navigation not executed here.

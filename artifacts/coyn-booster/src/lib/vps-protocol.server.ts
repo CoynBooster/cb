@@ -31,6 +31,7 @@ export const resultSchema = z.object({ commandId: z.string().uuid(),
 const bar = z.object({ time: z.number().int().positive(), open: finite.positive(), high: finite.positive(), low: finite.positive(), close: finite.positive() }).strict();
 export const vpsPollSchema = z.object({ version: z.literal(1), ...vpsBindingSchema.shape,
   bootId: z.string().uuid().optional(), capabilities: z.array(z.enum(["bounded-scan-v1","closed-trade-v1"])).max(2).optional(),
+  spreadFilterEnabled: z.boolean().optional(),
   mt5Connected: z.boolean(), localOrdersEnabled: z.boolean(), observedStopped: z.boolean().default(true),
   communicationError: z.enum(["NONE", "NETWORK_OR_TERMINAL", "HTTP_REJECTED"]).default("NONE"),
   error: z.enum(["NONE", "TERMINAL_UNAVAILABLE", "ACCOUNT_MISMATCH", "REAL_ACCOUNT_BLOCKED", "MARKET_DATA_UNAVAILABLE", "LOCAL_CONFIGURATION", "RECONCILIATION_REQUIRED"]),

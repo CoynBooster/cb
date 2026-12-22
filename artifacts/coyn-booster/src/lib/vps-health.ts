@@ -22,3 +22,8 @@ export function workerConnectionStatus(sample: {
   if (sample.worker?.report?.mt5Connected !== true) return { online: false, label: "MT5 DISCONNECTED" };
   return { online: true, label: "WORKER CONNECTED" };
 }
+
+/** Durable server session, never tied to member page visibility or a component timer. */
+export function scanSessionActive(session: {state:string;expires_at:string;run_until_stop?:boolean}|null|undefined,online:boolean,now:number) {
+  return online && session?.state==='scanning' && (session.run_until_stop===true || Date.parse(session.expires_at)>now);
+}

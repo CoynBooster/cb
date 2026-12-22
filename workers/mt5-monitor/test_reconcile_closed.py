@@ -127,3 +127,68 @@ class ReconcileClosedTests(unittest.TestCase):
             self.assertEqual(result['status'],'BLOCKED');reasons.append(result['analysisReason'])
             self.assertEqual(self.worker.adapter.db.execute('SELECT status FROM intents').fetchone()[0],'ACKNOWLEDGED')
         self.assertEqual(len(set(reasons)),3)
+
+    def test_filtered_api_failure_uses_supported_utc_range_for_exact_open_and_close(self):
+        calls=[]
+        def history(*args,**kw):
+            calls.append((args,kw))
+            if kw:return None
+            self.assertEqual(len(args),2)
+            self.assertEqual(args[0].utcoffset().total_seconds(),0)
+            self.assertEqual(args[1].utcoffset().total_seconds(),0)
+            self.assertLessEqual(args[0].timestamp()*1000,self.open.time_msc)
+            return (self.open,self.exit)
+        self.terminal.history_deals_get=history
+        self.terminal.last_error=lambda:(-2,'DO NOT ECHO this private provider text')
+        value=self.worker._reconcile(self.request())
+        self.assertEqual(value['status'],'RECONCILED');self.assertAlmostEqual(value['netProfit'],-.26)
+        self.assertEqual(sum(bool(a) for a,k in calls),1)
+        self.assertEqual(len(self.terminal.sent),1)
+    def test_both_history_forms_fail_returns_only_known_numeric_code(self):
+        self.terminal.history_deals_get=lambda *a,**kw:None
+        self.terminal.last_error=lambda:(-2,'PRIVATE_TOKEN_PASSWORD_MUST_NOT_APPEAR')
+        value=self.worker._reconcile(self.request())
+        self.assertEqual(value['status'],'BLOCKED')
+        self.assertIn('order code -2',value['analysisReason']);self.assertIn('UTC-range code -2',value['analysisReason'])
+        self.assertNotIn('PRIVATE',json.dumps(value))
+        self.assertEqual(self.worker.adapter.db.execute('SELECT status FROM intents').fetchone()[0],'ACKNOWLEDGED')
+    def test_empty_range_or_other_order_never_proves_closure(self):
+        from copy import copy
+        other=copy(self.open);other.order=777;other.ticket=888
+        for rows in [(),(other,self.exit)]:
+            self.terminal.history_deals_get=lambda *a,**kw:None if kw else rows
+            self.assertEqual(self.worker._reconcile(self.request())['status'],'BLOCKED')
+        self.assertEqual(len(self.terminal.sent),1)
+    def test_partial_history_from_range_remains_locked(self):
+        self.exit.volume/=2
+        self.terminal.history_deals_get=lambda *a,**kw:None if kw else (self.open,self.exit)
+        self.assertEqual(self.worker._reconcile(self.request())['status'],'BLOCKED')
+    def test_range_fallback_refuses_old_or_future_intent_timestamp(self):
+        for at in [NOW+1,NOW-32*86400000]:
+            self.worker.adapter.db.execute('UPDATE intents SET started_ms=?',(at,));self.worker.adapter.db.commit()
+            def history(*args,**kw):
+                self.assertEqual(args,())
+                return None
+            self.terminal.history_deals_get=history
+            result=self.worker._reconcile(self.request())
+            self.assertEqual(result['status'],'BLOCKED');self.assertIn('outside 31-day window',result['analysisReason'])
+    def test_missing_close_in_range_does_not_assume_zero_exposure_means_closed(self):
+        self.terminal.history_deals_get=lambda *a,**kw:None if kw else (self.open,)
+        self.assertEqual(self.worker._reconcile(self.request())['status'],'BLOCKED')
+    def test_filtered_call_exception_can_fall_back_without_echoing_exception(self):
+        def history(*args,**kw):
+            if kw:raise RuntimeError('PRIVATE_TEXT')
+            return (self.open,self.exit)
+        self.terminal.history_deals_get=history
+        result=self.worker._reconcile(self.request())
+        self.assertEqual(result['status'],'RECONCILED');self.assertNotIn('PRIVATE',json.dumps(result))
+
+    def test_nonstandard_error_codes_are_not_echoed(self):
+        self.terminal.history_deals_get=lambda *a,**kw:None
+        for code in [123456789,'PRIVATE',None]:
+            self.terminal.last_error=lambda:(code,'PRIVATE')
+            value=self.worker._reconcile(self.request())
+            self.assertEqual(value['status'],'BLOCKED')
+            self.assertNotIn('PRIVATE',value['analysisReason'])
+            self.assertNotIn('123456789',value['analysisReason'])
+            self.assertIn('unavailable',value['analysisReason'])
