@@ -47,7 +47,7 @@ for(const outcome of ['WAIT','ACKNOWLEDGED','UNKNOWN'] as const) test(`continuou
  const db={query:async(sql:string,params?:unknown[])=>{
   if(sql.includes('FROM public.cb_vps_workers w'))return {rows:[{user_id:'owner',account_number:'123',server:'ExactDemo',symbol:'XAUUSD',generation:1,stopped:false,received_at:new Date(at-5000)}]};
   if(sql.includes('SELECT * FROM public.cb_vps_scan_sessions'))return {rows:[{state:'scanning',generation:1,expires_at:new Date(at+60000),worker_boot_id:boot,last_bar:bar-60,started_at:new Date(at-120000)}]};
-  if(sql.includes('SELECT state,result FROM public.cb_vps_commands'))return {rows:[{state:'finished',result:{status:outcome,reason:outcome==='WAIT'?'NO_SIGNAL':'BROKER_ACK'}}]};
+  if(sql.includes('SELECT id,kind,state,result,expires_at FROM public.cb_vps_commands'))return {rows:[{state:'finished',result:{status:outcome,reason:outcome==='WAIT'?'NO_SIGNAL':'BROKER_ACK'}}]};
   if(sql.startsWith('INSERT INTO public.cb_vps_commands'))inserts++;
   if(sql.startsWith('UPDATE public.cb_vps_scan_sessions SET state='))sessionEnd=String(params?.[0]);
   if(sql.includes("state IN ('delivered','queued')"))return {rows:inserts?[{id:boot,kind:'DEMO_ENTRY',reviewed:true,expires_at:new Date(at+20000)}]:[]};

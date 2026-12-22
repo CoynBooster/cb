@@ -48,6 +48,7 @@ type WorkerState = {
     report: null | {
       mt5Connected: boolean;
       localOrdersEnabled: boolean;
+      repeatEnabled?: boolean; demoRiskPercent?: number; fixedLots?: number|null;
       capabilities?: string[];
       snapshot?: { balance:number;equity:number;currency:string;freeMargin:number;floatingProfit:number;positions:unknown[] } | null;
     };
@@ -56,6 +57,7 @@ type WorkerState = {
     state: string;
     expires_at: string;
     run_until_stop?: boolean;
+    active_entry?:string|null;
     last_reason: string | null;
   };
   commands: WorkerCommandLog[];
@@ -415,6 +417,7 @@ export function MemberWorkspace({
                 requestedLots: automaticSizing ? 1 : lotSize,
                 confirmDemo: true,
                 sessionAndNewsReviewed: true,
+                repeatUntilStop: report?.repeatEnabled === true,
               }
             : {},
         ),
@@ -442,7 +445,7 @@ export function MemberWorkspace({
       setWorkerNotice(memberBotNotice({online:workerOnline,unavailable:Boolean(workerFetchError),compatible:workerCompatible,armed:report?.localOrdersEnabled}));
       return;
     }
-    if (!window.confirm("Start demo scanning after reviewing current market/news conditions? It continues if you leave this page. Stop, a confirmed entry, connection loss or risk check ends the session. Existing positions are not closed by Stop.")) return;
+    if (!window.confirm(`Start this demo session after reviewing market/news conditions? ${report?.repeatEnabled ? 'New entries may repeat automatically, one position at a time, ONLY after verified closure.' : 'This mode pauses after its first entry.'} Risk budget: ${report?.demoRiskPercent ?? .25}% of equity per trade, not a guaranteed maximum loss during gaps/slippage. Stop prevents new entries, not closure of existing positions.`)) return;
     if (!automaticSizing && lotSize >= 0.1) {
       setRiskModalOpen(true);
       return;
@@ -751,7 +754,7 @@ export function MemberWorkspace({
                           </span>
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          {automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`} · {w?.symbol || symbol}
+                          {report?.fixedLots ? `${report.fixedLots.toFixed(2)} fixed demo lot` : automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`} · {w?.symbol || symbol}
                         </p>
                       </div>
                     </div>
@@ -769,12 +772,12 @@ export function MemberWorkspace({
                     )}
                   </div>
 
-                  <label className="mt-4 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>
-                  <p className="mt-1 text-[11px] text-zinc-400">Size is calculated from equity and account risk limits.</p>
-                  {!automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
+                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-4 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
+                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade. Gaps and slippage can exceed this estimate.</p>
+                  {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
                   <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning || !canStartBot} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
-                  <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state})}</p>
-                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>Scanning continues when you leave this page while your account connection remains available. A confirmed entry, connection failure or risk check pauses it. Stop prevents new entries; existing positions remain open.</p></details>
+                  <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
+                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One position at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}

@@ -24,7 +24,7 @@ test('worker poll schedules next closed bar with no browser requests even past o
  const db={query:async(sql:string,params?:unknown[])=>{
   if(sql.includes('FROM public.cb_vps_workers w'))return {rows:[{user_id:'owner',account_number:'123',server:'ExactDemo',symbol:'XAUUSD',generation:1,stopped:false,received_at:new Date(now-5000)}]};
   if(sql.includes('SELECT * FROM public.cb_vps_scan_sessions'))return {rows:[{state:'scanning',expires_at:new Date(now-86400000),run_until_stop:true,generation:1,worker_boot_id:boot,requested_lots:.01,last_bar:bar-60,started_at:new Date(now-90000000)}]};
-  if(sql.includes('SELECT state,result'))return {rows:[{state:'finished',result:{status:'WAIT',reason:'NO_SIGNAL'}}]};
+  if(sql.includes('SELECT id,kind,state,result,expires_at'))return {rows:[{state:'finished',result:{status:'WAIT',reason:'NO_SIGNAL'}}]};
   if(sql.startsWith('INSERT INTO public.cb_vps_commands')){expiresParameter=params||[];assert.ok(sql.includes('CASE WHEN $4::boolean'));}
   if(sql.includes('SET stopped=true'))stopped=true;
   if(sql.includes("state IN ('delivered','queued')"))return {rows:[{id:boot,kind:'DEMO_ENTRY',reviewed:true,expires_at:new Date(now+10000)}]};

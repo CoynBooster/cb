@@ -11,6 +11,7 @@ export interface WorkerCommandLog {
     reason: string;
     detail?: string;
     order: string;
+    riskBudget?:number;minimumLotRisk?:number;requestedLotRisk?:number;riskPercent?:number;netProfit?:number;
   };
 }
 

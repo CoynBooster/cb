@@ -1,4 +1,4 @@
-param([switch]$DisableDemoSpreadFilter)
+param([switch]$DisableDemoSpreadFilter,[switch]$ConfigureDemo)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:LOCALAPPDATA 'CoynBoosterOutbound'
 try {
@@ -37,6 +37,7 @@ try {
     Write-Host 'Requested demo spread ceiling filter is OFF. Actual spread/costs, risk, margin, SL/TP and demo-account checks still apply.'
   }
   Write-Host 'Updated worker. Key, account, website and journals preserved; original app backed up.' -ForegroundColor Green
+  if ($ConfigureDemo) { & (Join-Path $PSScriptRoot 'Configure-Demo.ps1') }
   Write-Host 'Next, type YES only if you authorize local demo instructions. Website Start is still separately required; no order starts from this update.'
   & (Join-Path $root 'app\Start-Outbound.ps1') -AllowOneShotDemoOrders
 } catch {
