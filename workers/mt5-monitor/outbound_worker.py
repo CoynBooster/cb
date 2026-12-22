@@ -35,14 +35,26 @@ def validate_config(config):
         raise ValueError("Invalid exact demo account/server/symbol binding.")
     if type(config.get("SPREAD_FILTER_ENABLED",True)) is not bool:
         raise ValueError("SPREAD_FILTER_ENABLED must be a JSON Boolean, not text.")
+    demo_policy(config)
     commission = config["COMMISSION_PER_LOT"]
     if commission is not None and (type(commission) not in (float, int) or not math.isfinite(commission) or commission < 0):
         raise ValueError("Commission is null (unknown) or actual nonnegative round-turn cost per lot in account currency.")
     return config
 
 
+def demo_policy(config):
+    """Local-only explicit risk consent. No secret data in returned policy."""
+    risk=config.get('DEMO_RISK_PERCENT',.25);fixed=config.get('DEMO_FIXED_LOTS')
+    if type(risk) not in (int,float) or not math.isfinite(risk) or not .05<=risk<=2:raise ValueError('Demo risk must be 0.05 to 2 percent.')
+    if risk>.5 and config.get('DEMO_HIGH_RISK_ACCEPTED') is not True:raise ValueError('Explicit local high-risk demo acceptance required above 0.5 percent.')
+    if fixed is not None and (type(fixed) not in (int,float) or not math.isfinite(fixed) or not .01<=fixed<=1):raise ValueError('Explicit demo fixed lots must be 0.01 to 1, or null for automatic.')
+    if type(config.get('DEMO_REPEAT_ENABLED',False)) is not bool:raise ValueError('Repeat mode must be Boolean.')
+    return ScalpingPolicy(risk_percent=risk,fixed_lots=fixed,spread_filter_enabled=config.get('SPREAD_FILTER_ENABLED',True))
+
+
 def command_valid(command, config, now, boot_id=None):
-    return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId"})
+    return (isinstance(command, dict) and set(command) in ({"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "requestedLots", "workerBootId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId"}, {"id", "kind", "expiresAtMs", "accountNumber", "server", "symbol", "sessionAndNewsReviewed", "targetCommandId", "watchOpen"})
+        and ("watchOpen" not in command or command["kind"]=="RECONCILE" and type(command["watchOpen"]) is bool)
         and ((command.get("kind")=="RECONCILE") == ("targetCommandId" in command))
         and ("targetCommandId" not in command or isinstance(command["targetCommandId"],str) and re.fullmatch(r"[0-9a-fA-F-]{36}",command["targetCommandId"]) is not None)
         and ("workerBootId" not in command or command["workerBootId"] == boot_id and type(command.get("requestedLots")) in (int,float) and math.isfinite(command["requestedLots"]) and .01 <= command["requestedLots"] <= 1)
@@ -96,7 +108,7 @@ class OutboundWorker:
 
     def collect(self):
         report = {"version": 1, "accountNumber": str(self.config["LOGIN"]), "server": self.config["SERVER"], "symbol": self.config["SYMBOL"], "broker": "Exness",
-                  "mt5Connected": False, "localOrdersEnabled": self.allow, "spreadFilterEnabled":self.config.get("SPREAD_FILTER_ENABLED",True), "bootId":self.boot_id,"capabilities":["bounded-scan-v1","closed-trade-v1"], "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
+                  "mt5Connected": False, "localOrdersEnabled": self.allow, "spreadFilterEnabled":self.config.get("SPREAD_FILTER_ENABLED",True), "bootId":self.boot_id,"capabilities":["bounded-scan-v1","closed-trade-v1","demo-repeat-v1"],"repeatEnabled":self.config.get('DEMO_REPEAT_ENABLED',False),"demoRiskPercent":demo_policy(self.config).risk_percent,"fixedLots":demo_policy(self.config).fixed_lots, "observedStopped": self.observed_stopped, "communicationError": self.communication_error, "error": "NONE", "snapshot": None, "market": None, "result": self.pending_result()}
         m = self.mt5
         try:
             account, terminal = m.account_info(), m.terminal_info()
@@ -159,7 +171,7 @@ class OutboundWorker:
             else:
                 report=self.collect()
                 if not report["mt5Connected"]: result["reason"]="FAILED"
-                elif command["kind"]=="RECONCILE": result.update(self._reconcile(command))
+                elif command["kind"]=="RECONCILE": result.update(self._watch_reconcile(command) if command.get('watchOpen') else self._reconcile(command))
                 elif command["kind"]=="PROBE": result.update(status="PROBE_OK",reason="READ_ONLY_OK")
                 elif command["kind"]=="DEMO_TEST_ORDER": result.update(self._demo_test_order(command, report))
                 else: result.update(self._evaluate(command, report))
@@ -172,6 +184,23 @@ class OutboundWorker:
                 result.update(status="UNKNOWN",reason="UNCERTAIN")
         self.db.execute("UPDATE commands SET status=?,result=? WHERE id=?", (result["status"],json.dumps(result,allow_nan=False),identity)); self.db.commit()
         return result
+
+    def _watch_reconcile(self,command):
+        """Read only. A matching tracked position means WAIT, never release/retry."""
+        if self.config.get('DEMO_REPEAT_ENABLED',False) is not True:return {"status":"BLOCKED","reason":"LOCAL_DISARMED","analysisReason":"Local repeat mode not authorized."}
+        original=self.db.execute("SELECT status,result FROM commands WHERE id=?",(command['targetCommandId'],)).fetchone()
+        if not original or original[0]!='ACKNOWLEDGED' or not original[1]:return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":"Tracked opening acknowledgement missing."}
+        a=self.mt5.account_info();t=self.mt5.terminal_info()
+        if a is None or t is None or not t.connected or a.trade_mode!=self.mt5.ACCOUNT_TRADE_MODE_DEMO or str(a.login)!=str(self.config['LOGIN']) or a.server!=self.config['SERVER']:return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":"Matching demo identity required."}
+        p=self.mt5.positions_get();o=self.mt5.orders_get()
+        if p is None or o is None or len(o):return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":"Exposure could not be verified."}
+        if len(p):
+            # Wait only; never infers closed history or sends another order.
+            value=json.loads(original[1]);ticket=value.get('order','')
+            if len(p)==1 and p[0].symbol==self.config['SYMBOL'] and p[0].magic==self.adapter.magic and str(p[0].ticket)==ticket and p[0].sl>0 and p[0].tp>0:
+                return {"status":"WAIT","reason":"POSITION_OPEN","analysisReason":"Tracked position remains open with SL/TP; no new entry."}
+            return {"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","analysisReason":"Unmatched or unprotected exposure requires review."}
+        return self._reconcile(command)
 
     def _reconcile(self, command):
         """No order API. Only release a KNOWN full ACK after complete matching
@@ -352,14 +381,17 @@ class OutboundWorker:
             "dailyLossPercent":daily,"weeklyLossPercent":weekly,"drawdownPercent":drawdown,"lossStreak":streak,"openPositions":len(positions)+len(orders),"lastOrderMs":last}
         contract={"point":spec.point,"tickSize":spec.trade_tick_size,"tickValueLoss":spec.trade_tick_value_loss,"volumeMin":spec.volume_min,
             "volumeMax":spec.volume_max,"volumeStep":spec.volume_step,"stopsLevelPoints":spec.trade_stops_level,"commissionRoundTurnPerLot":commission}
-        plan=plan_demo_order(policy=ScalpingPolicy(spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True)),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
+        plan=plan_demo_order(policy=demo_policy(self.config),analysis=analysis,spec=contract,tick={"bid":market["bid"],"ask":market["ask"],"timeMs":market["timeMs"]},
             account={"demo":True,"connected":True,"equity":account.equity},controls=controls,now_ms=now)
-        if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":plan.get("reason","")}
-        if "requestedLots" in command:
+        if not plan["accepted"]:return {"status":"BLOCKED","reason":"RISK_REJECTED","planReason":plan.get("reason",""),**{k:plan[k] for k in ('riskBudget','minimumLotRisk','requestedLotRisk','riskPercent','sizingMode') if k in plan}}
+        if "requestedLots" in command and demo_policy(self.config).fixed_lots is None:
             capped=math.floor((min(plan["volume"],command["requestedLots"])+1e-12)/spec.volume_step)*spec.volume_step
             if capped < spec.volume_min:return {"status":"BLOCKED","reason":"RISK_REJECTED","detail":"RISK_OR_BROKER_RULE"}
+            original_volume=plan["volume"]
             plan["volume"]=round(capped,8)
-        output={"side":plan["side"],"volume":plan["volume"],"sl":plan["sl"],"tp":plan["tp"],"analysisMs":round((time.perf_counter()-began)*1000,3)}
+            plan["modeledLoss"]=plan["modeledLoss"]*plan["volume"]/original_volume
+            plan["requestedLotRisk"]=plan["modeledLoss"]
+        output={**{k:plan[k] for k in ('riskBudget','minimumLotRisk','requestedLotRisk','riskPercent','sizingMode') if k in plan},"side":plan["side"],"volume":plan["volume"],"sl":plan["sl"],"tp":plan["tp"],"analysisMs":round((time.perf_counter()-began)*1000,3)}
         if command["kind"]=="DEMO_ENTRY" and not self.allow:return {**output,"status":"BLOCKED","reason":"LOCAL_DISARMED"}
         send=command["kind"]=="DEMO_ENTRY" and self.allow
         # First release allows ONE confirmed real demo entry per durable installation.
@@ -373,7 +405,7 @@ class OutboundWorker:
         margin=m.order_calc_margin(kind,symbol,plan["volume"],plan["entry"])
         if margin is None or not math.isfinite(margin) or margin<0 or margin+plan["modeledLoss"]>account.margin_free:return {**output,"status":"BLOCKED","reason":"RISK_REJECTED"}
         submitted=time.perf_counter()
-        response=self.adapter.submit(plan,allow_order_send=send,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True))
+        response=self.adapter.submit(plan,allow_order_send=send,permit={"armed":True,"stop":False,"sessionAllowed":True,"newsSafe":True,"expiresAtMs":min(command["expiresAtMs"],self.clock()+1000)},spread_filter_enabled=self.config.get("SPREAD_FILTER_ENABLED",True),max_risk_percent=demo_policy(self.config).risk_percent)
         output["submissionMs"]=round((time.perf_counter()-submitted)*1000,3) # Entire local precheck+adapter, NOT isolated broker latency.
         if response["status"]=="DRY_RUN":return {**output,"status":"DRY_RUN","reason":"CHECKED_NO_ORDER"}
         status="ACKNOWLEDGED" if response["status"]=="ACKNOWLEDGED" else "UNKNOWN"
