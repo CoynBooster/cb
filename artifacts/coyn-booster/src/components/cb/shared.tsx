@@ -30,9 +30,9 @@ export function CBMark({ compact = false }: { compact?: boolean }) {
       <img
         width={size}
         height={size}
-        src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
+        src={`${import.meta.env.BASE_URL}coyn-booster-face-coin.png`}
         alt="Coyn Booster"
-        className="object-contain drop-shadow-[0_6px_14px_rgba(239,68,68,0.28)]"
+        className="object-contain drop-shadow-[0_6px_14px_rgba(239,68,68,0.35)]"
       />
     </span>
   );

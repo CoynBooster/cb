@@ -631,7 +631,7 @@
     "removed": ".migration-backup/src/routes/about.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/about.tsx",
     "sha256": "8f369b71ba197bde0c8444f4f0babb213e46673ee3cdf8a7c4259b2188c63e57",
-    "authoritativeSha256": "c9e14afab472d75bb2cb501a4af222df1506cf495fbb3630215fa5d09a4c41e3"
+    "authoritativeSha256": "028008623b947f50e384306d34d940acdbb8fb925343371fbb906001e2979ee5"
   },
   {
     "removed": ".migration-backup/src/routes/api/admin-billing.ts",

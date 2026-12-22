@@ -1,4 +1,5 @@
 import { CertificateShowcase } from "./CertificateShowcase";
+import { AnimatedMascot } from "./AnimatedMascot";
 import { CBSocialLinks, SUPPORT_EMAIL, TELEGRAM_HANDLE, TELEGRAM_URL, TelegramIcon } from "./SocialLinks";
 import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -414,14 +415,9 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
       <header className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-7">
         <div className="flex items-center gap-3">
           <CBMark />
-          <div className="leading-tight">
-            <span className="block font-display text-sm font-bold tracking-[0.12em] text-white">
-              COYN BOOSTER
-            </span>
-            <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-red-400">
-              Trading Robot Platform
-            </span>
-          </div>
+          <span className="font-display text-lg font-extrabold tracking-[0.1em] text-white sm:text-xl">
+            COYN BOOSTER
+          </span>
         </div>
         <div className="flex items-center gap-3">
           <nav aria-label="Primary links" className="hidden items-center gap-5 text-xs font-medium text-zinc-300 md:flex">
@@ -443,9 +439,9 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               Multi-Pair · Automated MT5 Trading
             </p>
             <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
-              Precision robot.<br />
+              Smarter MT5 automation.<br />
               <span className="bg-gradient-to-r from-red-400 via-red-500 to-rose-400 bg-clip-text text-transparent">
-                Direct MT5 control.
+                Built for every market.
               </span>
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-zinc-300">
@@ -488,19 +484,15 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
           </div>
 
           <div className="relative flex flex-col items-center gap-5">
-            <img
-              src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
-              alt="Coyn Booster Mascot"
-              className="h-44 w-44 object-contain drop-shadow-[0_18px_36px_rgba(239,68,68,0.32)] sm:h-52 sm:w-52"
-            />
+            <AnimatedMascot variant="home" />
             <div className="relative w-full overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
                   <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
                 </div>
-                <span className="rounded-full border border-red-500/35 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200">
-                  Demo First
+                <span className="rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
+                  READY 🥇
                 </span>
               </div>
               <ul className="mt-5 space-y-4">

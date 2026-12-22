@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Bot, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { CBMark, CBPageFrame } from "@/components/cb/shared";
+import { AnimatedMascot } from "@/components/cb/AnimatedMascot";
 import { CBSocialLinks, CBSupportButtons } from "@/components/cb/SocialLinks";
 
 export const Route = createFileRoute("/about")({
@@ -29,11 +30,7 @@ function AboutPage() {
       <main className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-7">
         <section className="rounded-3xl border border-red-500/25 bg-gradient-to-b from-[#161013] via-[#0e0d11] to-[#0a0a0d] p-7 sm:p-10">
           <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
-            <img
-              src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
-              alt="Coyn Booster Mascot"
-              className="h-24 w-24 shrink-0 object-contain drop-shadow-[0_12px_28px_rgba(239,68,68,0.35)] sm:h-28 sm:w-28"
-            />
+            <AnimatedMascot variant="workspace" className="shrink-0" />
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-400">
                 About Coyn Booster

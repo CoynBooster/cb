@@ -27,6 +27,8 @@ import {
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { CBMark } from "./shared";
+import { AnimatedMascot } from "./AnimatedMascot";
+import { CBSupportQuickActions } from "./SocialLinks";
 import { memberFetch } from "./SiteAuth";
 import type { ClientBotState } from "./CBMemberPages";
 import { ExnessConnectionFlow } from "./ExnessConnectionFlow";
@@ -479,14 +481,10 @@ export function MemberWorkspace({
 
                 <div className="relative flex flex-col items-center">
                   {/* Robot Emblem */}
-                  <div className="relative grid h-28 w-28 place-items-center">
-                    <img
-                      src={`${import.meta.env.BASE_URL}coyn-booster-dino-coin.png`}
-                      alt="Coyn Booster"
-                      className="h-full w-full object-contain drop-shadow-[0_10px_28px_rgba(239,68,68,0.45)]"
-                    />
+                  <div className="relative grid place-items-center">
+                    <AnimatedMascot variant="workspace" />
                     <span
-                      className={`absolute bottom-1 right-1 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
+                      className={`absolute bottom-1 right-1 z-30 h-4 w-4 rounded-full border-2 border-[#0d0d11] ${
                         botRunning
                           ? "bg-emerald-400"
                           : workerOnline || connected
@@ -1140,12 +1138,17 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
       >
         ← Back to Settings
       </button>
-      <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
-        <h2 className="font-display text-xl font-bold text-white">Support</h2>
-        <p className="mt-1 text-xs text-zinc-400">
-          Never include broker passwords, API keys, or tokens in a support message.
-        </p>
-        <form onSubmit={submit} className="mt-4 space-y-3">
+      <section className="space-y-5 rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
+        <div>
+          <h2 className="font-display text-xl font-bold text-white">Support &amp; Help</h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            Chat with us on Telegram for fast questions, or tap an email option below for refunds, cancellations, or billing. Never share broker passwords, API keys, or tokens.
+          </p>
+        </div>
+        <CBSupportQuickActions />
+        <div className="border-t border-white/10 pt-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">Or send an in-app support message</p>
+        <form onSubmit={submit} className="mt-3 space-y-3">
           <input
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
@@ -1193,6 +1196,7 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
             ))}
           </div>
         )}
+        </div>
       </section>
     </div>
   );
