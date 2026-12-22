@@ -381,7 +381,13 @@ export async function siteApi(request: Request): Promise<Response> {
     } catch { return json({ error: "Could not record free trial usage." }, 503); }
   }
   if (path === "/api/cb/client/connection-options" && request.method === "GET") {
-    return json({ passwordVerificationConfigured: siteOwner && Boolean(brokerWorkerConfiguration(process.env)),
+    const configuration = siteOwner ? brokerWorkerConfiguration(process.env) : null;
+    const assigned = configuration
+      ? await database().query("SELECT account_number,server,symbol FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner])
+      : { rows: [] };
+    const binding = assigned.rows[0] ?? null;
+    return json({ passwordVerificationConfigured: Boolean(configuration && binding),
+      verificationBinding: binding, passwordPersisted: false,
       personalDemoOnly: true, monitoringTokenPreserved: true, executionEnabled: false });
   }
   if (path === "/api/cb/client/connect" && request.method === "POST") {

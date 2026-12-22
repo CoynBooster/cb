@@ -1,3 +1,4 @@
+import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -173,6 +174,7 @@ export function MemberWorkspace({
   const [symbol, setSymbol] = useState<string>(account.activeSymbol || "XAUUSD");
   const [lotSize, setLotSize] = useState<number>(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01);
   const [passwordReady, setPasswordReady] = useState(false);
+  const [verificationBinding, setVerificationBinding] = useState<null | { account_number: string; server: string; symbol: string }>(null);
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectMsg, setConnectMsg] = useState("");
   const [showAccountInfo, setShowAccountInfo] = useState(false);
@@ -282,6 +284,9 @@ export function MemberWorkspace({
   }, [refreshWorker, refreshBilling]);
 
   useEffect(() => {
+    setPassword("");
+    setPasswordReady(false);
+    setVerificationBinding(null);
     if (preview) return;
     let active = true;
     memberFetch(api("/account/access"))
@@ -293,7 +298,10 @@ export function MemberWorkspace({
     memberFetch(api("/client/connection-options"))
       .then((r) => r.json())
       .then((value) => {
-        if (active) setPasswordReady(value.passwordVerificationConfigured === true);
+        if (active) {
+          setPasswordReady(value.passwordVerificationConfigured === true);
+          setVerificationBinding(value.verificationBinding ?? null);
+        }
       })
       .catch(() => {});
     return () => {
@@ -354,54 +362,42 @@ export function MemberWorkspace({
     }
   }
 
-  async function handleConnectOrRefresh(event: FormEvent) {
-    event.preventDefault();
-    if (preview) {
-      setConnectMsg("Preview mode: sign in to connect your live MT5 account.");
-      return;
-    }
-    setConnectBusy(true);
-    setConnectMsg("");
+  async function refreshSavedConnection() {
+    if (preview) { setConnectMsg("Layout preview; no connection checked."); return; }
+    setConnectBusy(true); setConnectMsg("");
     try {
-      // If user typed a password and password verification is configured, verify via Windows MT5
-      if (password.trim() && passwordReady) {
-        const res = await memberFetch(api("/client/connect"), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          signal: AbortSignal.timeout(25000),
-          body: JSON.stringify({
-            broker: broker.toLowerCase(),
-            accountId: login.trim(),
-            password,
-            server: server.trim(),
-            symbol: symbol.trim(),
-            accountMode: isRealServer ? "real" : "demo",
-          }),
-        });
-        const data = await res.json();
-        setPassword("");
-        if (!res.ok || data.verified !== true) {
-          throw new Error(data.error || "Could not verify MT5 credentials.");
-        }
-        setConnectMsg(`MT5 account verified (${data.specifications?.symbol || symbol}). Ready to start.`);
-      } else {
-        // Refresh existing MT5 & VPS worker connection without wiping saved tokens
-        const stateRes = await memberFetch(api("/client/state"), { signal: AbortSignal.timeout(10000) });
-        const stateData = await stateRes.json();
-        if (stateRes.ok) onStateUpdated?.(stateData);
-        const freshWorker = await refreshWorker();
-        setPassword("");
-        setConnectMsg(freshWorker?.online && freshWorker.worker?.report?.mt5Connected
-          ? "Execution worker reports MT5 connected."
-          : stateData.bridgeLive ? "Account monitor connected; execution-worker connection is not confirmed."
-          : "No fresh execution-worker report confirmed. Saved account details and tokens stay unchanged.");
-      }
-    } catch (err) {
-      setPassword("");
-      setConnectMsg(err instanceof Error ? err.message : "Connection check failed. Please try again.");
-    } finally {
-      setConnectBusy(false);
-    }
+      const response = await memberFetch(api("/client/state"), { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error("Could not refresh saved account. No password was checked or account switched.");
+      const value = await response.json();
+      onStateUpdated?.(value);
+      const freshWorker = await refreshWorker();
+      setConnectMsg(freshWorker?.online && freshWorker.worker?.report?.mt5Connected
+        ? "Existing execution worker reports MT5 connected. This refreshed status only; it did not verify a password or switch accounts."
+        : value.bridgeLive ? "Account monitor connected; execution-worker connection is not confirmed. No password checked."
+        : "No fresh worker report confirmed. Saved settings and tokens remain unchanged.");
+    } catch (error) { setConnectMsg(error instanceof Error ? error.message : "Saved-account refresh failed."); }
+    finally { setConnectBusy(false); }
+  }
+
+  async function handlePasswordVerification(event: FormEvent) {
+    event.preventDefault();
+    if (preview) { setPassword(""); setConnectMsg("Layout preview; no password or account was verified."); return; }
+    setConnectBusy(true); setConnectMsg("");
+    // Detach the input immediately. Request-scoped password is not saved in app
+    // storage/logs; JS immutable strings are not a secure-erasure guarantee.
+    const submittedPassword = password;
+    setPassword("");
+    try {
+      const payload = passwordConnectionIntent({ configured: passwordReady, broker, login, password: submittedPassword, server, symbol, binding: verificationBinding });
+      const response = await memberFetch(api("/client/connect"), {
+        method: "POST", headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(25000), body: JSON.stringify(payload),
+      });
+      const value = await response.json();
+      if (!response.ok || value.verified !== true) throw new Error(value.error || "Password verification was not confirmed. Existing connection unchanged.");
+      setConnectMsg(`Password verified for your assigned demo account (${value.specifications?.symbol || symbol}). This does not switch the execution terminal or activate trading.`);
+    } catch (error) { setConnectMsg(error instanceof Error ? error.message : "Account verification failed."); }
+    finally { setPassword(""); setConnectBusy(false); }
   }
 
   async function triggerBot(kind: "session" | "stop") {
@@ -611,7 +607,7 @@ export function MemberWorkspace({
                 </div>
 
                 {/* All-in-One Broker + MT5 Form */}
-                <form onSubmit={handleConnectOrRefresh} className="mt-4 space-y-3">
+                <form onSubmit={handlePasswordVerification} className="mt-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
                       Broker
@@ -632,6 +628,8 @@ export function MemberWorkspace({
                       MT5 Login Number
                       <input
                         value={login}
+                        required
+                        pattern="[0-9]{1,20}"
                         onChange={(e) => setLogin(e.target.value)}
                         inputMode="numeric"
                         placeholder="e.g. 2709839"
@@ -647,12 +645,11 @@ export function MemberWorkspace({
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={
-                        passwordReady
-                          ? "Enter MT5 password to verify (never saved)"
-                          : "Optional — VPS worker already handles MT5 login"
-                      }
-                      autoComplete="off"
+                      required
+                      disabled={!passwordReady || preview}
+                      maxLength={128}
+                      placeholder={passwordReady ? "Required for password verification" : "Verification service not configured"}
+                      autoComplete="new-password"
                       className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
                     />
                   </label>
@@ -661,6 +658,9 @@ export function MemberWorkspace({
                     Server
                     <input
                       value={server}
+                      required
+                      minLength={2}
+                      maxLength={128}
                       onChange={(e) => setServer(e.target.value)}
                       placeholder="e.g. Exness-MT5Trial10 or Exness-MT5Real"
                       autoComplete="off"
@@ -706,17 +706,16 @@ export function MemberWorkspace({
                   {/* Connect / Refresh Primary Button */}
                   <button
                     type="submit"
-                    disabled={connectBusy}
+                    disabled={connectBusy || !passwordReady || preview}
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-red-600 text-xs font-extrabold uppercase tracking-wider text-white shadow-[0_10px_28px_-10px_rgba(239,68,68,0.85)] transition hover:bg-red-500 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-4 w-4 ${connectBusy ? "animate-spin" : ""}`} />
-                    {connectBusy
-                      ? "Checking MT5..."
-                      : isConnected
-                        ? "Connected · Refresh MT5"
-                        : "Connect MT5 Account"}
+                    {connectBusy ? "Checking..." : "Verify MT5 password"}
                   </button>
 
+                  {!passwordReady && <p role="status" className="text-xs text-amber-300">Password verification for new accounts is not enabled here. Your saved MT5 connection is unchanged.</p>}
+                  <details className="text-[11px] text-zinc-400"><summary>Password privacy &amp; account access</summary><p>Verification is private to your signed-in account. The app does not save the password; it passes over the secure connection to your assigned verification terminal, not other members. Another broker account needs its own isolated assignment. Verification alone does not activate trading.</p></details>
+                  <button type="button" disabled={connectBusy || preview} onClick={() => void refreshSavedConnection()} className="cw-secondary cw-full">Refresh saved worker connection — no password</button>
                   {connectMsg && (
                     <p
                       role="status"
