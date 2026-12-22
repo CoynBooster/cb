@@ -486,13 +486,13 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
           <div className="relative flex flex-col items-center gap-5">
             <AnimatedMascot variant="home" />
             <div className="relative w-full overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div>
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
                   <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
                 </div>
-                <span className="rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
-                  READY 🥇
+                <span className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1.5 text-[11px] font-extrabold leading-none tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
+                  🤖 CB READY
                 </span>
               </div>
               <ul className="mt-5 space-y-4">
