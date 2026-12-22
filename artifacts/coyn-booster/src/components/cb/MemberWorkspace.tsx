@@ -96,6 +96,30 @@ type BillingState = {
 const BROKERS = ["Exness", "XM", "Deriv", "IC Markets", "FBS", "Other"] as const;
 const SYMBOLS = ["XAUUSD", "BTCUSD", "EURUSD", "GBPUSD", "US30", "USTEC"] as const;
 const LOT_SIZES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0] as const;
+const CURRENCY_FLAGS: Record<string, string> = {
+  USD: "🇺🇸",
+  ZAR: "🇿🇦",
+  INR: "🇮🇳",
+  NGN: "🇳🇬",
+  GBP: "🇬🇧",
+  EUR: "🇪🇺",
+  JPY: "🇯🇵",
+  AUD: "🇦🇺",
+  CAD: "🇨🇦",
+  CHF: "🇨🇭",
+  NZD: "🇳🇿",
+  KES: "🇰🇪",
+  GHS: "🇬🇭",
+  BRL: "🇧🇷",
+  AED: "🇦🇪",
+  SGD: "🇸🇬",
+  MXN: "🇲🇽",
+  CNY: "🇨🇳",
+};
+function currencyBadge(code?: string | null): string {
+  const c = (code || "USD").trim().toUpperCase();
+  return `${CURRENCY_FLAGS[c] || "🌐"} ${c}`;
+}
 
 const navItems = [
   { id: "dashboard", label: "Bot", icon: Zap },
@@ -654,7 +678,16 @@ export function MemberWorkspace({
 
                 {(w || account.accountNumber) && !switchingAccount && <section aria-label="Trading account summary" className="mt-4 rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Trading account</p><p className="mt-1 text-sm font-semibold text-white">••••{(w?.account_number || account.accountNumber || '').slice(-4)}</p><p className="mt-1 break-words text-xs text-zinc-400">{w?.server || account.server}</p></div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Trading account</p>
+                        <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-bold text-zinc-200">
+                          {currencyBadge(displayedSnapshot?.currency)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-semibold text-white">••••{(w?.account_number || account.accountNumber || '').slice(-4)}</p>
+                      <p className="mt-1 break-words text-xs text-zinc-400">{w?.server || account.server}</p>
+                    </div>
                     <button type="button" disabled={botRunning || workerBusy} className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-red-500/50 hover:text-white disabled:opacity-40" onClick={()=>{setPassword('');setSwitchingAccount(true);}}>Switch account</button>
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-white/[0.06] pt-4">

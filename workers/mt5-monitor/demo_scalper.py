@@ -66,6 +66,7 @@ def analyze_m1(candles, now_ms):
         return wait("No measurable volatility.")
     prior = candles[-11:-1]
     prev = candles[-2]
+    prev2 = candles[-3]
     prior_high = max(c["high"] for c in prior)
     prior_low = min(c["low"] for c in prior)
     body = abs(last["close"] - last["open"])
@@ -74,19 +75,29 @@ def analyze_m1(candles, now_ms):
     upper_wick = last["high"] - max(last["open"], last["close"])
     lower_wick = min(last["open"], last["close"]) - last["low"]
 
-    # Combined deterministic closed-candle confluence:
-    # 1) Closed-bar breakout + EMA9/21 trend + healthy RSI
-    # 2) Trend pullback continuation (prior bar tested EMA zone, latest bar resumes with strong body)
-    # 3) Liquidity sweep reversal (8-bar sweep + rejection wick >= 40% closing back in reversal direction)
-    side = "WAIT"
-    reason = "No aligned closed-bar breakout; no trade."
+    # Derive causal higher-timeframe M5 & M15 directional context from closed M1 candles.
+    m5_closes = [candles[i]["close"] for i in range(4, len(candles), 5)]
+    m15_closes = [candles[i]["close"] for i in range(14, len(candles), 15)]
+    m5_bull = len(m5_closes) >= 2 and m5_closes[-1] > m5_closes[-2]
+    m5_bear = len(m5_closes) >= 2 and m5_closes[-1] < m5_closes[-2]
+    m15_bias = "BULL" if (len(m15_closes) >= 2 and m15_closes[-1] > m15_closes[-2]) else "BEAR" if (len(m15_closes) >= 2 and m15_closes[-1] < m15_closes[-2]) else "NEUTRAL"
+
+    # Evaluate all 6 chart-computable closed-candle strategy families together:
+    # 1) Breakout + EMA9/21 trend
+    # 2) Trend pullback / Eagle zone retest continuation
+    # 3) CRT / Liquidity-sweep rejection reversal
+    # 4) Engulfing at zone
+    # 5) Inside-bar expansion (Trading Tactics 2)
+    # 6) OTE Fibonacci 0.618-0.79 retracement bounce (FSTRADERS)
+    buy_hits = []
+    sell_hits = []
+
     if fast > slow and last["close"] > prior_high and 50 < rsi < 80:
-        side = "BUY"
-        reason = "Closed M1 breakout with EMA alignment and RSI filter."
-    elif fast < slow and last["close"] < prior_low and 20 < rsi < 50:
-        side = "SELL"
-        reason = "Closed M1 breakout with EMA alignment and RSI filter."
-    elif (
+        buy_hits.append("Breakout")
+    if fast < slow and last["close"] < prior_low and 20 < rsi < 50:
+        sell_hits.append("Breakout")
+
+    if (
         fast > slow
         and prev["low"] <= max(fast, slow) * 1.0005
         and last["close"] > last["open"]
@@ -94,9 +105,8 @@ def analyze_m1(candles, now_ms):
         and body_ratio >= 0.55
         and 48 < rsi < 78
     ):
-        side = "BUY"
-        reason = "Closed M1 trend pullback continuation with EMA alignment."
-    elif (
+        buy_hits.append("ZonePullback")
+    if (
         fast < slow
         and prev["high"] >= min(fast, slow) * 0.9995
         and last["close"] < last["open"]
@@ -104,20 +114,61 @@ def analyze_m1(candles, now_ms):
         and body_ratio >= 0.55
         and 22 < rsi < 52
     ):
-        side = "SELL"
-        reason = "Closed M1 trend pullback continuation with EMA alignment."
-    else:
-        sweep_window = candles[-9:-1]
-        sweep_low = min(c["low"] for c in sweep_window)
-        sweep_high = max(c["high"] for c in sweep_window)
-        if last["low"] < sweep_low and last["close"] > sweep_low and last["close"] > last["open"] and lower_wick / rng >= 0.40 and 25 < rsi < 65:
-            side = "BUY"
-            reason = "Closed M1 liquidity-sweep rejection reversal (BUY)."
-        elif last["high"] > sweep_high and last["close"] < sweep_high and last["close"] < last["open"] and upper_wick / rng >= 0.40 and 35 < rsi < 75:
-            side = "SELL"
-            reason = "Closed M1 liquidity-sweep rejection reversal (SELL)."
+        sell_hits.append("ZonePullback")
 
-    return {"signal": side, "reason": reason, "atr": atr, "ema9": fast, "ema21": slow, "rsi14": rsi, "barTime": last["time"]}
+    sweep_window = candles[-9:-1]
+    sweep_low = min(c["low"] for c in sweep_window)
+    sweep_high = max(c["high"] for c in sweep_window)
+    if last["low"] < sweep_low and last["close"] > sweep_low and last["close"] > last["open"] and lower_wick / rng >= 0.40 and 25 < rsi < 65:
+        buy_hits.append("CRT_Sweep")
+    if last["high"] > sweep_high and last["close"] < sweep_high and last["close"] < last["open"] and upper_wick / rng >= 0.40 and 35 < rsi < 75:
+        sell_hits.append("CRT_Sweep")
+
+    # Engulfing at zone (aligned with M5 bias)
+    prev_bear = prev["close"] < prev["open"]
+    prev_bull = prev["close"] > prev["open"]
+    if prev_bear and last["close"] > last["open"] and last["open"] <= prev["close"] and last["close"] >= prev["open"] and body_ratio >= 0.55 and m5_bull and fast > slow:
+        buy_hits.append("Engulfing")
+    if prev_bull and last["close"] < last["open"] and last["open"] >= prev["close"] and last["close"] <= prev["open"] and body_ratio >= 0.55 and m5_bear and fast < slow:
+        sell_hits.append("Engulfing")
+
+    # Inside-bar expansion (Trading Tactics 2)
+    inside_bar = prev["high"] < prev2["high"] and prev["low"] > prev2["low"]
+    if inside_bar and fast > slow and last["close"] > prev2["high"] and body_ratio >= 0.50:
+        buy_hits.append("InsideBar")
+    if inside_bar and fast < slow and last["close"] < prev2["low"] and body_ratio >= 0.50:
+        sell_hits.append("InsideBar")
+
+    # OTE Fibonacci 0.618-0.79 retracement bounce (FSTRADERS)
+    leg = candles[-21:-1]
+    leg_high = max(c["high"] for c in leg)
+    leg_low = min(c["low"] for c in leg)
+    leg_span = leg_high - leg_low
+    if leg_span > atr * 2:
+        ote_buy_top = leg_high - leg_span * 0.618
+        ote_buy_bot = leg_high - leg_span * 0.79
+        ote_sell_bot = leg_low + leg_span * 0.618
+        ote_sell_top = leg_low + leg_span * 0.79
+        if fast > slow and ote_buy_bot <= prev["low"] <= ote_buy_top and last["close"] > last["open"] and last["close"] > prev["high"] and 40 < rsi < 72:
+            buy_hits.append("OTE_Fib")
+        if fast < slow and ote_sell_bot <= prev["high"] <= ote_sell_top and last["close"] < last["open"] and last["close"] < prev["low"] and 28 < rsi < 60:
+            sell_hits.append("OTE_Fib")
+
+    # Reject conflicting BUY + SELL signals on the same candle
+    if buy_hits and not sell_hits:
+        side = "BUY"
+        matched = buy_hits
+        reason = f"Closed M1/M5 confluence BUY ({', '.join(matched)}; M15={m15_bias})."
+    elif sell_hits and not buy_hits:
+        side = "SELL"
+        matched = sell_hits
+        reason = f"Closed M1/M5 confluence SELL ({', '.join(matched)}; M15={m15_bias})."
+    else:
+        side = "WAIT"
+        matched = []
+        reason = "Conflicting BUY/SELL confluence; waiting." if (buy_hits and sell_hits) else "No aligned closed-bar breakout; no trade."
+
+    return {"signal": side, "reason": reason, "matchedStrategies": matched, "m15Bias": m15_bias, "atr": atr, "ema9": fast, "ema21": slow, "rsi14": rsi, "barTime": last["time"]}
 
 
 def plan_demo_order(*, policy, analysis, spec, tick, account, controls, now_ms):
