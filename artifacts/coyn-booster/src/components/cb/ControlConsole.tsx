@@ -22,11 +22,47 @@ const tabs = [
   { id: "plans", label: "Subscriptions & payments", icon: CreditCard },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
+type ExecutionMode = "standard_scalping" | "hft_tick";
 export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const { user } = useSiteAuth();
   const [tab, setTab] = useState<Tab>("overview"), [menu, setMenu] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null), [error, setError] = useState("");
   const [tickets, setTickets] = useState<{ id: string; subject: string; message: string; status: string }[]>([]);
+  const [execMode, setExecMode] = useState<ExecutionMode>("standard_scalping");
+  const [execModeBusy, setExecModeBusy] = useState(false);
+  const [execModeNote, setExecModeNote] = useState("");
+  async function loadExecutionMode() {
+    if (preview) return;
+    try {
+      const response = await memberFetch("/api/cb/owner/execution-mode");
+      const data = await response.json();
+      if (response.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
+    } catch { /* Keep default mode until verified. */ }
+  }
+  async function switchExecutionMode(next: ExecutionMode) {
+    if (preview || next === execMode) return;
+    setExecModeBusy(true);
+    setExecModeNote("");
+    try {
+      const response = await memberFetch("/api/cb/owner/execution-mode", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: next }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not update execution mode.");
+      setExecMode(data.mode);
+      setExecModeNote(
+        data.mode === "hft_tick"
+          ? "Saved: HFT Tick Mode (Admin/Mentor only · Demo protected). Strategy rules will activate once Stage 4 PDF confluence is loaded."
+          : "Saved: Standard Scalping (Closed-candle deterministic engine · Demo protected).",
+      );
+    } catch (err) {
+      setExecModeNote(err instanceof Error ? err.message : "Could not save execution mode.");
+    } finally {
+      setExecModeBusy(false);
+    }
+  }
   async function refresh() {
     if (preview) return;
     setError("");
@@ -38,8 +74,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     try { const response = await memberFetch("/api/cb/owner/tickets"); const data = await response.json(); if (!response.ok) throw new Error(data.error); setTickets(data.tickets); }
     catch { setError("Support tickets could not be loaded."); }
   }
-  useEffect(() => { void refresh(); }, [preview]);
-  useEffect(() => { if (tab === "support") void loadTickets(); }, [tab]);
+  useEffect(() => { void refresh(); void loadExecutionMode(); }, [preview]);
+  useEffect(() => { if (tab === "support") void loadTickets(); if (tab === "robot") void loadExecutionMode(); }, [tab]);
   useEffect(() => {
     if (preview || !user?.id) return;
     try { const saved = sessionStorage.getItem(`cb-control-section:${user.id}`); if (tabs.some((v) => v.id === saved)) setTab(saved as Tab); } catch {}
@@ -53,7 +89,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     <aside className={`cw-sidebar ${menu ? "cw-sidebar-open" : ""}`}>
       <div className="cw-brand"><CBMark compact /><div><strong>COYN BOOSTER</strong><span>ADMIN &amp; MENTOR PORTAL</span></div><button className="cw-mobile-close" aria-label="Close control navigation" onClick={() => setMenu(false)}><X size={20} /></button></div>
       <p className="cw-nav-label">ADMINISTRATION</p><nav aria-label="Control navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} aria-current={tab === id ? "page" : undefined} className={tab === id ? "cw-nav-active" : ""} onClick={() => { selectTab(id); setMenu(false); setError(""); window.scrollTo(0, 0); }}><Icon size={18} />{label}</button>)}</nav>
-      <div className="cw-sidebar-bottom"><p className="cw-nav-label">YOUR MEMBER WORKSPACE</p><div className="cw-stack"><Link to="/home" className="cw-secondary cw-full">My dashboard</Link><Link to="/ea" className="cw-secondary cw-full">Trading bot · Start / Stop</Link><Link to="/settings" className="cw-secondary cw-full">Settings & profile</Link></div><p className="cw-help">Administrator access has no subscription charge. Trading execution and provider usage still have their own limits.</p></div>
+      <div className="cw-sidebar-bottom"><p className="cw-nav-label">YOUR MEMBER WORKSPACE</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-secondary cw-full">My dashboard</Link><Link to="/ea" preload="intent" className="cw-secondary cw-full">Trading bot · Start / Stop</Link><Link to="/settings" preload="intent" className="cw-secondary cw-full">Settings & profile</Link></div><p className="cw-help">Administrator access has no subscription charge. Trading execution and provider usage still have their own limits.</p></div>
     </aside>{menu && <button className="cw-scrim" aria-label="Close control overlay" onClick={() => setMenu(false)} />}
     <div className="cw-main"><header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open control navigation" onClick={() => setMenu(true)}><Menu size={20} /></button><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-tag">{preview ? "LAYOUT PREVIEW" : "ADMIN ACCESS"}</span><AccountActions preview={preview} /></div></header>
       <main className="cw-content">{preview && <div className="cw-banner">Layout preview only. No account data or admin operations are available.</div>}
@@ -85,19 +121,43 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           </details>
         </div>}
         {tab === "robot" && <section className="cw-panel space-y-4 cb-fade-in">
-          <span className="cw-tag">ADMIN / MENTOR ONLY</span>
-          <h2>Robot Execution Mode</h2>
-          <p className="cw-help">Standard scalping is used for member dashboards. Admin-only HFT tick mode will unlock here once your combined multi-timeframe strategy library is loaded in Stage 4. Clients never see mode labels.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-red-500/45 bg-red-950/20 p-4">
-              <strong className="text-sm text-white">Standard Scalping (Active Default)</strong>
-              <p className="mt-1 text-xs text-zinc-400">Closed-candle deterministic engine on your demo account.</p>
-            </div>
-            <div className="rounded-xl border border-white/10 bg-black/40 p-4 opacity-70">
-              <strong className="text-sm text-zinc-300">HFT Tick Mode (Admin Only · Stage 4)</strong>
-              <p className="mt-1 text-xs text-zinc-500">Reserved for admins/mentors after strategy PDF confluence &amp; validation.</p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="cw-tag">ADMIN / MENTOR ONLY</span>
+            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">Deterministic · $0 AI API Credits</span>
           </div>
+          <h2>Robot Execution Mode</h2>
+          <p className="cw-help">Switch your saved execution profile below. Clients never see mode switches or HFT labels. Both modes run deterministic local code on your Windows VPS (no paid AI API key or credits needed) and stay strictly demo-protected.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={execModeBusy}
+              onClick={() => void switchExecutionMode("standard_scalping")}
+              className={`rounded-xl border p-4 text-left transition ${execMode === "standard_scalping" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm text-white">Standard Scalping</strong>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "standard_scalping" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
+                  {execMode === "standard_scalping" ? "Active" : "Select"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-zinc-300">Closed-candle deterministic engine on your demo account. Evaluates trend, momentum, spread, and protective SL/TP rules.</p>
+            </button>
+            <button
+              type="button"
+              disabled={execModeBusy}
+              onClick={() => void switchExecutionMode("hft_tick")}
+              className={`rounded-xl border p-4 text-left transition ${execMode === "hft_tick" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm text-white">HFT Tick Mode</strong>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
+                  {execMode === "hft_tick" ? "Active" : "Select"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-zinc-300">Admin &amp; Mentor-only fast tick profile (1s active check-in). Ready for your Stage 4 PDF multi-timeframe confluence rules once uploaded &amp; backtested.</p>
+            </button>
+          </div>
+          {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
           <Link to="/home" className="cw-primary mt-3">Open Robot Dashboard · Start / Stop</Link>
         </section>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>

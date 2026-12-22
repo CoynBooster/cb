@@ -13,6 +13,9 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
   }
   useEffect(() => {
     let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active && data.session?.user) { setUser(data.session.user); setLoading(false); }
+    }).catch(() => {});
     void refresh();
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       if (active) { setUser(session?.user ?? null); setLoading(false); }

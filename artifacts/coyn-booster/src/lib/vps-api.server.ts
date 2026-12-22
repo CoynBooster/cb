@@ -42,7 +42,8 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
     const w = found.rows[0];
     if (!w || w.banned_until && new Date(w.banned_until).getTime() > Date.now()) { await db.query("ROLLBACK"); return json({ error: "Worker credential revoked or unavailable." }, 401); }
     if (w.account_number !== input.accountNumber || w.server !== input.server || w.symbol !== input.symbol) { await db.query("ROLLBACK"); return json({ error: "Worker account binding mismatch." }, 409); }
-    if (w.received_at && Date.now()-new Date(w.received_at).getTime()<2000) { await db.query("ROLLBACK"); return json({ error: "Slow down worker polling." }, 429); }
+    const minPollGapMs = input.result ? 250 : 750;
+    if (w.received_at && Date.now()-new Date(w.received_at).getTime()<minPollGapMs) { await db.query("ROLLBACK"); return json({ error: "Slow down worker polling." }, 429); }
     if (input.result) {
       const result = resultSchema.parse(input.result);
       // ACK may be repeated after lost HTTP response. Never overwrite a finished result.

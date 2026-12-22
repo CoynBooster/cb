@@ -1,4 +1,5 @@
 import { SESSION_DDL } from "./scalping-session.server";
+import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, executionModeSchema, getOwnerExecutionMode, setOwnerExecutionMode } from "./execution-mode.server";
 import { savedAccountState } from "./saved-account-state";
 import { buildLiveScannerPayload } from "./live-scanner.server";
 import { VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
@@ -58,6 +59,7 @@ async function ensureWebsiteSchema() {
       CREATE INDEX IF NOT EXISTS cb_site_ai_owner_time ON public.cb_site_ai_requests(user_id, created_at);`);
     await database().query(VPS_DDL);
     await database().query(SESSION_DDL);
+    await database().query(EXECUTION_MODE_DDL);
   })().catch((error) => { schemaReady = undefined; throw error; });
   await schemaReady;
 }
@@ -190,6 +192,18 @@ export async function siteApi(request: Request): Promise<Response> {
           const input = z.object({ maintenance: z.boolean() }).strict().safeParse(await request.json().catch(() => null));
           if (!input.success) return json({ error: "Invalid maintenance setting." }, 400);
           await database().query("UPDATE public.cb_site_settings SET maintenance=$1 WHERE id=1", [input.data.maintenance]); return json({ maintenance: input.data.maintenance });
+        }
+      }
+      if (path === "/api/cb/owner/execution-mode") {
+        if (request.method === "GET") {
+          const current = await getOwnerExecutionMode(database(), owner);
+          return json({ ...current, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
+        }
+        if (request.method === "PATCH") {
+          const input = executionModeSchema.safeParse(await request.json().catch(() => null));
+          if (!input.success) return json({ error: "Select either Standard Scalping or HFT Tick Mode." }, 400);
+          const saved = await setOwnerExecutionMode(database(), owner, input.data.mode);
+          return json({ ...saved, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
       }
       if (path === "/api/cb/owner/overview" && request.method === "GET" && admin) {

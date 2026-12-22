@@ -284,19 +284,22 @@ def run(config_path, allow):
                 if reply.get("version")!=1 or type(reply.get("stopped")) is not bool:raise ValueError("Invalid reply")
                 worker.observed_stopped = reply["stopped"]
                 if report["result"] and reply.get("acknowledgedResultId")==report["result"]["commandId"]:worker.acknowledge(report["result"]["commandId"])
-                if reply.get("command"):worker.handle(reply["command"],stopped=reply["stopped"])
-                delay=5
+                handled = False
+                if reply.get("command"):
+                    worker.handle(reply["command"],stopped=reply["stopped"])
+                    handled = True
+                delay = 0.35 if handled else (1.2 if allow_demo_orders else 2.5)
                 print("Worker report accepted; MT5="+("connected" if report["mt5Connected"] else report["error"]),flush=True)
             except urllib.error.HTTPError as error:
                 worker.communication_error="HTTP_REJECTED"
                 print("Worker request rejected HTTP "+str(error.code)+"; no new order dispatched.",flush=True)
                 if error.code in (401,403,409):break
-                delay=min(60,delay*2)
+                delay=min(60,max(2,delay*2))
             except Exception:
                 # Never echo raw exceptions, bodies, terminal paths, passwords or tokens.
                 worker.communication_error="NETWORK_OR_TERMINAL"
-                print("Communication/terminal issue; backing off without replaying orders.",flush=True);delay=min(60,delay*2)
-            time.sleep(delay+random.random())
+                print("Communication/terminal issue; backing off without replaying orders.",flush=True);delay=min(60,max(2,delay*2))
+            time.sleep(delay if delay < 2 else delay + random.random() * 0.25)
     finally:worker.close();mt5.shutdown()
 
 
