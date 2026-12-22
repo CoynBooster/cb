@@ -2098,8 +2098,8 @@ function AiUsageView({
         </button>
       </div>
       <div className="rounded-xl border border-border/70 bg-muted/40 p-4 text-sm text-muted-foreground">
-        This panel reports requests recorded by Coyn Booster. It does not show Replit account
-        credits or billing balances; those require a separate supported Replit usage integration.
+        This panel reports requests recorded by CB. External account credits and billing balances
+        are not included.
       </div>
       {error && (
         <div

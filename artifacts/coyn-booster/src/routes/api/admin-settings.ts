@@ -272,7 +272,7 @@ export const Route = createFileRoute("/api/admin-settings")({
               },
               { name: "Supabase service access", configured: envSet("SUPABASE_SERVICE_ROLE_KEY") },
               {
-                name: "Gemini AI",
+                name: "CB analysis integration",
                 configured: envSet("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"),
                 detail: process.env.GEMINI_MODEL
                   ? `Model: ${process.env.GEMINI_MODEL}`
