@@ -57,3 +57,12 @@ test('GET status exposes server time and older blocking execution even outside r
  const value=await response.json();assert.equal(response.status,200);assert.equal(value.startBlock.code,'ONE_SHOT_COMPLETE');
  assert.equal(value.startBlock.commandId,'old');assert.equal(typeof value.serverTimeMs,'number');
 });
+for(const path of ['command','session','credential','reconcile']) test(`website review without Windows confirmation blocks ${path}`,async()=>{
+ const db={query:async(sql:string)=>{
+   if(sql.includes('SELECT * FROM public.cb_vps_workers'))return {rows:[{report:{journal:'clear'}}]};
+   if(sql.includes('REVIEWED_NO_ORDER'))return {rows:[{id:'old'}]};
+   if(/^(INSERT|UPDATE|DELETE)/.test(sql)) throw Error('unexpected write');
+   return {rows:[]};},release:()=>{}};
+ const res=await vpsOwner(new Request(`https://app.invalid/api/cb/owner/vps/${path}`,{method:'POST',body:'{}'}),{connect:async()=>db} as unknown as pg.Pool,'owner');
+ assert.equal(res.status,409);assert.equal((await res.json()).code,'UNCERTAIN_EXECUTION');
+});

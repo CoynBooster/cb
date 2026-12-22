@@ -42,3 +42,17 @@ mtime_ms = 1797963950063
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/84e6c96a-0255-4909-b2a1-073260db9037/b9364a69-b151-4d5b-a82a-92a184512a97"
 storage_version_token = "1797964851524015"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "cBK0KOd0WTocnWooPyCgE"
+uri = "file://generated-artifacts/Coyn-Demo-Repair.zip"
+type = "unspecified"
+title = "Coyn Demo Repair — use this ZIP only"
+description = "Private Windows repair for the December 22 demo request. Extract All, then open REVIEW-DEMO.cmd. It checks MT5 and both journals before asking for approval. It does not start trading."
+logical_id = "f3ff2ad3-3ba8-4c41-8b37-c98e8a043180"
+content_hash = "sha256:93cbddca836227e4a50da11f8ad5536a2559768459ef6808ef2476eafb7a67d8"
+size = 21631
+mtime_ms = 1797967541911
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/f3ff2ad3-3ba8-4c41-8b37-c98e8a043180/37e3d655-ec9c-4688-b1c7-f964738c790a"
+storage_version_token = "1797967582308135"
+content_type = "application/octet-stream"

@@ -31,6 +31,24 @@ async function body(request: Request, max: number) {
   } finally { reader.releaseLock(); }
 }
 
+// A website-only review cannot release the independent Windows journal.
+async function journalBlock(db: pg.Pool | pg.PoolClient, user: string, report: {journal?:string;error?:string}|null) {
+  const journal = report?.journal;
+  const reviewed = journal?.startsWith('reviewed:') ? journal.slice(9) : '';
+  const mismatch = await db.query(`SELECT id FROM public.cb_vps_commands WHERE user_id=$1
+    AND result->>'status'='REVIEWED_NO_ORDER' LIMIT 2`,[user]);
+  const matched = mismatch.rows.length === 1 && mismatch.rows[0].id === reviewed;
+  let commandId = matched ? undefined : mismatch.rows[0]?.id ?? (reviewed || undefined);
+  if (!journal && !commandId) {
+    const latest = await db.query(`SELECT id,result->>'reason' AS reason FROM public.cb_vps_commands
+      WHERE user_id=$1 AND kind IN ('DEMO_ENTRY','DEMO_TEST_ORDER') ORDER BY created_at DESC LIMIT 1`,[user]);
+    if (latest.rows[0]?.reason==='DUPLICATE_OR_UNCERTAIN') commandId=latest.rows[0].id;
+  }
+  if (!commandId && journal!=='locked' && report?.error!=='RECONCILIATION_REQUIRED') return null;
+  return { code:'UNCERTAIN_EXECUTION' as const, commandId,
+    message:'The Windows worker has not confirmed the trade journal is clear. Stop new instructions and review the local journal before retrying. No new order will be queued.' };
+}
+
 /** Outbound credential path. No cookie/user-supplied UUID selects another worker. */
 export async function vpsPoll(request: Request, pool: pg.Pool) {
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -66,8 +84,18 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
       await db.query("UPDATE public.cb_vps_commands SET state='finished',result=coalesce(result,'{}'::jsonb) || $1::jsonb WHERE id=$2 AND user_id=$3 AND generation=$4 AND state='delivered'", [JSON.stringify(result), result.commandId, w.user_id, w.generation]);
     }
     const pause = await db.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    let stopped = w.stopped || pause.rows[0]?.maintenance === true;
-    await db.query("UPDATE public.cb_vps_workers SET report=$1::jsonb,received_at=now() WHERE user_id=$2", [JSON.stringify(input), w.user_id]);
+    // Only the authenticated worker supplies this assertion, never the owner UI.
+    const header=request.headers.get('x-cb-journal') ?? '';
+    const journal=/^(clear|locked|reviewed:[a-f0-9-]{36})$/.test(header) ? header : undefined;
+    const storedReport={...input,journal};
+    const locked=await journalBlock(db,w.user_id,storedReport);
+    const rejected=input.result?.reason==='DUPLICATE_OR_UNCERTAIN' || input.result?.status==='UNKNOWN';
+    let stopped = w.stopped || pause.rows[0]?.maintenance === true || Boolean(locked) || rejected;
+    if ((locked || rejected) && !w.stopped) {
+      await db.query('UPDATE public.cb_vps_workers SET stopped=true WHERE user_id=$1',[w.user_id]);
+      await db.query("UPDATE public.cb_vps_commands SET state='cancelled' WHERE user_id=$1 AND state='queued'",[w.user_id]);
+    }
+    await db.query("UPDATE public.cb_vps_workers SET report=$1::jsonb,received_at=now() WHERE user_id=$2", [JSON.stringify(storedReport), w.user_id]);
     // Uncertain/delivered execution locks survive timeouts, server restarts and secret rotation.
     await db.query("UPDATE public.cb_vps_commands SET state='expired' WHERE user_id=$1 AND state='queued' AND expires_at<now()", [w.user_id]);
     const sessions = await db.query("SELECT * FROM public.cb_vps_scan_sessions WHERE user_id=$1 FOR UPDATE", [w.user_id]);
@@ -122,7 +150,7 @@ export async function vpsPoll(request: Request, pool: pg.Pool) {
     if (input.mt5Connected) {
       const pending = await db.query(`SELECT * FROM public.cb_vps_commands WHERE user_id=$1 AND generation=$2 AND state IN ('delivered','queued') ORDER BY created_at LIMIT 1 FOR UPDATE`, [w.user_id, w.generation]);
       const cmd = pending.rows[0];
-      if (cmd && (!stopped || cmd.kind === 'RECONCILE') && new Date(cmd.expires_at).getTime() > Date.now()) {
+      if (cmd && !locked && !rejected && (!stopped || cmd.kind === 'RECONCILE') && new Date(cmd.expires_at).getTime() > Date.now()) {
         await db.query("UPDATE public.cb_vps_commands SET state='delivered',delivered_at=coalesce(delivered_at,now()) WHERE id=$1", [cmd.id]);
         command = { id: cmd.id, kind: cmd.kind, expiresAtMs: new Date(cmd.expires_at).getTime(), accountNumber: w.account_number, server: w.server, symbol: w.symbol, sessionAndNewsReviewed: cmd.reviewed, ...(cmd.kind === "RECONCILE" ? {targetCommandId:cmd.result?.reconcileTarget,...(cmd.result?.watchOpen === true?{watchOpen:true}:{})} : {}), ...(session?.state === "scanning" && cmd.kind === "DEMO_ENTRY" ? { requestedLots: session.requested_lots, workerBootId: session.worker_boot_id } : {}) };
       }
@@ -186,7 +214,7 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string, pe
     const scan = await pool.query("SELECT id,state,expires_at,requested_lots,last_reason,run_until_stop,repeat_enabled,active_entry,started_at FROM public.cb_vps_scan_sessions WHERE user_id=$1",[targetUser]);
     const blockers = await pool.query(blockingCommandSql, [targetUser]);
     const settings = await pool.query("SELECT maintenance FROM public.cb_site_settings WHERE id=1");
-    const block=executionBlock(settings.rows[0]?.maintenance === true,blockers.rows[0]);
+    const block=await journalBlock(pool,targetUser,w?.report) ?? executionBlock(settings.rows[0]?.maintenance === true,blockers.rows[0]);
     const activeRun=scan.rows[0]?.repeat_enabled===true && scan.rows[0]?.state==='scanning';
     const ownTracked=block?.code==='ONE_SHOT_COMPLETE' && activeRun && scan.rows[0]?.active_entry===block.commandId;
     const managed=block?.code==='PENDING_INSTRUCTION' && activeRun ? await pool.query("SELECT 1 FROM public.cb_vps_commands WHERE id=$1 AND user_id=$2 AND generation=$3 AND created_at >= $4 AND state IN ('queued','delivered') AND kind IN ('DEMO_ENTRY','RECONCILE')",[block.commandId,targetUser,w?.generation,scan.rows[0].started_at]) : {rows:[]};
@@ -197,6 +225,10 @@ export async function vpsOwner(request: Request, pool: pg.Pool, user: string, pe
   try {
     await db.query("BEGIN"); await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`vps:${targetUser}`]);
     const found = await db.query("SELECT * FROM public.cb_vps_workers WHERE user_id=$1 FOR UPDATE", [targetUser]); const w = found.rows[0];
+    if (w && request.method==='POST' && /\/(command|session|reconcile|credential)$/.test(path)) {
+      const block=await journalBlock(db,targetUser,w.report);
+      if (block) {await db.query('ROLLBACK');return json({error:block.message,code:block.code,block},409);}
+    }
     if (path.endsWith("/reconcile") && request.method === "POST") {
       const parsed=z.object({targetCommandId:z.string().uuid()}).strict().safeParse(raw);
       if(!parsed.success || !w || !workerFresh(w.received_at) || !w.report?.mt5Connected || !w.report?.capabilities?.includes('closed-trade-v1')){

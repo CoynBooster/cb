@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 from demo_scalper import ScalpingPolicy, analyze_m1, plan_demo_order
-from demo_order_adapter import DemoOrderAdapter
+from demo_order_adapter import DemoOrderAdapter, NotSubmitted
 from worker import snapshot, NoRedirects
 
 STATUSES = {"NONE", "TERMINAL_UNAVAILABLE", "ACCOUNT_MISMATCH", "REAL_ACCOUNT_BLOCKED", "MARKET_DATA_UNAVAILABLE", "LOCAL_CONFIGURATION", "RECONCILIATION_REQUIRED"}
@@ -133,6 +133,24 @@ class OutboundWorker:
             report.update(mt5Connected=False, snapshot=None, market=None, error="MARKET_DATA_UNAVAILABLE")
             return report
 
+    def journal_state(self):
+        # Check the whole journal, not just the website's last 20 rows.
+        if self.db.execute("""SELECT 1 FROM commands WHERE status IN ('UNKNOWN','PROCESSING')
+                OR result IS NULL OR NOT json_valid(result) OR json_extract(result,'$.status') IS NOT status
+                OR json_extract(result,'$.commandId') IS NOT id LIMIT 1""").fetchone():
+            return 'locked'
+        if self.adapter.db.execute("SELECT 1 FROM intents WHERE status NOT IN ('CLOSED','ACKNOWLEDGED','NOT_SUBMITTED_CHANGED','NOT_SUBMITTED_EXPIRED') LIMIT 1").fetchone():
+            return 'locked'
+        reviews = self.db.execute("SELECT id FROM commands WHERE status='REVIEWED_NO_ORDER'").fetchall()
+        if not reviews:
+            return 'clear'
+        if len(reviews)!=1 or not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='command_reviews'").fetchone():
+            return 'locked'
+        target = reviews[0][0]
+        if not self.db.execute("SELECT 1 FROM command_reviews WHERE command_id=? AND conclusion='REVIEWED_NO_ORDER'",(target,)).fetchone():
+            return 'locked'
+        return 'reviewed:' + target
+
     def pending_result(self):
         row = self.db.execute("SELECT id,status,result FROM commands WHERE acknowledged=0 ORDER BY rowid LIMIT 1").fetchone()
         if not row: return None
@@ -161,7 +179,7 @@ class OutboundWorker:
             self.db.execute("BEGIN IMMEDIATE")
             if self.db.execute("SELECT 1 FROM commands WHERE id=?", (identity,)).fetchone():
                 self.db.rollback(); return None
-            unresolved = self.db.execute("SELECT 1 FROM commands WHERE status IN ('PROCESSING','UNKNOWN')").fetchone()
+            unresolved = self.journal_state() == 'locked'
             self.db.execute("INSERT INTO commands(id,status,kind) VALUES(?,'PROCESSING',?)", (identity,command["kind"])); self.db.commit()
         except Exception: self.db.rollback(); raise
         result = {"commandId":identity,"status":"BLOCKED","reason":"FAILED","order":"","deal":""}
@@ -175,6 +193,8 @@ class OutboundWorker:
                 elif command["kind"]=="PROBE": result.update(status="PROBE_OK",reason="READ_ONLY_OK")
                 elif command["kind"]=="DEMO_TEST_ORDER": result.update(self._demo_test_order(command, report))
                 else: result.update(self._evaluate(command, report))
+        except NotSubmitted as rejection:
+            result.update(status="BLOCKED", reason="RISK_REJECTED", planReason="Not submitted: " + str(rejection)[:190])
         except Exception:
             if command["kind"]=="RECONCILE":
                 # No broker write is attempted by this command. Preserve original
@@ -433,8 +453,11 @@ def run(config_path, allow):
                     # No password replay or account switching. Restore locally saved terminal session only.
                     mt5.initialize(config["TERMINAL_PATH"],portable=True,timeout=10000)
                 report=worker.collect()
+                journal = worker.journal_state()
+                if journal == 'locked':
+                    report.update(error='RECONCILIATION_REQUIRED', localOrdersEnabled=False)
                 data=json.dumps(report,allow_nan=False).encode()
-                request=urllib.request.Request(endpoint,data=data,method="POST",headers={"content-type":"application/json","X-CB-Worker-Token":token})
+                request=urllib.request.Request(endpoint,data=data,method="POST",headers={"content-type":"application/json","X-CB-Worker-Token":token,"X-CB-Journal":journal})
                 with opener.open(request,timeout=15) as response:
                     raw=response.read(65537)
                     if len(raw)>65536:raise ValueError("Invalid reply")
