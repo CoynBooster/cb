@@ -110,7 +110,7 @@ function AboutPage() {
             <Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link>
             <Link to="/legal/disclaimer" className="hover:text-white">Risk Disclaimer</Link>
           </nav>
-          <span>© 2026 Coyn Booster</span>
+          <span>© 2026 Coyn Booster Pty LTD</span>
         </footer>
       </main>
     </CBPageFrame>

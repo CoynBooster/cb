@@ -807,7 +807,7 @@ export function MemberWorkspace({
           {section === "support" && <SupportCard preview={preview} onBack={() => go("settings")} />}
 
           <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-5 text-[11px] text-zinc-500">
-            <span>© 2026 Coyn Booster</span>
+            <span>© 2026 Coyn Booster Pty LTD</span>
             <span>Trading involves risk. Demo-only protection active.</span>
           </footer>
         </main>
