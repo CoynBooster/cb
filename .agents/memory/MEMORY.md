@@ -1,3 +1,4 @@
 - [Exness API and proxy rules](exness-and-proxy-rules.md) — Exness API excludes standard MT4/MT5 and needs per-account Gateway hosts; avoid global CSRF middleware behind Replit proxy.
 - [Digit Matches validation gate](digit-matches-validation-gate.md) — Keep Real order entry locked until out-of-sample expectancy is positive after quoted payouts.
 - [Regenerating backup Bun locks](bun-lockfile-regeneration.md) — A clean Bun audit can leave stale package records in this dual-lock backup; scan exact versions after regeneration.
+- [Coyn Booster Windows worker](windows-vps-worker.md) — Preserve the installed Windows VPS worker and its journals; verify versions and fresh reports before changing credentials or execution.
