@@ -18,7 +18,7 @@ from decimal import Decimal
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
-from demo_scalper import ScalpingPolicy, analyze_m1, plan_demo_order
+from demo_scalper import ScalpingPolicy, analyze_m1, compute_trailing_stop, plan_demo_order
 from demo_order_adapter import DemoOrderAdapter, NotSubmitted
 from worker import snapshot, NoRedirects
 
@@ -49,7 +49,11 @@ def demo_policy(config):
     if risk>.5 and config.get('DEMO_HIGH_RISK_ACCEPTED') is not True:raise ValueError('Explicit local high-risk demo acceptance required above 0.5 percent.')
     if fixed is not None and (type(fixed) not in (int,float) or not math.isfinite(fixed) or not .01<=fixed<=1):raise ValueError('Explicit demo fixed lots must be 0.01 to 1, or null for automatic.')
     if type(config.get('DEMO_REPEAT_ENABLED',False)) is not bool:raise ValueError('Repeat mode must be Boolean.')
-    return ScalpingPolicy(risk_percent=risk,fixed_lots=fixed,spread_filter_enabled=config.get('SPREAD_FILTER_ENABLED',True))
+    max_pos=config.get('MAX_OPEN_POSITIONS',1)
+    if type(max_pos) is not int or not 1<=max_pos<=6:raise ValueError('MAX_OPEN_POSITIONS must be an integer from 1 to 6.')
+    allow_real=config.get('ALLOW_REAL_ACCOUNTS',False)
+    if type(allow_real) is not bool:raise ValueError('ALLOW_REAL_ACCOUNTS must be Boolean.')
+    return ScalpingPolicy(risk_percent=risk,fixed_lots=fixed,spread_filter_enabled=config.get('SPREAD_FILTER_ENABLED',True),max_open_positions=max_pos,allow_real_account=allow_real)
 
 
 def command_valid(command, config, now, boot_id=None):
@@ -81,6 +85,7 @@ class OutboundWorker:
           CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,status TEXT NOT NULL,result TEXT,acknowledged INTEGER NOT NULL DEFAULT 0);
           CREATE TABLE IF NOT EXISTS reconciled(command_id TEXT PRIMARY KEY,receipt TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS risk(id INTEGER PRIMARY KEY CHECK(id=1),peak REAL NOT NULL,day TEXT NOT NULL,day_equity REAL NOT NULL,week TEXT NOT NULL,week_equity REAL NOT NULL);
+          CREATE TABLE IF NOT EXISTS mistake_guard(pattern TEXT PRIMARY KEY,blocked_until_ms INTEGER NOT NULL,losses INTEGER NOT NULL DEFAULT 1);
         """)
         binding = json.dumps([str(config["LOGIN"]), config["SERVER"], config["SYMBOL"]])
         self.db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (binding,)); self.db.commit()
@@ -319,7 +324,17 @@ class OutboundWorker:
         # Local adapter first, then receipt. Crash in-between safely accepts CLOSED
         # only with same original ACK and rechecked broker history next attempt.
         self.adapter.db.execute("UPDATE intents SET status='CLOSED' WHERE id=? AND status='ACKNOWLEDGED'",(intent[0][0],));self.adapter.db.commit()
-        self.db.execute("INSERT INTO reconciled VALUES(?,?)",(target,json.dumps(receipt,allow_nan=False)));self.db.commit()
+        self.db.execute("INSERT INTO reconciled VALUES(?,?)",(target,json.dumps(receipt,allow_nan=False)))
+        if receipt["netProfit"] < 0:
+            from datetime import datetime, timezone
+            hour = datetime.fromtimestamp(closed / 1000.0, timezone.utc).hour
+            side = "BUY" if opening.type == m.DEAL_TYPE_BUY else "SELL"
+            pattern = f"{symbol}:{side}:H{hour}"
+            self.db.execute(
+                "INSERT INTO mistake_guard(pattern,blocked_until_ms,losses) VALUES(?,?,1) ON CONFLICT(pattern) DO UPDATE SET blocked_until_ms=excluded.blocked_until_ms,losses=mistake_guard.losses+1",
+                (pattern, int(self.clock()) + 15 * 60 * 1000),
+            )
+        self.db.commit()
         return receipt
 
     def _demo_test_order(self, command, report):
@@ -359,6 +374,53 @@ class OutboundWorker:
             if not protected:status="UNKNOWN"
         return {**output,"status":status,"reason":"BROKER_ACK" if status=="ACKNOWLEDGED" else "UNCERTAIN","order":response.get("brokerOrder",""),"deal":response.get("brokerDeal","")}
 
+    def is_pattern_cooled_down(self, symbol, side, now_ms):
+        from datetime import datetime, timezone
+        hour = datetime.fromtimestamp(now_ms / 1000.0, timezone.utc).hour
+        pattern = f"{symbol}:{side}:H{hour}"
+        row = self.db.execute("SELECT blocked_until_ms FROM mistake_guard WHERE pattern=?", (pattern,)).fetchone()
+        return bool(row and row[0] > now_ms)
+
+    def manage_open_positions(self, market):
+        """Break-even & real-time profit trail for tracked positions. Never widens risk."""
+        if not self.config.get("PROFIT_TRAIL_ENABLED", True) or not market:
+            return 0
+        m = self.mt5
+        symbol = self.config["SYMBOL"]
+        positions = m.positions_get(symbol=symbol)
+        spec = m.symbol_info(symbol)
+        if not positions or spec is None:
+            return 0
+        bars = market.get("m1") or []
+        if len(bars) < 15:
+            return 0
+        atr = sum(
+            max(bars[i]["high"] - bars[i]["low"], abs(bars[i]["high"] - bars[i - 1]["close"]), abs(bars[i]["low"] - bars[i - 1]["close"]))
+            for i in range(len(bars) - 14, len(bars))
+        ) / 14
+        stops_dist = getattr(spec, "trade_stops_level", 0) * spec.point
+        modified = 0
+        for pos in positions:
+            if getattr(pos, "magic", 0) != self.adapter.magic or getattr(pos, "sl", 0) <= 0:
+                continue
+            side = "BUY" if pos.type == getattr(m, "POSITION_TYPE_BUY", 0) else "SELL"
+            price = market["bid"] if side == "BUY" else market["ask"]
+            new_sl = compute_trailing_stop(
+                side=side,
+                entry=pos.price_open,
+                current_sl=pos.sl,
+                current_price=price,
+                atr=atr,
+                tick_size=spec.trade_tick_size,
+                stops_level_distance=stops_dist,
+            )
+            if new_sl is not None and hasattr(m, "TRADE_ACTION_SLTP"):
+                req = {"action": m.TRADE_ACTION_SLTP, "position": pos.ticket, "symbol": symbol, "sl": new_sl, "tp": pos.tp}
+                res = m.order_send(req)
+                if res is not None and getattr(res, "retcode", -1) == getattr(m, "TRADE_RETCODE_DONE", 10009):
+                    modified += 1
+        return modified
+
     def _evaluate(self, command, report):
         began=time.perf_counter();m=self.mt5;now=self.clock();market=report["market"];account=m.account_info();symbol=self.config["SYMBOL"];spec=m.symbol_info(symbol)
         commission=self.config["COMMISSION_PER_LOT"]
@@ -372,7 +434,7 @@ class OutboundWorker:
             last_close=bars[-1]["close"] if bars else None
             breakout=bool(prior and last_close is not None and (last_close>prior_high or last_close<prior_low))
             detail="TREND_OR_RSI_FILTER" if breakout else "NO_BREAKOUT"
-            if analysis.get("reason") and "No aligned closed-bar breakout" not in analysis["reason"]:
+            if analysis.get("reason") and "No aligned closed-bar breakout" not in analysis["reason"] and "All-Bundle Strategy waiting" not in analysis["reason"]:
                 detail="DATA_OR_FRESHNESS_CHECK"
             return {
                 "status":"WAIT",
@@ -387,6 +449,8 @@ class OutboundWorker:
                 "priorLow":prior_low,
                 "analysisMs":round((time.perf_counter()-began)*1000,3),
             }
+        if self.is_pattern_cooled_down(symbol, analysis["signal"], now):
+            return {"status":"WAIT","reason":"NO_SIGNAL","detail":"TREND_OR_RSI_FILTER","analysisReason":"Mistake guard active: cooling down after recent loss in this setup/hour.","analysisMs":round((time.perf_counter()-began)*1000,3)}
         positions,orders=m.positions_get(),m.orders_get()
         if positions is None or orders is None:return {"status":"BLOCKED","reason":"RISK_REJECTED"}
         daily,weekly,drawdown=self._risk(account.equity)
@@ -453,6 +517,9 @@ def run(config_path, allow):
                     # No password replay or account switching. Restore locally saved terminal session only.
                     mt5.initialize(config["TERMINAL_PATH"],portable=True,timeout=10000)
                 report=worker.collect()
+                if report.get("mt5Connected") and report.get("market"):
+                    try: worker.manage_open_positions(report["market"])
+                    except Exception: pass
                 journal = worker.journal_state()
                 if journal == 'locked':
                     report.update(error='RECONCILIATION_REQUIRED', localOrdersEnabled=False)
@@ -489,6 +556,8 @@ def main():
     a=p.parse_args()
     if os.name!="nt":raise SystemExit("Windows MT5 host required. Use unit-test fakes only on other platforms.")
     if a.allow_demo_orders and input("Type YES to authorize locally bounded demo commands (website Start still required): ")!="YES":raise SystemExit("Not activated.")
+    cfg_check=validate_config(json.loads(Path(a.config).read_text(encoding="utf-8-sig")))
+    if cfg_check.get("ALLOW_REAL_ACCOUNTS") is True and input("REAL MONEY MODE: Type YES REAL MONEY to confirm live account execution: ")!="YES REAL MONEY":raise SystemExit("Real account not activated.")
     # Prevent duplicate worker processes on this Windows account/profile.
     import msvcrt
     cfg=validate_config(json.loads(Path(a.config).read_text(encoding="utf-8-sig")))
