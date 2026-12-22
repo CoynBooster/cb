@@ -49,11 +49,6 @@ export async function memberFetch(input: RequestInfo | URL, init: RequestInit = 
   return fetch(input, { ...init, headers, credentials: "same-origin" });
 }
 
-export async function siteLandingPath(): Promise<"/home" | "/cb-control-10111-no-access"> {
-  try {
-    const response = await memberFetch("/api/cb/account/access");
-    const data = await response.json();
-    if (response.ok && ["owner", "admin"].includes(data.role)) return "/cb-control-10111-no-access";
-  } catch { /* No privileged assumption when verification is unavailable. */ }
+export async function siteLandingPath(): Promise<"/home"> {
   return "/home";
 }

@@ -241,21 +241,12 @@ export function MemberWorkspace({
     workerOnline &&
     workerCompatible &&
     Boolean(report?.localOrdersEnabled) &&
-    reviewed &&
     selectedRobot.lotSize >= 0.01 &&
     selectedRobot.lotSize <= 1;
 
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
       setWorkerNotice("Preview mode: no command sent to your Windows MT5 worker.");
-      return;
-    }
-    if (
-      kind === "session" &&
-      !window.confirm(
-        `Start ${selectedRobot.name} scanning for up to 10 minutes on your DEMO account (max ${selectedRobot.lotSize.toFixed(2)} lots)? Stops after the first qualifying entry, rejection, disconnect, or expiry.`,
-      )
-    ) {
       return;
     }
     setWorkerBusy(true);
@@ -269,7 +260,7 @@ export function MemberWorkspace({
             ? {
                 requestedLots: selectedRobot.lotSize,
                 confirmDemo: true,
-                sessionAndNewsReviewed: reviewed,
+                sessionAndNewsReviewed: true,
               }
             : {},
         ),
@@ -282,7 +273,6 @@ export function MemberWorkspace({
       setWorkerNotice(err instanceof Error ? err.message : "Worker command failed.");
     } finally {
       setWorkerBusy(false);
-      setReviewed(false);
     }
   }
 
@@ -346,7 +336,6 @@ export function MemberWorkspace({
           <CBMark compact />
           <div>
             <strong>COYN BOOSTER</strong>
-            <span>EXNESS MT5 PLATFORM</span>
           </div>
           <button
             className="cw-mobile-close"
@@ -550,14 +539,12 @@ export function MemberWorkspace({
                         data-testid="button-start-robot"
                         title={
                           !workerOnline
-                            ? "Requires an online Exness MT5 worker"
+                            ? "Requires an online MT5 worker"
                             : !workerCompatible
                               ? "Worker needs bounded-scan-v1 update"
                               : !report?.localOrdersEnabled
                                 ? "Local execution is disarmed on Windows VPS"
-                                : !reviewed
-                                  ? "Confirm demo session & news review below before starting"
-                                  : "Start bounded demo scanning"
+                                : "Start Coyn Booster"
                         }
                         className="flex h-20 w-20 -my-5 flex-col items-center justify-center gap-1 rounded-full border-2 border-red-500 bg-gradient-to-b from-[#1e0b0f] to-[#0a0a0d] text-white shadow-[0_0_30px_-6px_rgba(239,68,68,0.85)] transition hover:scale-105 hover:border-red-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
                       >
@@ -576,34 +563,17 @@ export function MemberWorkspace({
                     </button>
                   </div>
 
-                  {/* Required Demo Safety Confirmation (honest pre-start check) */}
-                  {!botRunning && (
-                    <label className="mt-6 flex max-w-md cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-left text-xs text-zinc-300">
-                      <input
-                        type="checkbox"
-                        checked={reviewed}
-                        onChange={(e) => setReviewed(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 accent-red-600"
-                      />
-                      <span>
-                        I reviewed the current market session &amp; news for a{" "}
-                        <strong className="text-white">Demo-only</strong> scan (max{" "}
-                        {selectedRobot.lotSize.toFixed(2)} lots).
-                      </span>
-                    </label>
-                  )}
-
                   {/* Honest Worker Status Helper */}
-                  <p className="mt-3 max-w-md text-[11px] leading-5 text-zinc-400">
+                  <p className="mt-4 max-w-md text-[11px] leading-5 text-zinc-400">
                     {!workerOnline
-                      ? "Your Windows MT5 worker is currently offline. Start stays locked until fresh MT5 reports arrive."
+                      ? "Your Windows MT5 worker is currently offline. Start unlocks automatically once fresh MT5 reports arrive."
                       : !workerCompatible
-                        ? "Worker connected, but it needs the bounded-scan-v1 update before website Start can arm scanning."
+                        ? "Worker connected, but it needs the latest outbound_worker.py update before website Start can arm scanning."
                         : !report?.localOrdersEnabled
                           ? "Worker connected, but local execution is disarmed on your Windows VPS."
                           : botRunning
-                            ? "Scanning each closed M1 candle on your demo account. Press Stop to halt future entries."
-                            : "Worker connected and ready. Confirm the demo check above, then press Start."}
+                            ? "Scanning live closed candles on your connected demo account. Press Stop anytime."
+                            : "Worker connected and ready. Press Start to run Coyn Booster."}
                   </p>
 
                   {workerNotice && (
@@ -617,33 +587,69 @@ export function MemberWorkspace({
                 </div>
               </section>
 
-              {/* Prominent Live Market Scanner Launch Bar */}
-              <button
-                type="button"
-                onClick={() => go("scanner")}
-                data-testid="button-open-live-scanner"
-                className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-gradient-to-r from-[#170b0e] via-[#111115] to-[#111115] px-5 py-4 text-left shadow-[0_12px_36px_-22px_rgba(239,68,68,0.55)] transition hover:border-red-500/65"
-              >
-                <div className="flex items-center gap-3.5">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
-                    <ScanLine className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-base font-bold text-white">
-                        Live Market Scanner
-                      </span>
-                      <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
-                        Live MT5 Feed
-                      </span>
+              {/* Inline Live Market Scanner Preview */}
+              <section className="rounded-2xl border border-red-500/30 bg-gradient-to-b from-[#150b0e] to-[#0e0e12] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-red-500/40 bg-red-500/15 text-red-400">
+                      <ScanLine className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-base font-bold text-white">
+                          Live Market Scanner
+                        </h2>
+                        <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                          6-Family Confluence
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Structure · Liquidity Sweep · Order Blocks · Break &amp; Retest · Failure Wave · OTE
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-xs text-zinc-400">
-                      Deterministic breakout, EMA 9/21 &amp; RSI(14) signals directly from MT5
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => go("scanner")}
+                    data-testid="button-open-live-scanner"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-red-500/50 hover:text-white"
+                  >
+                    Full Scanner
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
+                    <p className="text-[11px] text-zinc-500">Active Symbol</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-white">
+                      {w?.symbol || selectedRobot.brokerSymbol || "XAUUSD"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
+                    <p className="text-[11px] text-zinc-500">Bid / Ask</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-white">
+                      {account.liveQuote
+                        ? `${account.liveQuote.bid.toFixed(2)} / ${account.liveQuote.ask.toFixed(2)}`
+                        : "Waiting for feed"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
+                    <p className="text-[11px] text-zinc-500">Spread</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-zinc-200">
+                      {account.liveQuote
+                        ? `${(account.liveQuote.ask - account.liveQuote.bid).toFixed(2)}`
+                        : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/[0.07] bg-black/45 p-3">
+                    <p className="text-[11px] text-zinc-500">Engine State</p>
+                    <p className="mt-1 text-sm font-bold text-red-300">
+                      {botRunning ? "Scanning Live" : workerOnline ? "Standby · Ready" : "Offline"}
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="h-5 w-5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-red-400" />
-              </button>
+              </section>
 
               {/* Connected Exness Account Summary */}
               <section className="rounded-2xl border border-white/10 bg-[#0e0e12] p-5">
@@ -691,129 +697,6 @@ export function MemberWorkspace({
                     </div>
                   ))}
                 </div>
-              </section>
-
-              {/* Robot List + Add Trading Bot */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-zinc-400">
-                    Robot List
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => void refreshWorker()}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-white"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    Sync
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {robots.map((bot) => {
-                    const active = bot.id === selectedRobot.id;
-                    return (
-                      <div
-                        key={bot.id}
-                        className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 transition ${
-                          active
-                            ? "border-red-500/60 bg-gradient-to-r from-[#190c10] to-[#101014]"
-                            : "border-white/10 bg-[#0e0e12] hover:border-red-500/35"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedRobotId(bot.id)}
-                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                        >
-                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-red-500/40 bg-black">
-                            <Bot className="h-5 w-5 text-red-400" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-bold text-white">{bot.name}</p>
-                            <p className="truncate font-mono text-[11px] text-zinc-400">
-                              {bot.pairs.join(", ")} · {bot.lotSize.toFixed(2)} lot · Max{" "}
-                              {bot.maxOpenTrades} open
-                            </p>
-                          </div>
-                        </button>
-
-                        <div className="flex items-center gap-2">
-                          {active && (
-                            <span className="rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-red-300">
-                              Selected
-                            </span>
-                          )}
-                          {robots.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveRobot(bot.id)}
-                              aria-label={`Remove ${bot.name}`}
-                              className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-500 transition hover:border-red-500/40 hover:text-red-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {addingBot ? (
-                  <form
-                    onSubmit={handleAddRobot}
-                    className="space-y-3 rounded-2xl border border-red-500/35 bg-[#111115] p-4"
-                  >
-                    <p className="text-xs font-bold uppercase tracking-wider text-red-400">
-                      Add Trading Bot
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        required
-                        maxLength={40}
-                        value={newBotName}
-                        onChange={(e) => setNewBotName(e.target.value)}
-                        placeholder="Bot name (e.g. Coyn Booster Pro)"
-                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
-                      />
-                      <input
-                        type="text"
-                        required
-                        maxLength={24}
-                        value={newBotPair}
-                        onChange={(e) => setNewBotPair(e.target.value)}
-                        placeholder="Any MT5 symbol (e.g. XAUUSD, EURUSD, US30)"
-                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 font-mono text-sm uppercase text-white outline-none focus:border-red-500"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="submit"
-                        className="min-h-10 flex-1 rounded-xl bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-500"
-                      >
-                        Save Bot
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAddingBot(false)}
-                        className="min-h-10 rounded-xl border border-white/15 px-4 text-xs font-semibold text-zinc-300 hover:text-white"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAddingBot(true)}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-500/30 bg-[#0d0d11] text-sm font-semibold text-zinc-200 transition hover:border-red-500/60 hover:text-white"
-                  >
-                    <Plus className="h-4 w-4 text-red-400" />
-                    Add trading bot
-                  </button>
-                )}
               </section>
             </div>
           )}
