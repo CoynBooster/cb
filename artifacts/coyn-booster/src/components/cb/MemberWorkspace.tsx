@@ -148,7 +148,7 @@ export function MemberWorkspace({
   const [selectedRobotId, setSelectedRobotId] = useState<string>(DEFAULT_ROBOTS[0].id);
   const [addingBot, setAddingBot] = useState(false);
   const [newBotName, setNewBotName] = useState("");
-  const [newBotPair, setNewBotPair] = useState<"XAUUSD" | "BTCUSD">("XAUUSD");
+  const [newBotPair, setNewBotPair] = useState("XAUUSD");
 
   // Live worker state (for real Start / Stop & Logs)
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
@@ -287,18 +287,19 @@ export function MemberWorkspace({
   function handleAddRobot(event: FormEvent) {
     event.preventDefault();
     const clean = newBotName.trim();
+    const pair = newBotPair.trim().toUpperCase() || "XAUUSD";
     if (!clean) return;
     const created: RobotConfig = {
       id: `cb-bot-${Date.now()}`,
       name: clean,
-      pairs: [newBotPair],
-      brokerSymbol: newBotPair,
+      pairs: [pair],
+      brokerSymbol: pair,
       maxOpenTrades: 1,
       lotSize: 0.01,
       tradeDirection: "buy_and_sell",
       dailyLossPercent: 2,
       maxDrawdownPercent: 5,
-      maxSpreadPoints: newBotPair === "XAUUSD" ? 30 : 60,
+      maxSpreadPoints: 35,
       sessionWindow: "all_sessions",
     };
     const next = [...robots, created];
@@ -480,7 +481,7 @@ export function MemberWorkspace({
                   {/* Robot Emblem */}
                   <div className="relative grid h-24 w-24 place-items-center rounded-full border-2 border-red-500/60 bg-black/80 shadow-[0_0_40px_-8px_rgba(239,68,68,0.75)]">
                     <img
-                      src={`${import.meta.env.BASE_URL}coyn-booster-mark.svg`}
+                      src={`${import.meta.env.BASE_URL}coyn-booster-mark-red.svg`}
                       alt="Coyn Booster"
                       className="h-16 w-16"
                     />
@@ -635,11 +636,11 @@ export function MemberWorkspace({
                         Live Market Scanner
                       </span>
                       <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
-                        XAUUSD · BTCUSD
+                        Live MT5 Feed
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      Deterministic M1 breakout, EMA 9/21 &amp; RSI(14) signals directly from MT5
+                      Deterministic breakout, EMA 9/21 &amp; RSI(14) signals directly from MT5
                     </p>
                   </div>
                 </div>
@@ -776,17 +777,18 @@ export function MemberWorkspace({
                         maxLength={40}
                         value={newBotName}
                         onChange={(e) => setNewBotName(e.target.value)}
-                        placeholder="Bot name (e.g. Gold M1 Scalper)"
+                        placeholder="Bot name (e.g. Coyn Booster Pro)"
                         className="h-11 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
                       />
-                      <select
+                      <input
+                        type="text"
+                        required
+                        maxLength={24}
                         value={newBotPair}
-                        onChange={(e) => setNewBotPair(e.target.value as "XAUUSD" | "BTCUSD")}
-                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
-                      >
-                        <option value="XAUUSD">XAUUSD (Gold)</option>
-                        <option value="BTCUSD">BTCUSD (Bitcoin)</option>
-                      </select>
+                        onChange={(e) => setNewBotPair(e.target.value)}
+                        placeholder="Any MT5 symbol (e.g. XAUUSD, EURUSD, US30)"
+                        className="h-11 rounded-xl border border-white/15 bg-black px-3.5 font-mono text-sm uppercase text-white outline-none focus:border-red-500"
+                      />
                     </div>
                     <div className="flex gap-2">
                       <button

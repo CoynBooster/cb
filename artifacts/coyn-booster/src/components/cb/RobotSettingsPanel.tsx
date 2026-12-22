@@ -28,8 +28,8 @@ export interface RobotConfig {
 
 export const DEFAULT_ROBOTS: RobotConfig[] = [
   {
-    id: "cb-gold-scalper",
-    name: "Coyn Booster XAUUSD",
+    id: "cb-primary-bot",
+    name: "Coyn Booster",
     pairs: ["XAUUSD"],
     brokerSymbol: "XAUUSD",
     maxOpenTrades: 1,
@@ -38,19 +38,6 @@ export const DEFAULT_ROBOTS: RobotConfig[] = [
     dailyLossPercent: 2,
     maxDrawdownPercent: 5,
     maxSpreadPoints: 30,
-    sessionWindow: "all_sessions",
-  },
-  {
-    id: "cb-btc-scalper",
-    name: "Coyn Booster BTCUSD",
-    pairs: ["BTCUSD"],
-    brokerSymbol: "BTCUSDm",
-    maxOpenTrades: 1,
-    lotSize: 0.01,
-    tradeDirection: "buy_and_sell",
-    dailyLossPercent: 2,
-    maxDrawdownPercent: 5,
-    maxSpreadPoints: 60,
     sessionWindow: "all_sessions",
   },
 ];

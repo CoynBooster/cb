@@ -423,7 +423,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
         </div>
         <span className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-semibold text-red-200">
           <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
-          Exness MT5 · Demo Protected
+          MT5 · Demo Protected
         </span>
       </header>
       <main className="relative mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-7 sm:pt-12">
@@ -431,7 +431,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[.17em] text-red-300">
               <Radio className="h-3.5 w-3.5 text-red-400" />
-              XAUUSD · BTCUSD · Deterministic Engine
+              Multi-Pair · Deterministic Engine
             </p>
             <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
               Precision robots.<br />
@@ -440,7 +440,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
               </span>
             </h1>
             <p className="mt-5 max-w-lg text-base leading-7 text-zinc-300">
-              Connect your Exness MT5 account, monitor live deterministic setups on XAUUSD and BTCUSD, and control your trading robot from one clean mobile-first dashboard.
+              Connect your MT5 broker account, monitor live market setups across your active pairs, and control your trading robot from one clean mobile-first dashboard.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               <button
@@ -504,7 +504,7 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-white">2. Monitor Live Market Scanner</p>
-                  <p className="text-xs leading-5 text-zinc-400">Continuously evaluate live MT5 quotes and closed M1 candles on XAUUSD and BTCUSD using deterministic rules.</p>
+                  <p className="text-xs leading-5 text-zinc-400">Continuously evaluate live MT5 quotes and closed candles across your active pairs using deterministic rules.</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">

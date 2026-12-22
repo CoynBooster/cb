@@ -2,3 +2,4 @@
 - [Digit Matches validation gate](digit-matches-validation-gate.md) — Keep Real order entry locked until out-of-sample expectancy is positive after quoted payouts.
 - [Regenerating backup Bun locks](bun-lockfile-regeneration.md) — A clean Bun audit can leave stale package records in this dual-lock backup; scan exact versions after regeneration.
 - [Coyn Booster Windows worker](windows-vps-worker.md) — Preserve the installed Windows VPS worker and its journals; verify versions and fresh reports before changing credentials or execution.
+- [Product direction and branding](product-direction.md) — Keep branding pair-agnostic and broker-agnostic; restrict HFT vs scalping mode switch to Admin/Mentor portal only.

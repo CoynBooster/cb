@@ -27,7 +27,7 @@ export function CBMark({ compact = false }: { compact?: boolean }) {
   const size = compact ? 38 : 44;
   return (
     <span className="inline-flex items-center" aria-label="CB · Coyn Booster">
-      <img width={size} height={size} src={`${import.meta.env.BASE_URL}coyn-booster-mark.svg`} alt="Coyn Booster" className="cb-coin-mark" />
+      <img width={size} height={size} src={`${import.meta.env.BASE_URL}coyn-booster-mark-red.svg`} alt="Coyn Booster" className="cb-coin-mark" />
     </span>
   );
 }
