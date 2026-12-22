@@ -23,6 +23,20 @@ const tabs = [
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
 type ExecutionMode = "standard_scalping" | "hft_tick";
+type TradePolicy = {
+  defaultLotSize: number;
+  maxOrders: number;
+  highLotWarningThreshold: number;
+  currencyTargets: Record<string, number>;
+  updatedAt?: string | null;
+};
+const POLICY_CURRENCIES = ["USD", "ZAR", "INR", "NGN", "GBP", "EUR"] as const;
+const DEFAULT_POLICY: TradePolicy = {
+  defaultLotSize: 0.05,
+  maxOrders: 1,
+  highLotWarningThreshold: 0.05,
+  currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
+};
 export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const { user } = useSiteAuth();
   const [tab, setTab] = useState<Tab>("overview"), [menu, setMenu] = useState(false);
@@ -31,13 +45,60 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const [execMode, setExecMode] = useState<ExecutionMode>("standard_scalping");
   const [execModeBusy, setExecModeBusy] = useState(false);
   const [execModeNote, setExecModeNote] = useState("");
+  const [policy, setPolicy] = useState<TradePolicy>(DEFAULT_POLICY);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [policyNote, setPolicyNote] = useState("");
   async function loadExecutionMode() {
     if (preview) return;
     try {
-      const response = await memberFetch("/api/cb/owner/execution-mode");
-      const data = await response.json();
-      if (response.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
+      const [modeRes, policyRes] = await Promise.all([
+        memberFetch("/api/cb/owner/execution-mode"),
+        memberFetch("/api/cb/owner/trade-policy"),
+      ]);
+      const data = await modeRes.json();
+      if (modeRes.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
+      const pData = await policyRes.json();
+      if (policyRes.ok && pData && typeof pData.defaultLotSize === "number") {
+        setPolicy({
+          defaultLotSize: pData.defaultLotSize,
+          maxOrders: pData.maxOrders,
+          highLotWarningThreshold: pData.highLotWarningThreshold,
+          currencyTargets: { ...DEFAULT_POLICY.currencyTargets, ...(pData.currencyTargets || {}) },
+          updatedAt: pData.updatedAt ?? null,
+        });
+      }
     } catch { /* Keep default mode until verified. */ }
+  }
+  async function saveTradePolicy() {
+    if (preview) return;
+    setPolicyBusy(true);
+    setPolicyNote("");
+    try {
+      const response = await memberFetch("/api/cb/owner/trade-policy", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          defaultLotSize: policy.defaultLotSize,
+          maxOrders: policy.maxOrders,
+          highLotWarningThreshold: policy.highLotWarningThreshold,
+          currencyTargets: policy.currencyTargets,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save trade settings.");
+      setPolicy({
+        defaultLotSize: data.defaultLotSize,
+        maxOrders: data.maxOrders,
+        highLotWarningThreshold: data.highLotWarningThreshold,
+        currencyTargets: { ...DEFAULT_POLICY.currencyTargets, ...(data.currencyTargets || {}) },
+        updatedAt: data.updatedAt ?? null,
+      });
+      setPolicyNote("Saved trade defaults & currency targets. They stay active for all users until you edit and save again.");
+    } catch (err) {
+      setPolicyNote(err instanceof Error ? err.message : "Could not save trade settings.");
+    } finally {
+      setPolicyBusy(false);
+    }
   }
   async function switchExecutionMode(next: ExecutionMode) {
     if (preview || next === execMode) return;
@@ -209,7 +270,91 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
-          <Link to="/home" className="cw-primary mt-3">Open Robot Dashboard · Start / Stop</Link>
+
+          <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
+            <div>
+              <h3 className="text-base font-bold text-white">Trade Defaults &amp; Currency Profit Targets</h3>
+              <p className="mt-1 text-xs text-zinc-400">
+                Set the starting lot size, max simultaneous orders, high-lot risk pop-up threshold, and target profit per account currency (e.g. USD $5.80, ZAR R105, INR ₹490, NGN ₦9,200). Saved values stay active until you edit and save again.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
+                <span>Default Starting Lot</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  max="5"
+                  step="0.01"
+                  value={policy.defaultLotSize}
+                  onChange={(e) => setPolicy((p) => ({ ...p, defaultLotSize: Number(e.target.value) || 0.01 }))}
+                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
+                <span>Max Simultaneous Orders (1–10)</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  step="1"
+                  value={policy.maxOrders}
+                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))) }))}
+                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
+                <span>High-Lot Risk Pop-up Above</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  max="2"
+                  step="0.01"
+                  value={policy.highLotWarningThreshold}
+                  onChange={(e) => setPolicy((p) => ({ ...p, highLotWarningThreshold: Number(e.target.value) || 0.05 }))}
+                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
+                />
+              </label>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-semibold text-zinc-300">Target Profit by Account Currency (auto-converts unlisted currencies from USD)</p>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                {POLICY_CURRENCIES.map((code) => (
+                  <label key={code} className="grid gap-1 text-[11px] font-bold text-zinc-300">
+                    <span>{code}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={policy.currencyTargets[code] ?? 0}
+                      onChange={(e) =>
+                        setPolicy((p) => ({
+                          ...p,
+                          currencyTargets: { ...p.currencyTargets, [code]: Math.max(0, Number(e.target.value) || 0) },
+                        }))
+                      }
+                      className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] text-zinc-400">
+              Note: Max Simultaneous Orders is saved as your Admin policy preference. The installed Windows demo worker still enforces its local 1-position safety cap until a reviewed multi-order worker build is installed.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={policyBusy || preview}
+                onClick={() => void saveTradePolicy()}
+                className="cw-primary"
+              >
+                {policyBusy ? "Saving..." : "Save Trade Settings"}
+              </button>
+              <Link to="/home" className="cw-secondary">Open Robot Dashboard · Start / Stop</Link>
+            </div>
+            {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
+          </div>
         </section>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>
       </main>

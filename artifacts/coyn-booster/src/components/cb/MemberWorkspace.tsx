@@ -116,6 +116,33 @@ const CURRENCY_FLAGS: Record<string, string> = {
   MXN: "🇲🇽",
   CNY: "🇨🇳",
 };
+const FX_FROM_USD: Record<string, number> = {
+  USD: 1,
+  ZAR: 18.2,
+  INR: 84.5,
+  NGN: 1585,
+  GBP: 0.79,
+  EUR: 0.92,
+  AUD: 1.53,
+  CAD: 1.38,
+  CHF: 0.88,
+  JPY: 152,
+  KES: 129,
+  GHS: 15.5,
+  BRL: 5.7,
+  AED: 3.67,
+  NZD: 1.66,
+  SGD: 1.34,
+  MXN: 19.8,
+  CNY: 7.2,
+};
+function resolveCurrencyTarget(currency: string | null | undefined, targets: Record<string, number>): number {
+  const code = (currency || "USD").trim().toUpperCase();
+  if (typeof targets[code] === "number" && Number.isFinite(targets[code])) return targets[code];
+  const usdBase = typeof targets.USD === "number" && Number.isFinite(targets.USD) ? targets.USD : 5.8;
+  const rate = FX_FROM_USD[code] ?? 1;
+  return Math.round(usdBase * rate * 100) / 100;
+}
 function currencyBadge(code?: string | null): string {
   const c = (code || "USD").trim().toUpperCase();
   return `${CURRENCY_FLAGS[c] || "🌐"} ${c}`;
@@ -207,7 +234,22 @@ export function MemberWorkspace({
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [automaticSizing, setAutomaticSizing] = useState(true);
   const [riskModalOpen, setRiskModalOpen] = useState(false);
-  const [profitTargetInput, setProfitTargetInput] = useState<string>("50");
+  const [pendingHighLot, setPendingHighLot] = useState<number | null>(null);
+  const [highLotAccepted, setHighLotAccepted] = useState(false);
+  const [riskCheckAccepted, setRiskCheckAccepted] = useState(false);
+  const [aiProtectEnabled, setAiProtectEnabled] = useState(false);
+  const [tradePolicy, setTradePolicy] = useState<{
+    defaultLotSize: number;
+    maxOrders: number;
+    highLotWarningThreshold: number;
+    currencyTargets: Record<string, number>;
+  }>({
+    defaultLotSize: 0.05,
+    maxOrders: 1,
+    highLotWarningThreshold: 0.05,
+    currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
+  });
+  const [profitTargetInput, setProfitTargetInput] = useState<string>("5.80");
   const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
   const [propFormat, setPropFormat] = useState<"instant" | "two_step">("two_step");
   const [dailyDrawdownPct, setDailyDrawdownPct] = useState<string>("4");
@@ -252,12 +294,54 @@ export function MemberWorkspace({
         const parsed = JSON.parse(savedCertRaw);
         if (Array.isArray(parsed)) setSavedCerts(parsed);
       }
+      if (window.localStorage.getItem(`cb-high-lot-ok-v1:${user.id}`) === "1") {
+        setHighLotAccepted(true);
+      }
+      if (window.localStorage.getItem(`cb-ai-protect-v1:${user.id}`) === "1") {
+        setAiProtectEnabled(true);
+      }
     } catch {
       // ignore storage restrictions
     }
   }, [user.id]);
 
+  useEffect(() => {
+    if (preview) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await memberFetch(api("/client/trade-policy"));
+        if (!res.ok) return;
+        const p = await res.json();
+        if (!alive || !p || typeof p.defaultLotSize !== "number") return;
+        setTradePolicy({
+          defaultLotSize: p.defaultLotSize,
+          maxOrders: Number(p.maxOrders) || 1,
+          highLotWarningThreshold: Number(p.highLotWarningThreshold) || 0.05,
+          currencyTargets: p.currencyTargets || { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
+        });
+        try {
+          if (!window.localStorage.getItem(`cb-lot-v1:${user.id}`)) {
+            setLotSize(p.defaultLotSize);
+          }
+          if (!window.localStorage.getItem(`cb-target-v1:${user.id}`)) {
+            const c = workerState?.worker?.report?.snapshot?.currency || account.currency || "USD";
+            const t = resolveCurrencyTarget(c, p.currencyTargets || {});
+            setProfitTargetInput(String(t));
+          }
+        } catch {}
+      } catch {}
+    })();
+    return () => { alive = false; };
+  }, [preview, user.id]);
+
   function updateLot(next: number) {
+    if (next > tradePolicy.highLotWarningThreshold && !highLotAccepted) {
+      setPendingHighLot(next);
+      setRiskCheckAccepted(false);
+      setRiskModalOpen(true);
+      return;
+    }
     setLotSize(next);
     try {
       window.localStorage.setItem(`cb-lot-v1:${user.id}`, String(next));
@@ -945,22 +1029,31 @@ export function MemberWorkspace({
                   {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your explicit demo risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
                   <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {report?.demoRiskPercent ?? .25}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (report?.demoRiskPercent ?? 0.25)) / 100).toFixed(2)})` : ""} · Est. commission ~${((report?.fixedLots ?? lotSize) * 7).toFixed(2)}.</p>
                   {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
+                  {aiProtectEnabled && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                      <ShieldCheck className="h-3 w-3" />
+                      AI Trade Protection Monitoring: ON
+                    </p>
+                  )}
                   <label className="mt-3 grid gap-1 text-[11px] font-semibold text-zinc-300">
-                    <span>Session Profit Target ({displayedSnapshot?.currency || "USD"})</span>
+                    <span>Session Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
                     <input
                       type="number"
                       min="0"
-                      step="1"
+                      step="0.1"
                       disabled={botRunning}
                       value={profitTargetInput}
                       onChange={(e) => {
                         setProfitTargetInput(e.target.value);
                         try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
                       }}
-                      placeholder="e.g. 50 (0 = off)"
+                      placeholder={`e.g. ${resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} (0 = off)`}
                       className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                     />
                   </label>
+                  <p className="mt-1 text-[10px] text-zinc-400">
+                    Admin default for {currencyBadge(displayedSnapshot?.currency)}: {resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} · Max orders setting: {tradePolicy.maxOrders}
+                  </p>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
                     <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
                       Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
@@ -1213,7 +1306,7 @@ export function MemberWorkspace({
         onClose={() => setCertModal(null)}
       />
 
-      {/* High-Risk Lot Size Warning Modal */}
+      {/* High-Risk Lot Size Warning & Optional AI Trade Protection Modal */}
       {riskModalOpen && (
         <div
           role="dialog"
@@ -1225,29 +1318,65 @@ export function MemberWorkspace({
             <div className="flex items-center gap-2.5 text-red-400">
               <AlertTriangle className="h-5 w-5 shrink-0" />
               <h2 id="risk-modal-title" className="font-display text-base font-bold text-white">
-                High Lot Size Risk Warning
+                Higher Lot Size Risk Notice
               </h2>
             </div>
             <p className="mt-3 text-xs leading-5 text-zinc-300">
-              You selected <strong>{lotSize.toFixed(2)} lots</strong> on <strong>{symbol}</strong>. Larger lot sizes increase drawdown and potential losses quickly. Do you accept this risk?
+              You selected <strong>{(pendingHighLot ?? lotSize).toFixed(2)} lots</strong> on <strong>{symbol}</strong>. Larger lot sizes increase drawdown and potential losses rapidly.
             </p>
+            <div className="mt-4 space-y-2.5 rounded-2xl border border-white/10 bg-black/50 p-3.5 text-xs text-zinc-200">
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={riskCheckAccepted}
+                  onChange={(e) => setRiskCheckAccepted(e.target.checked)}
+                  className="mt-0.5 accent-red-500"
+                />
+                <span>I accept the higher risk of trading this lot size on my account.</span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2.5 text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={aiProtectEnabled}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAiProtectEnabled(checked);
+                    try { window.localStorage.setItem(`cb-ai-protect-v1:${user.id}`, checked ? "1" : "0"); } catch {}
+                  }}
+                  className="mt-0.5 accent-emerald-500"
+                />
+                <span>Optional: Let AI Trade Protection monitor my open trades and drawdown guardrails.</span>
+              </label>
+            </div>
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setRiskModalOpen(false)}
+                onClick={() => {
+                  setPendingHighLot(null);
+                  setRiskModalOpen(false);
+                }}
                 className="h-11 rounded-xl border border-white/15 bg-white/[0.04] text-xs font-bold text-zinc-200 hover:text-white"
               >
-                Decline
+                Keep Standard
               </button>
               <button
                 type="button"
+                disabled={!riskCheckAccepted}
                 onClick={() => {
+                  const chosen = pendingHighLot ?? lotSize;
+                  setHighLotAccepted(true);
+                  try { window.localStorage.setItem(`cb-high-lot-ok-v1:${user.id}`, "1"); } catch {}
+                  setLotSize(chosen);
+                  try { window.localStorage.setItem(`cb-lot-v1:${user.id}`, String(chosen)); } catch {}
+                  setPendingHighLot(null);
                   setRiskModalOpen(false);
-                  void triggerBot("session");
+                  if (pendingHighLot === null) {
+                    void triggerBot("session");
+                  }
                 }}
-                className="h-11 rounded-xl bg-red-600 text-xs font-extrabold text-white hover:bg-red-500"
+                className="h-11 rounded-xl bg-red-600 text-xs font-extrabold text-white hover:bg-red-500 disabled:opacity-40"
               >
-                Accept &amp; Start
+                Accept &amp; Continue
               </button>
             </div>
           </div>
