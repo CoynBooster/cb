@@ -71,7 +71,17 @@ class OutboundWorker:
         binding = json.dumps([str(config["LOGIN"]), config["SERVER"], config["SYMBOL"]])
         self.db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (binding,)); self.db.commit()
         if self.db.execute("SELECT binding FROM identity WHERE id=1").fetchone()[0] != binding: raise ValueError("State directory belongs to a different terminal binding.")
-        # A crash after claiming a command is never an instruction to try it again.
+        # Additive migration: old rows have unknown kind and MUST remain
+        # uncertain after crash. Only positively recorded read-only work is safe
+        # to fail as BLOCKED, without replay or removal of original order locks.
+        columns={row[1] for row in self.db.execute("PRAGMA table_info(commands)")}
+        if 'kind' not in columns:
+            self.db.execute("ALTER TABLE commands ADD COLUMN kind TEXT")
+        interrupted=self.db.execute("SELECT id FROM commands WHERE status='PROCESSING' AND kind='RECONCILE'").fetchall()
+        for (identity,) in interrupted:
+            failed={"commandId":identity,"status":"BLOCKED","reason":"RECONCILIATION_REQUIRED","order":"","deal":"","analysisReason":"Read-only history check interrupted by restart. No order attempted by this check; original trade remains locked."}
+            self.db.execute("UPDATE commands SET status='BLOCKED',result=? WHERE id=? AND status='PROCESSING'",(json.dumps(failed),identity))
+        # All potential order submissions/legacy untyped work stay uncertain.
         self.db.execute("UPDATE commands SET status='UNKNOWN',result=NULL WHERE status='PROCESSING'")
         self.db.commit()
         self.adapter = DemoOrderAdapter(mt5, str(directory / "demo-intents.sqlite"), login=str(config["LOGIN"]), server=config["SERVER"], symbol=config["SYMBOL"],
@@ -138,7 +148,7 @@ class OutboundWorker:
             if self.db.execute("SELECT 1 FROM commands WHERE id=?", (identity,)).fetchone():
                 self.db.rollback(); return None
             unresolved = self.db.execute("SELECT 1 FROM commands WHERE status IN ('PROCESSING','UNKNOWN')").fetchone()
-            self.db.execute("INSERT INTO commands(id,status) VALUES(?,'PROCESSING')", (identity,)); self.db.commit()
+            self.db.execute("INSERT INTO commands(id,status,kind) VALUES(?,'PROCESSING',?)", (identity,command["kind"])); self.db.commit()
         except Exception: self.db.rollback(); raise
         result = {"commandId":identity,"status":"BLOCKED","reason":"FAILED","order":"","deal":""}
         try:
