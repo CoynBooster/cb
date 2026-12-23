@@ -80,34 +80,97 @@ function roundToDigits(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
+export interface SignalDecision {
+  side: "BUY" | "SELL";
+  setupType: "SR_RETEST" | "COMPLETED_REVERSAL";
+  reason: string;
+}
+
+/**
+ * Deterministic M1 Structure Strategy (Support/Resistance Retest & Completed Reversal):
+ * - Never chases mid-air spikes or enters out of nowhere.
+ * - Requires price to interact with a real 15-bar Support/Resistance zone and complete
+ *   either a Break-and-Retest rejection or a 2-bar Completed Reversal candle.
+ * - Re-entries (`isReEntry = true`) strictly enforce completed S/R retest or reversal confirmation.
+ */
 export function evaluateDeterministicM1Signal(
   candles: TickwireCandle[],
   mode: "TREND_BREAKOUT" | "RANGE_MEAN_REVERSION",
-): { side: "BUY" | "SELL"; reason: string } | null {
-  if (candles.length < 15) return null;
+  options: { isReEntry?: boolean; atr?: number } = {},
+): SignalDecision | null {
+  if (candles.length < 18) return null;
   const last = candles[candles.length - 1];
-  const prior = candles.slice(-11, -1);
-  const priorHigh = Math.max(...prior.map((c) => c.high));
-  const priorLow = Math.min(...prior.map((c) => c.low));
-  const mid = (priorHigh + priorLow) / 2;
+  const prev = candles[candles.length - 2];
+  const structureWindow = candles.slice(-17, -2); // 15 closed bars prior to the last 2
+  const resistance = Math.max(...structureWindow.map((c) => c.high));
+  const support = Math.min(...structureWindow.map((c) => c.low));
+  const atr = options.atr && options.atr > 0 ? options.atr : Math.max(computeAtr(candles, 14), 1e-6);
+  const zoneTol = atr * 0.35;
+  const tag = options.isReEntry ? "Re-entry" : "Entry";
 
+  const bullishClose = last.close > last.open;
+  const bearishClose = last.close < last.open;
+  const bullishEngulfOrBreak = bullishClose && last.close > Math.max(prev.open, prev.close);
+  const bearishEngulfOrBreak = bearishClose && last.close < Math.min(prev.open, prev.close);
+
+  // 1. Break-and-Retest of Support/Resistance (Trend Continuation / Re-entry on Pullback)
   if (mode === "TREND_BREAKOUT") {
-    if (last.close > priorHigh && last.close > last.open) {
-      return { side: "BUY", reason: `Closed M1 breakout above 10-bar high (${priorHigh.toFixed(2)}).` };
+    // Bullish break above resistance, then retest of resistance-turned-support, then confirmed bullish close
+    const brokeAboveResistance = prev.high > resistance || last.close > resistance;
+    const retestedResistanceAsSupport =
+      (last.low <= resistance + zoneTol && last.low >= resistance - zoneTol * 1.5) ||
+      (prev.low <= resistance + zoneTol && prev.low >= resistance - zoneTol * 1.5);
+    if (brokeAboveResistance && retestedResistanceAsSupport && bullishEngulfOrBreak && last.close > resistance) {
+      return {
+        side: "BUY",
+        setupType: "SR_RETEST",
+        reason: `${tag}: confirmed S/R retest above ${resistance.toFixed(2)} with bullish completion.`,
+      };
     }
-    if (last.close < priorLow && last.close < last.open) {
-      return { side: "SELL", reason: `Closed M1 breakout below 10-bar low (${priorLow.toFixed(2)}).` };
+
+    // Bearish break below support, then retest of support-turned-resistance, then confirmed bearish close
+    const brokeBelowSupport = prev.low < support || last.close < support;
+    const retestedSupportAsResistance =
+      (last.high >= support - zoneTol && last.high <= support + zoneTol * 1.5) ||
+      (prev.high >= support - zoneTol && prev.high <= support + zoneTol * 1.5);
+    if (brokeBelowSupport && retestedSupportAsResistance && bearishEngulfOrBreak && last.close < support) {
+      return {
+        side: "SELL",
+        setupType: "SR_RETEST",
+        reason: `${tag}: confirmed S/R retest below ${support.toFixed(2)} with bearish completion.`,
+      };
     }
-    return null;
   }
 
-  // RANGE_MEAN_REVERSION
-  if (last.low <= priorLow && last.close > last.open && last.close < mid) {
-    return { side: "BUY", reason: `Closed M1 bullish rejection at range low (${priorLow.toFixed(2)}).` };
+  // 2. Completed Reversal at Support / Resistance (allowed in both Range and as Trend Reversal Re-entry)
+  const tappedSupport = Math.min(prev.low, last.low) <= support + zoneTol;
+  const completedBullishReversal =
+    tappedSupport &&
+    prev.close <= prev.open && // prior bar finished downward into support
+    bullishEngulfOrBreak && // current closed bar completed the reversal upward
+    last.close > support;
+  if (completedBullishReversal) {
+    return {
+      side: "BUY",
+      setupType: "COMPLETED_REVERSAL",
+      reason: `${tag}: completed bullish reversal off support (${support.toFixed(2)}).`,
+    };
   }
-  if (last.high >= priorHigh && last.close < last.open && last.close > mid) {
-    return { side: "SELL", reason: `Closed M1 bearish rejection at range high (${priorHigh.toFixed(2)}).` };
+
+  const tappedResistance = Math.max(prev.high, last.high) >= resistance - zoneTol;
+  const completedBearishReversal =
+    tappedResistance &&
+    prev.close >= prev.open && // prior bar finished upward into resistance
+    bearishEngulfOrBreak && // current closed bar completed the reversal downward
+    last.close < resistance;
+  if (completedBearishReversal) {
+    return {
+      side: "SELL",
+      setupType: "COMPLETED_REVERSAL",
+      reason: `${tag}: completed bearish reversal off resistance (${resistance.toFixed(2)}).`,
+    };
   }
+
   return null;
 }
 
@@ -266,10 +329,11 @@ export async function runTickwireWorkerCycle(
     return { status: "REGIME_PAUSED", summary };
   }
 
-  // 6. Deterministic M1 signal on latest closed bar
+  // 6. Deterministic M1 S/R Retest or Completed Reversal signal on latest closed bar
   const signalMode =
     regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
-  const signal = evaluateDeterministicM1Signal(candles, signalMode);
+  const isReEntry = reconciled.positions.some((p) => p.symbol === session.symbol);
+  const signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr });
   const latestBar = candles[candles.length - 1];
 
   if (!signal) {

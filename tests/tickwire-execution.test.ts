@@ -279,21 +279,38 @@ test("Accepted demo flatten verifies post-close /positions readback and determin
   assert.equal(flattened.closedCount, 1);
   assert.equal(flattened.remainingCount, 0);
 
-  // Deterministic M1 breakout BUY signal
-  const baseCandles = Array.from({ length: 15 }, (_, i) => ({
+  // 1. Mid-air spike with NO support/resistance retest must be rejected (no random entries out of nowhere)
+  const structureCandles = Array.from({ length: 16 }, (_, i) => ({
     time: 1_700_000_000 + i * 60,
     open: 3590,
     high: 3592,
     low: 3589,
     close: 3591,
   }));
-  baseCandles.push({
-    time: 1_700_000_000 + 15 * 60,
-    open: 3591.5,
-    high: 3594,
-    low: 3591,
-    close: 3593.5,
-  });
-  const buySig = evaluateDeterministicM1Signal(baseCandles, "TREND_BREAKOUT");
-  assert.equal(buySig?.side, "BUY");
+  const midAirSpike = [
+    ...structureCandles,
+    { time: 1_700_000_000 + 16 * 60, open: 3595, high: 3598, low: 3595, close: 3597 },
+    { time: 1_700_000_000 + 17 * 60, open: 3597, high: 3600, low: 3597, close: 3599 },
+  ];
+  assert.equal(evaluateDeterministicM1Signal(midAirSpike, "TREND_BREAKOUT", { isReEntry: true, atr: 1.0 }), null);
+
+  // 2. Confirmed S/R break-and-retest above resistance (3592) triggers BUY re-entry
+  const srRetestCandles = [
+    ...structureCandles,
+    { time: 1_700_000_000 + 16 * 60, open: 3591.5, high: 3593.5, low: 3591.8, close: 3592.3 },
+    { time: 1_700_000_000 + 17 * 60, open: 3592.2, high: 3594.0, low: 3591.9, close: 3593.8 },
+  ];
+  const retestSig = evaluateDeterministicM1Signal(srRetestCandles, "TREND_BREAKOUT", { isReEntry: true, atr: 1.0 });
+  assert.equal(retestSig?.side, "BUY");
+  assert.equal(retestSig?.setupType, "SR_RETEST");
+
+  // 3. Completed 2-bar bullish reversal off support (3589) triggers BUY re-entry
+  const completedReversalCandles = [
+    ...structureCandles,
+    { time: 1_700_000_000 + 16 * 60, open: 3590.5, high: 3590.6, low: 3588.9, close: 3589.2 },
+    { time: 1_700_000_000 + 17 * 60, open: 3589.2, high: 3591.4, low: 3589.1, close: 3591.2 },
+  ];
+  const revSig = evaluateDeterministicM1Signal(completedReversalCandles, "RANGE_MEAN_REVERSION", { isReEntry: true, atr: 1.0 });
+  assert.equal(revSig?.side, "BUY");
+  assert.equal(revSig?.setupType, "COMPLETED_REVERSAL");
 });
