@@ -243,11 +243,15 @@ export async function siteApi(request: Request): Promise<Response> {
             errorCode: "WINDOWS_CONFLICT_ACK_REQUIRED",
           }, 409);
         }
-        if (current.killSwitchActive || current.unknownReconcileRequired) {
-          return json({
-            error: "Kill switch or unknown-outcome reconciliation lock is active. Reconcile and reset the kill switch first.",
-            errorCode: "KILL_SWITCH_ACTIVE",
-          }, 409);
+        const reconciled = await reconcileDemoAccount(process.env);
+        if (!reconciled.ok || !reconciled.account) {
+          return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
+        }
+        if (current.killSwitchActive || current.unknownReconcileRequired || current.dailyLockedUntilUtcDay) {
+          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length);
+          if (!cleared.ok) {
+            return json({ error: cleared.message, errorCode: "KILL_SWITCH_ACTIVE" }, 409);
+          }
         }
         const riskMode = body.riskMode === "HIGH_RISK_BASKET" ? "HIGH_RISK_BASKET" : "LOW_RISK";
         const symbol =
@@ -278,12 +282,11 @@ export async function siteApi(request: Request): Promise<Response> {
               typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
             ))
           : current.enabledSessions;
-        const reconciled = await reconcileDemoAccount(process.env);
-        if (!reconciled.ok || !reconciled.account) {
-          return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
-        }
         const saved = await updateTickwireSession(database(), owner, (cur) => ({
           running: true,
+          killSwitchActive: false,
+          dailyLockedUntilUtcDay: null,
+          dailyMaxDrawdownPct: Math.max(0.2, cur.dailyMaxDrawdownPct || 0.2),
           riskMode,
           symbol,
           watchlist,

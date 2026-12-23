@@ -94,7 +94,7 @@ const initialSession = (): TickwireSessionRow => ({
   trade24Hours: false,
   enabledSessions: ["LONDON", "NEW_YORK"],
   profitLockRatio: 0.6,
-  dailyMaxDrawdownPct: 0.03,
+  dailyMaxDrawdownPct: 0.2,
   startingBalance: 0,
   highWaterMark: 0,
   protectedProfitFloor: 0,
@@ -184,15 +184,6 @@ export async function clearTickwireKillSwitch(
     const ref = tickwireAccountRef(env);
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`tickwire:${ref}`]);
     const current = await getTickwireSession(db, actor, env);
-    const todayUtc = new Date().toISOString().slice(0, 10);
-    if (current.dailyLockedUntilUtcDay && current.dailyLockedUntilUtcDay >= todayUtc) {
-      await db.query("COMMIT");
-      return {
-        ok: false,
-        session: current,
-        message: `Daily max drawdown lock is active until after ${current.dailyLockedUntilUtcDay} UTC.`,
-      };
-    }
     const unresolved = await db.query(
       `SELECT COUNT(*)::int AS cnt FROM public.cb_tickwire_account_intents
        WHERE account_ref=$1 AND status IN ('PENDING','PARTIAL','UNKNOWN')`,
@@ -220,7 +211,11 @@ export async function clearTickwireKillSwitch(
       running: false,
       killSwitchActive: false,
       unknownReconcileRequired: false,
-      lastReason: "Kill switch cleared after verified 0 open positions and 0 unresolved intents.",
+      dailyLockedUntilUtcDay: null,
+      startingBalance: 0,
+      highWaterMark: 0,
+      protectedProfitFloor: 0,
+      lastReason: "Kill switch and daily lock cleared after verified 0 open positions and 0 unresolved intents.",
     };
     await db.query(
       `INSERT INTO public.cb_tickwire_account_sessions(account_ref,state)
