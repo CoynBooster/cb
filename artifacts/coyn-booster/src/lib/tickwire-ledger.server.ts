@@ -53,6 +53,8 @@ export type TickwireSessionRow = {
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
   maxLotSize: number;
+  profitTargetUsd: number;
+  timezone: string;
   trade24Hours: boolean;
   enabledSessions: BabyPipsSessionId[];
   profitLockRatio: number;
@@ -85,6 +87,8 @@ const initialSession = (): TickwireSessionRow => ({
   riskMode: "LOW_RISK",
   symbol: "XAUUSD",
   maxLotSize: 0.01,
+  profitTargetUsd: 0,
+  timezone: "Africa/Johannesburg",
   trade24Hours: false,
   enabledSessions: ["LONDON", "NEW_YORK"],
   profitLockRatio: 0.6,

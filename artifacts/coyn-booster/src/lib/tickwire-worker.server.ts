@@ -211,6 +211,28 @@ export async function runTickwireWorkerCycle(
   const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
   const floatingPnl = acct.equity - acct.balance;
   const realizedPnl = acct.balance - startingBalance;
+  const sessionNetPnl = acct.equity - startingBalance;
+
+  // 1b. Session Profit Target (auto-flattens and stops when reached)
+  if (session.profitTargetUsd > 0 && sessionNetPnl >= session.profitTargetUsd) {
+    const flatten = await flattenAllDemoPositions(env, `target-${Math.floor(nowMs / 1000)}`, fetcher, true);
+    const reason = `Session profit target hit (+$${sessionNetPnl.toFixed(2)} >= $${session.profitTargetUsd.toFixed(2)}). ${flatten.message}`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        running: false,
+        startingBalance,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: reason,
+        lastReason: reason,
+      }),
+      env,
+    );
+    await recordTickwireEvent(pool, null, "worker", "TARGET_HIT", reason, undefined, env);
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "VAULT_FLATTENED", summary: reason };
+  }
 
   const vaultState: ProfitVaultState = {
     startingBalance,
