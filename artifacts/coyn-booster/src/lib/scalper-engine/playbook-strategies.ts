@@ -396,6 +396,18 @@ export function evaluatePlaybookCouncil(input: {
   }
   addVote("CHART_PATTERN", "Chart Pattern Breakout", patternVote, 1.8);
 
+  // 18. Sniper Pullback / Wick Entry Filter (rewards clean pullback/rejection at EMA9/zone, penalizes chasing)
+  const distFromEma9 = Math.abs(m1Last.close - ema9);
+  const sniperBuy =
+    distFromEma9 <= m1Atr * 1.4 &&
+    m1Last.close > m1Last.open &&
+    (m1LowerWick >= m1Body * 0.45 || m1Last.low <= ema9 + m1Atr * 0.25);
+  const sniperSell =
+    distFromEma9 <= m1Atr * 1.4 &&
+    m1Last.close < m1Last.open &&
+    (m1UpperWick >= m1Body * 0.45 || m1Last.high >= ema9 - m1Atr * 0.25);
+  addVote("SNIPER_ENTRY", "Sniper Pullback", sniperBuy ? 1 : sniperSell ? -1 : 0, 1.5);
+
   const buyList = votes.filter((v) => v.vote === 1);
   const sellList = votes.filter((v) => v.vote === -1);
   const buyWeight = buyList.reduce((acc, v) => acc + v.weight, 0);

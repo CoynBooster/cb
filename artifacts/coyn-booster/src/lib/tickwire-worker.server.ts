@@ -314,8 +314,13 @@ export async function runTickwireWorkerCycle(
   const realizedPnl = acct.balance - startingBalance;
   const sessionNetPnl = acct.equity - startingBalance;
 
-  // 1b. Session Profit Target (auto-flattens, stops, and generates verified Target Certificate)
-  if (session.profitTargetUsd > 0 && sessionNetPnl >= session.profitTargetUsd) {
+  // 1b. Session Profit Target (STRICT: only fires when locked target > 0, fresh startingBalance > 0, and verified equity gain >= target)
+  if (
+    session.profitTargetUsd > 0 &&
+    session.startingBalance > 0 &&
+    acct.equity > startingBalance &&
+    sessionNetPnl >= session.profitTargetUsd
+  ) {
     const flatten = await flattenAllDemoPositions(env, `target-${Math.floor(nowMs / 1000)}`, fetcher, true);
     const reason = `Session profit target hit (+${acct.currency} ${sessionNetPnl.toFixed(2)} >= ${acct.currency} ${session.profitTargetUsd.toFixed(2)}). ${flatten.message}`;
     await recordTargetCertificate(
@@ -453,10 +458,11 @@ export async function runTickwireWorkerCycle(
     // Default safely when tables are absent in unit tests
   }
 
+  const pairLotKeys = Object.keys(session.pairLots || {});
   const scanSymbols = Array.from(
     new Set(
-      [session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])]
-        .filter((s): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim()))
+      [...pairLotKeys, session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])]
+        .filter((s): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim()))
         .map((s) => s.trim()),
     ),
   );
@@ -768,12 +774,18 @@ export async function runTickwireWorkerCycle(
     : entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
-  const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, session.maxLotSize || spec.minVolume));
+  // Per-pair lot sizing with automatic broker minVolume enforcement (works for Forex, Gold, Crypto, Indices & Synthetics)
+  const pairConfiguredLot =
+    session.pairLots && typeof session.pairLots[chosenSymbol] === "number" && session.pairLots[chosenSymbol] > 0
+      ? session.pairLots[chosenSymbol]
+      : session.maxLotSize || spec.minVolume;
+  const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, pairConfiguredLot));
+  const stepDecimals = Math.max(2, Math.min(4, (String(spec.volumeStep).split(".")[1] || "").length));
   const volume = Math.max(
     spec.minVolume,
     Math.round(requestedLot / spec.volumeStep) * spec.volumeStep,
   );
-  const roundedVolume = Math.round(volume * 100) / 100;
+  const roundedVolume = Number(volume.toFixed(stepDecimals));
 
   // Re-verify operator did not press Stop while market data was loading
   const preSendSession = await getTickwireSession(pool, "worker", env);
