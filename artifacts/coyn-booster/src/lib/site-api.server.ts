@@ -254,7 +254,7 @@ export async function siteApi(request: Request): Promise<Response> {
             ? body.symbol.trim()
             : current.symbol || cfg.symbols[0] || "XAUUSD";
         const rawLot = Number(body.maxLotSize);
-        const maxLotSize = Number.isFinite(rawLot) ? Math.min(0.05, Math.max(0.01, Math.round(rawLot * 100) / 100)) : current.maxLotSize || 0.01;
+        const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.01 ? Math.round(rawLot * 100) / 100 : current.maxLotSize || 0.01;
         const reconciled = await reconcileDemoAccount(process.env);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
@@ -278,6 +278,36 @@ export async function siteApi(request: Request): Promise<Response> {
         }));
         const lease = await getTickwireLease(database());
         return json({ session: saved, lease, firstCycle, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const current = await getTickwireSession(database(), owner);
+        const cfg = getTickwireExecutionConfigStatus(process.env, current);
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const riskMode =
+          body.riskMode === "HIGH_RISK_BASKET" || body.riskMode === "LOW_RISK"
+            ? body.riskMode
+            : current.riskMode;
+        const symbol =
+          typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
+            ? body.symbol.trim()
+            : current.symbol;
+        const rawLot = Number(body.maxLotSize);
+        const maxLotSize =
+          Number.isFinite(rawLot) && rawLot >= 0.01
+            ? Math.round(rawLot * 100) / 100
+            : current.maxLotSize;
+        const windowsWorkerStoppedAck =
+          typeof body.windowsWorkerStoppedAck === "boolean"
+            ? body.windowsWorkerStoppedAck
+            : current.windowsWorkerStoppedAck;
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          riskMode,
+          symbol,
+          maxLotSize,
+          windowsWorkerStoppedAck,
+        }));
+        return json({ ok: true, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/stop" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -645,4 +675,28 @@ export async function siteApi(request: Request): Promise<Response> {
   }
   if (path.startsWith("/api/cb/certificates")) return json({ error: "Trading-session migration is not complete; no certificate is available from this new account." }, 503);
   return json({ error: "Broker execution is not connected. No account or trade was changed." }, 503);
+}
+
+// Auto-resume the Tickwire demo worker on production Render server boot if the owner left it running.
+if (
+  process.env.NODE_ENV === "production" &&
+  process.env.TICKWIRE_TRADING_API_KEY &&
+  process.env.TICKWIRE_ACCOUNT_ID &&
+  (process.env.POSTGRES_URL || process.env.DATABASE_URL)
+) {
+  const bootTimer = setTimeout(() => {
+    void (async () => {
+      try {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const session = await getTickwireSession(database(), "boot");
+        const cfg = getTickwireExecutionConfigStatus(process.env, session);
+        if (session.running && cfg.autonomousExecutionReady) {
+          ensureTickwireWorkerLoop(database(), process.env);
+        }
+      } catch {
+        // Non-fatal: owner GET or Start will still resume cleanly
+      }
+    })();
+  }, 4_000);
+  if (typeof bootTimer.unref === "function") bootTimer.unref();
 }

@@ -117,6 +117,35 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     void refresh();
   }, [preview]);
 
+  // Keep status fresh every 15s while the Render worker is running (never modifies user settings)
+  useEffect(() => {
+    if (preview || !session?.running) return;
+    const timer = setInterval(() => {
+      void refresh();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [preview, session?.running]);
+
+  async function savePreferences(next: {
+    symbol?: string;
+    riskMode?: "LOW_RISK" | "HIGH_RISK_BASKET";
+    maxLotSize?: number;
+    windowsWorkerStoppedAck?: boolean;
+  }) {
+    if (preview) return;
+    try {
+      const res = await memberFetch("/api/cb/owner/tickwire-engine/preferences", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const data = await res.json();
+      if (res.ok && data.session) setSession(data.session);
+    } catch {
+      // Keep local selection; next Start or refresh will sync
+    }
+  }
+
   async function callAction(
     endpoint: string,
     label: string,
@@ -238,7 +267,11 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
             className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
             value={symbol}
             disabled={busy || session?.running}
-            onChange={(e) => setSymbol(e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSymbol(v);
+              void savePreferences({ symbol: v });
+            }}
           >
             {symbols.map((s) => (
               <option key={s} value={s}>
@@ -253,22 +286,33 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
             className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
             value={riskMode}
             disabled={busy || session?.running}
-            onChange={(e) => setRiskMode(e.target.value as "LOW_RISK" | "HIGH_RISK_BASKET")}
+            onChange={(e) => {
+              const v = e.target.value as "LOW_RISK" | "HIGH_RISK_BASKET";
+              setRiskMode(v);
+              void savePreferences({ riskMode: v });
+            }}
           >
-            <option value="LOW_RISK">Low Risk (1 trade max, no stacking)</option>
+            <option value="LOW_RISK">Low Risk (no stacking)</option>
             <option value="HIGH_RISK_BASKET">High Risk Basket (capped multiplier)</option>
           </select>
         </label>
         <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Demo Lot Ceiling (0.01–0.05)</span>
+          <span className="font-semibold text-white">Lot Size (min 0.01, no upper cap)</span>
           <input
             type="number"
             min="0.01"
-            max="0.05"
             step="0.01"
             value={maxLotSize}
             disabled={busy || session?.running}
             onChange={(e) => setMaxLotSize(e.target.value)}
+            onBlur={() => {
+              const n = Number(maxLotSize);
+              if (Number.isFinite(n) && n >= 0.01) {
+                const clean = Math.round(n * 100) / 100;
+                setMaxLotSize(String(clean));
+                void savePreferences({ maxLotSize: clean });
+              }
+            }}
             className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
           />
         </label>
@@ -279,7 +323,11 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
           type="checkbox"
           checked={windowsStoppedAck}
           disabled={busy}
-          onChange={(e) => setWindowsStoppedAck(e.target.checked)}
+          onChange={(e) => {
+            const checked = e.target.checked;
+            setWindowsStoppedAck(checked);
+            void savePreferences({ windowsWorkerStoppedAck: checked });
+          }}
           className="h-4 w-4 accent-red-500"
         />
         <span>

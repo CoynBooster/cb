@@ -358,7 +358,7 @@ export async function runTickwireWorkerCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // 7. Compute hard SL from live bid/ask + bounded demo volume, reserve idempotent intent BEFORE sending
+  // 7. Compute hard SL from live bid/ask + broker-spec-aligned volume (no artificial 0.05 cap), reserve intent BEFORE sending
   const slDist = Math.max(spreadPrice * 5, atr * 1.8, spec.point * Math.max(spec.stopsLevel + 200, 500));
   const entryPrice = priceRes.ok
     ? signal.side === "BUY"
@@ -366,12 +366,17 @@ export async function runTickwireWorkerCycle(
       : priceRes.price.bid
     : latestBar.close;
   const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
-  const volume = Math.min(Math.max(spec.minVolume, session.maxLotSize), 0.05);
+  const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, session.maxLotSize || spec.minVolume));
+  const volume = Math.max(
+    spec.minVolume,
+    Math.round(requestedLot / spec.volumeStep) * spec.volumeStep,
+  );
+  const roundedVolume = Math.round(volume * 100) / 100;
   const idempotencyKey = `cb-entry-${session.symbol}-${latestBar.time}-${signal.side}`;
   const orderPayload = {
     actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
     symbol: session.symbol,
-    volume,
+    volume: roundedVolume,
     stopLoss,
     comment: "COYN BOOSTER DEMO",
   };
@@ -390,7 +395,7 @@ export async function runTickwireWorkerCycle(
       idempotencyKey,
       symbol: session.symbol,
       side: signal.side,
-      volume,
+      volume: roundedVolume,
       stopLoss,
       comment: "COYN BOOSTER DEMO",
       accepted: true,
@@ -399,12 +404,12 @@ export async function runTickwireWorkerCycle(
         vault: vaultEval,
         regime,
         openPositionCount: reconciled.positions.length,
-        baseLotSize: spec.minVolume,
-        requestedLotSize: volume,
+        baseLotSize: roundedVolume,
+        requestedLotSize: roundedVolume,
         proposedStopLossPrice: stopLoss,
         entryPrice,
         side: signal.side,
-        estimatedTradeRiskUsd: Math.max(1, acct.balance * 0.005),
+        estimatedTradeRiskUsd: Math.max(0.01, acct.balance * 0.004),
         currentBasketFloatingLossUsd: basketFloatingLossUsd,
         killSwitchActive: session.killSwitchActive,
       },
