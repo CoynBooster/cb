@@ -18,7 +18,10 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
     }).catch(() => {});
     void refresh();
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) { setUser(session?.user ?? null); setLoading(false); }
+      if (!active) return;
+      const nextUser = session?.user ?? null;
+      setUser((prev) => (prev?.id && nextUser?.id && prev.id === nextUser.id ? prev : nextUser));
+      setLoading(false);
     });
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);

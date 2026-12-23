@@ -200,14 +200,54 @@ export async function siteApi(request: Request): Promise<Response> {
         const [session, lease, intents, events] = await Promise.all([
           getTickwireSession(database(), owner),
           getTickwireLease(database()),
-          listTickwireIntents(database(), owner, 15),
-          listTickwireEvents(database(), owner, 20),
+          listTickwireIntents(database(), owner, 25),
+          listTickwireEvents(database(), owner, 40),
         ]);
         const config = getTickwireExecutionConfigStatus(process.env, session);
         if (session.running && config.autonomousExecutionReady) {
           ensureTickwireWorkerLoop(database(), process.env);
         }
-        return json({ config, session, lease, intents, events });
+        // Build Trading Logs summary (buys, sells, wins, losses) & Strategy Leaderboard from recorded events
+        let buys = 0;
+        let sells = 0;
+        let wins = 0;
+        let losses = 0;
+        const strategyCounts = new Map<string, number>();
+        for (const ev of events) {
+          const msg = String(ev.message || "");
+          if (ev.eventType === "ORDER_SUBMITTED") {
+            if (/\bBUY\b/i.test(msg)) buys += 1;
+            else if (/\bSELL\b/i.test(msg)) sells += 1;
+            const stratMatch = msg.match(/strategies:\s*([^,)]+)/i) || msg.match(/\(([^)]+)\)/);
+            if (stratMatch && stratMatch[1]) {
+              for (const part of stratMatch[1].split("+")) {
+                const name = part.trim();
+                if (name.length >= 2 && name.length <= 36 && !/score|R:R/i.test(name)) {
+                  strategyCounts.set(name, (strategyCounts.get(name) || 0) + 1);
+                }
+              }
+            }
+          } else if (ev.eventType === "TRAIL_SL_UPDATED" || ev.eventType === "TARGET_HIT") {
+            wins += 1;
+          } else if (ev.eventType === "AUTO_GUARD_PROTECT" || ev.eventType === "PROFIT_VAULT_TRIGGER") {
+            losses += 1;
+          }
+        }
+        const totalTrades = buys + sells;
+        const settled = wins + losses;
+        const tradeSummary = {
+          totalTrades,
+          buys,
+          sells,
+          wins,
+          losses,
+          winRatePct: settled > 0 ? Math.round((wins / settled) * 100) : 0,
+        };
+        const strategyLeaderboard = Array.from(strategyCounts.entries())
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 8);
+        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -253,16 +293,17 @@ export async function siteApi(request: Request): Promise<Response> {
             return json({ error: cleared.message, errorCode: "KILL_SWITCH_ACTIVE" }, 409);
           }
         }
+        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim());
         const riskMode = body.riskMode === "HIGH_RISK_BASKET" ? "HIGH_RISK_BASKET" : "LOW_RISK";
         const symbol =
-          typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
+          validSym(body.symbol)
             ? body.symbol.trim()
             : current.symbol || cfg.symbols[0] || "XAUUSD";
         const watchlist = Array.isArray(body.watchlist)
           ? Array.from(
               new Set(
                 body.watchlist
-                  .filter((s): s is string => typeof s === "string" && cfg.symbols.includes(s.trim()))
+                  .filter(validSym)
                   .map((s) => s.trim()),
               ),
             )
@@ -315,19 +356,20 @@ export async function siteApi(request: Request): Promise<Response> {
         const current = await getTickwireSession(database(), owner);
         const cfg = getTickwireExecutionConfigStatus(process.env, current);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim());
         const riskMode =
           body.riskMode === "HIGH_RISK_BASKET" || body.riskMode === "LOW_RISK"
             ? body.riskMode
             : current.riskMode;
         const symbol =
-          typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
+          validSym(body.symbol)
             ? body.symbol.trim()
             : current.symbol;
         const watchlist = Array.isArray(body.watchlist)
           ? Array.from(
               new Set(
                 body.watchlist
-                  .filter((s): s is string => typeof s === "string" && cfg.symbols.includes(s.trim()))
+                  .filter(validSym)
                   .map((s) => s.trim()),
               ),
             )

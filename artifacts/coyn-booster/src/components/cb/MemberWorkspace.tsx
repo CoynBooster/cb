@@ -350,8 +350,12 @@ export function MemberWorkspace({
     String(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01),
   );
   const [showAccountTypePicker, setShowAccountTypePicker] = useState<boolean>(false);
+  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(false);
+  const [scanCountdown, setScanCountdown] = useState<number>(10);
   const [tickwireEngine, setTickwireEngine] = useState<{
     config: { autonomousExecutionReady: boolean; symbols: string[] };
+    events?: { id: number; eventType: string; message: string; createdAt: string }[];
+    tradeSummary?: { totalTrades: number; buys: number; sells: number; wins: number; losses: number; winRatePct: number };
     session: {
       running: boolean;
       killSwitchActive: boolean;
@@ -589,10 +593,20 @@ export function MemberWorkspace({
       const r = await memberFetch(api("/owner/tickwire-engine"));
       if (!r.ok) return;
       const data = await r.json();
-      setTickwireEngine({ config: data.config, session: data.session ?? null });
+      setTickwireEngine({
+        config: data.config,
+        session: data.session ?? null,
+        events: Array.isArray(data.events) ? data.events : [],
+        tradeSummary: data.tradeSummary,
+      });
+      setScanCountdown(10);
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
+        if (Array.isArray(data.session.watchlist) && data.session.watchlist.length > 0) {
+          setMultiSymbols(data.session.watchlist);
+          setMultiSymbolMode(true);
+        }
         if (data.session.riskMode === "HIGH_RISK_BASKET") setRiskProfile("high");
         else if (data.session.riskMode === "LOW_RISK") setRiskProfile("low");
         if (typeof data.session.maxLotSize === "number" && data.session.maxLotSize >= 0.01) {
@@ -851,6 +865,16 @@ export function MemberWorkspace({
   };
 
   const displayedSnapshot = workerOnline ? report?.snapshot : (!w || account.accountNumber === w.account_number) && connected ? account : null;
+  useEffect(() => {
+    if (!tickwireEngine?.session?.running) {
+      setScanCountdown(10);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setScanCountdown((prev) => (prev <= 1 ? 10 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [tickwireEngine?.session?.running]);
   const parsedProfitTarget = Number(profitTargetInput);
   const activeProfitTarget = Number.isFinite(parsedProfitTarget) && parsedProfitTarget > 0 ? parsedProfitTarget : 0;
   const sessionProfit =
@@ -1225,11 +1249,6 @@ export function MemberWorkspace({
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="relative flex h-4 w-4 shrink-0" aria-hidden="true">
-                        <span
-                          className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                            botRunning ? "bg-emerald-400" : "bg-red-500/50"
-                          }`}
-                        />
                         <span
                           className={`relative inline-flex h-3.5 w-3.5 rounded-full ${
                             botRunning
@@ -1656,22 +1675,129 @@ export function MemberWorkspace({
                       <span>View →</span>
                     </button>
                   )}
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
-                    <button type="button" className="cw-primary h-11 text-sm font-bold" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>
-                      Start Bot
+                  {/* Live Scanning & Execution Countdown Panel */}
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/55 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-zinc-200">
+                        {botRunning
+                          ? (displayedSnapshot?.positions?.length ?? 0) > 0
+                            ? `Managing ${displayedSnapshot?.positions?.length} Open Trade${(displayedSnapshot?.positions?.length ?? 0) === 1 ? "" : "s"}`
+                            : `Scanning ${[symbol, ...(multiSymbolMode ? multiSymbols : [])].filter(Boolean).join(" · ")}`
+                          : "Bot Stopped"}
+                      </span>
+                      {botRunning && (
+                        <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                          Next scan in {scanCountdown}s
+                        </span>
+                      )}
+                    </div>
+                    <p role="status" className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">
+                      {workerNotice ||
+                        (tickwireReady
+                          ? tickwireEngine?.session?.running
+                            ? tickwireEngine.session.lastSignalSummary || "Scanning 16 Playbook strategies for 4+ confluence..."
+                            : "Bot stopped. Tap Start Bot when ready."
+                          : memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)}))}
+                    </p>
+                  </div>
+
+                  {/* Clear Bot Started / Bot Stopped Controls */}
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      className={`h-11 rounded-xl text-sm font-extrabold transition ${
+                        botRunning
+                          ? "border border-emerald-500/60 bg-emerald-600/25 text-emerald-200"
+                          : "cw-primary"
+                      }`}
+                      disabled={workerBusy || preview || botRunning}
+                      onClick={handleBotToggle}
+                    >
+                      {workerBusy && !botRunning ? "Starting..." : botRunning ? "Bot Started ✓" : "Start Bot"}
                     </button>
-                    <button type="button" className="cw-secondary h-11 text-sm font-bold" disabled={workerBusy || preview || (tickwireReady ? !botRunning : !w)} onClick={() => void triggerBot("stop")}>
-                      Stop Bot
+                    <button
+                      type="button"
+                      className={`h-11 rounded-xl text-sm font-extrabold transition ${
+                        botRunning
+                          ? "border border-red-500/60 bg-red-600/20 text-red-100 hover:bg-red-600/35"
+                          : "cw-secondary opacity-65"
+                      }`}
+                      disabled={workerBusy || preview || (tickwireReady ? !botRunning : !w)}
+                      onClick={() => void triggerBot("stop")}
+                    >
+                      {workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Bot Stopped"}
                     </button>
                   </div>
-                  <p role="status" className="mt-3 text-xs text-zinc-300">
-                    {workerNotice ||
-                      (tickwireReady
-                        ? tickwireEngine?.session?.running
-                          ? tickwireEngine.session.lastSignalSummary || "Demo bot is running on the Render engine."
-                          : "Demo bot is stopped. Tap Start Bot when ready."
-                        : memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)}))}
-                  </p>
+
+                  {/* Quick Trading Logs & HD Profit Goal Certificate Bar */}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowTradeLogs((v) => !v)}
+                      className={`h-9 rounded-xl border text-xs font-bold transition ${
+                        showTradeLogs
+                          ? "border-red-500/60 bg-red-600/20 text-white"
+                          : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
+                      }`}
+                    >
+                      {showTradeLogs ? "Hide Trading Logs" : "Trading Logs"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = Math.max(1, Number(profitTargetInput) || activeProfitTarget || 50);
+                        const earned = sessionProfit !== null && sessionProfit > 0 ? sessionProfit : target;
+                        setCertModal({
+                          profit: earned,
+                          target,
+                          isPreview: !(sessionProfit !== null && sessionProfit >= target),
+                          achievedAt: new Date().toISOString(),
+                        });
+                      }}
+                      className="h-9 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
+                    >
+                      HD Certificate
+                    </button>
+                  </div>
+
+                  {showTradeLogs && (
+                    <div className="mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/75 p-3">
+                      <div className="grid grid-cols-4 gap-1.5 text-center">
+                        <div className="rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                          <p className="text-[10px] text-zinc-400">Trades</p>
+                          <p className="font-mono text-xs font-bold text-white">{tickwireEngine?.tradeSummary?.totalTrades ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                          <p className="text-[10px] text-zinc-400">Buys / Sells</p>
+                          <p className="font-mono text-xs font-bold text-zinc-200">
+                            {tickwireEngine?.tradeSummary?.buys ?? 0} / {tickwireEngine?.tradeSummary?.sells ?? 0}
+                          </p>
+                        </div>
+                        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-2">
+                          <p className="text-[10px] text-emerald-300">Wins</p>
+                          <p className="font-mono text-xs font-bold text-emerald-200">{tickwireEngine?.tradeSummary?.wins ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg border border-red-500/25 bg-red-500/10 p-2">
+                          <p className="text-[10px] text-red-300">Losses</p>
+                          <p className="font-mono text-xs font-bold text-red-200">{tickwireEngine?.tradeSummary?.losses ?? 0}</p>
+                        </div>
+                      </div>
+                      <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                        {(tickwireEngine?.events || []).slice(0, 15).map((ev) => (
+                          <div key={ev.id} className="rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                              <span className="font-bold text-red-300">{ev.eventType.replaceAll("_", " ")}</span>
+                              <span className="font-mono">{new Date(ev.createdAt).toLocaleTimeString()}</span>
+                            </div>
+                            <p className="mt-0.5 text-zinc-200">{ev.message}</p>
+                          </div>
+                        ))}
+                        {(!tickwireEngine?.events || tickwireEngine.events.length === 0) && (
+                          <p className="py-2 text-center text-zinc-500">No trade events recorded yet.</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <details className="mt-2 text-[11px] text-zinc-500"><summary className="cursor-pointer hover:text-zinc-300">Session details</summary><p className="mt-1">{tickwireReady ? "Runs 24/7 on the cloud Render worker with automatic profit-target stop and trailing protection." : report?.repeatEnabled ? "Repeat mode active: scans resume automatically after each verified close." : "Single-entry mode: pauses after each entry."} Leaving this page does not stop the bot.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
@@ -1866,6 +1992,9 @@ export function MemberWorkspace({
         targetAmount={certModal?.target ?? 50}
         currency={displayedSnapshot?.currency || "USD"}
         symbol={w?.symbol || symbol}
+        wins={tickwireEngine?.tradeSummary?.wins ?? 0}
+        losses={tickwireEngine?.tradeSummary?.losses ?? 0}
+        winRatePct={tickwireEngine?.tradeSummary?.winRatePct ?? 0}
         isPreview={certModal?.isPreview ?? false}
         achievedAt={certModal?.achievedAt}
         onClose={() => setCertModal(null)}
