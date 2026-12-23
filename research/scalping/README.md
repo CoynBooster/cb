@@ -30,9 +30,11 @@ Provider routes investigated (not downloaded):
 
 No historical XAUUSD/NASDAQ/BTC tick files were found in the source repository. The reader/exporter accepts NASDAQ as a canonical research label and preserves the exact terminal symbol separately; this does not validate a `USTEC`, `NAS100`, or `US100` alias. Raw data/results are intentionally excluded from Git via `/research-data/` and `/research-results/`; do not commit private MT5 exports/credentials. No fake market data checked in. Inline tests are named SYNTHETIC.
 
-## Optional existing-Windows data exporter (not run on owner's VPS)
+## Historical Windows data exporter (outside current owner scope)
 
-A developer/operator can run from repository root using the existing installed MT5 Python environment, logged into the SAME bound demo account. No new token/password collected, no state reset, no order/modify/login API; queries only. Config read fields are `TERMINAL_PATH`, `LOGIN`, `SERVER`; no secret XML opened. Account number/password/token are not written into dataset.
+The owner has clarified that the Windows VPS is not part of the current plan. Keep this read-only exporter as a developer utility only; do not ask the owner to run it or use it as the current data route. The current chart-monitor connection reports account/position/trade telemetry, not historical bid/ask ticks. Any other market-data provider must be verified before use.
+
+A developer/operator can run this utility from repository root using an MT5 Python environment, logged into the same bound demo account. It makes no order/modify/login API calls. Config read fields are `TERMINAL_PATH`, `LOGIN`, `SERVER`; no secret XML is opened. Account number/password/token are not written into the dataset.
 
 ```powershell
 python -m research.scalping.export_mt5 --config "$env:LOCALAPPDATA\CoynBoosterOutbound\config.json" --symbol XAUUSD --canonical XAUUSD --from-utc 2015-01-01T00:00:00Z --until-utc 2022-01-01T00:00:00Z --out research-data\gold-development

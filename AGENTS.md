@@ -2,6 +2,10 @@
 
 **Latest owner-requested handoff:** [FINISH-COYN-BOOSTER.md](FINISH-COYN-BOOSTER.md). Read it first for verified connection evidence, current offline/version-mismatch blocker, exact missing work, negative recorded-price results and next-developer instructions. Where older status text conflicts, use its dated evidence carefully and verify the current installed/deployed versions. This is a documentation handoff, not a completed robot.
 
+## Latest owner correction — no Windows VPS
+
+The owner says not to use the Windows VPS and to keep using the MT5 connection path that currently works. Do not install, update, operate, or request exports from the VPS unless the owner changes this scope. Preserve any existing VPS files/state; do not delete them. The existing chart-monitor route is read-only telemetry for account snapshots, positions, and closed-trade history; it does not provide historical bid/ask ticks or place orders. Verify any other provider-backed data source before relying on it.
+
 ## Latest scope — staged deterministic scalping research
 
 The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. A completed recorded-gold January2023 sample and negative/zero-trade results are in [the actual backtest report](docs/research/recorded-gold-sample/REPORT.md); the multi-year/BTC study remains incomplete. Synthetic unit tests are not profitability evidence. No live trading.
@@ -27,6 +31,6 @@ The owner's latest instruction is **data/backtester → exact strategy library �
 - scripts/repository-audit.py inventories SOURCE names/assets only; it must never read runtime env values or import a .env file. Refresh inventories when consumers/assets change. Dated docs are historical; root guides define current status.
 - Latest owner requested actual universal trading implementation, but platform completion is NOT achieved. Read docs/INTEGRATION-IMPLEMENTATION-STATUS.md for implemented demo-password verification/context AI/local strategy registry/paper runtime and strict remaining blockers. Never equate synthetic workflow with VPS/real broker execution. Preserve existing monitor/token/credentials and real-money disarm.
 
-## Outbound worker follow-up
+## Historical outbound worker — excluded from current scope
 
-Read workers/mt5-monitor/OUTBOUND-WINDOWS-SETUP.md. Dedicated cbvps_ outbound credential is NOT the chart token. Preserve installed MQ5 and cbmon_ binding. New outbound worker defaults read-only; initial DEMO_ENTRY is explicitly authorized locally and on website, maximum one acknowledged entry. Unknown/partial/crash/delivered states block replay; do not add automatic unlock/reset or claim exactly-once proof. Stop dispatch cannot guarantee cancellation/flatten. Worker uses original deterministic M1 research, not AI. Do not call source/mock tests Windows/broker acceptance. No persistent broker password stored; DPAPI protects dedicated token locally. Installation/scripts have not run on Windows here.
+The Windows outbound worker and its setup instructions remain in the repository as historical code, but the owner has said not to use the VPS. Preserve its files, credentials, and journals; do not install, update, operate, or rely on it unless the owner changes scope. The current chart-monitor route remains read-only; do not present it as historical tick data or an order-execution path.

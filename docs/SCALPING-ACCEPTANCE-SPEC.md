@@ -5,7 +5,7 @@ This is a **requirements record**, not implemented strategy/prop features. The o
 1. **Data and backtester** — currently implementing engineering foundation; empirical data acceptance incomplete.
 2. **Strategies** — exact versioned rules and individual backtests. Not started in this Stage1 increment.
 3. **Confluence** — independent groups/regime, ablation and held-out tests. Not started.
-4. **Demo bot** — use existing working Render/VPS connection, no redesign/reinstall/key rotation. No live funds until separately approved. Existing bounded scanning is not backtest-qualified by this work.
+4. **Demo bot** — use the existing owner-approved MT5-to-website connection only; no Windows VPS, redesign, reinstall, or key rotation. No live funds until separately approved. Existing bounded scanning is not backtest-qualified by this work.
 5. **Prop section** — keep other design unchanged, add rule budgets only after previous approval.
 
 **No AI API key for trade decisions.** Use deterministic, reviewable logic. No "best" or 90–95% win-rate guarantee, no manufactured data or forced trade for appearances. Performance target is a falsifiable test, not promised result.
@@ -50,4 +50,4 @@ Account programs:1-step,2-step (phase1/phase2),3-step,instant-funded,custom. Use
 
 ## Preservation / operator burden
 
-Keep working website/login/admin/member design and Render/VPS MT5 connection. No secrets in source/chat/results. Offline research can't prove a demo trade; no autonomous/live activation in Stage1. No further beginner installation requests just to compensate for incomplete research/software. Record next external dataset/cost requirement once, plainly, and stop for approval before next stage.
+Keep the working website/login/admin/member design and current MT5-to-website connection. The owner has excluded Windows VPS use. No secrets in source/chat/results. Offline research cannot prove a demo trade; no autonomous/live activation in Stage1. No further beginner installation requests just to compensate for incomplete research/software. Record the next external dataset/cost requirement plainly, then stop for approval before the next stage.
