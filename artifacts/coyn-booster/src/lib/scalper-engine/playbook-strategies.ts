@@ -413,6 +413,31 @@ export function evaluatePlaybookCouncil(input: {
   const buyWeight = buyList.reduce((acc, v) => acc + v.weight, 0);
   const sellWeight = sellList.reduce((acc, v) => acc + v.weight, 0);
 
+  // Deduplicate correlated indicators into 5 independent confirmation families so weak setups cannot hit 98/100
+  const FAMILY_MAP: Record<string, string> = {
+    M15_HTF_BIAS: "STRUCTURE",
+    M5_BOS: "STRUCTURE",
+    M5_CHOCH: "STRUCTURE",
+    SND_ZONE: "ZONE",
+    ORDER_BLOCK: "ZONE",
+    FVG_GAP: "ZONE",
+    LSD_SWEEP: "ZONE",
+    CRT_RAID: "ZONE",
+    EAGLE_ZONE: "ZONE",
+    PULSE_RETURN: "ACTION",
+    SR_RETEST: "ACTION",
+    CANDLE_CONF: "ACTION",
+    CHART_PATTERN: "ACTION",
+    FIB_OTE: "MOMENTUM",
+    EMA_CONFLUENCE: "MOMENTUM",
+    RSI_ALIGN: "MOMENTUM",
+    M1_TRIGGER: "MOMENTUM",
+    SNIPER_ENTRY: "SNIPER",
+  };
+  const buyFamilies = new Set(buyList.map((v) => FAMILY_MAP[v.id] || v.id));
+  const sellFamilies = new Set(sellList.map((v) => FAMILY_MAP[v.id] || v.id));
+  const isOverextended = distFromEma9 > m1Atr * 1.85;
+
   const council: PlaybookCouncilSummary = {
     buyVotes: buyList.length,
     sellVotes: sellList.length,
@@ -425,8 +450,8 @@ export function evaluatePlaybookCouncil(input: {
     votes,
   };
 
-  // Active intraday trend filter: trade CONTINUATIONS with the trend by default;
-  // only allow counter-trend reversals on verified A+ reversals (7+ votes + LSD sweep + CHoCH + fresh zone)
+  // Active intraday trend filter: trade CONTINUATIONS with M15 structure by default;
+  // only allow counter-trend reversals on clearly confirmed liquidity sweep + CHoCH + fresh zone
   const m5Ema21Now = calcEma(m5Closes.slice(-25), 21);
   const m5Ema21Prev = calcEma(m5Closes.slice(-28, -3), 21);
   const activeUptrend =
@@ -437,20 +462,28 @@ export function evaluatePlaybookCouncil(input: {
   const buyIsCounterTrend = activeDowntrend && !activeUptrend;
   const sellIsCounterTrend = activeUptrend && !activeDowntrend;
 
-  const baseMinVotes = input.isReEntry ? 4 : 3;
-  const buyMinVotes = buyIsCounterTrend ? 5 : baseMinVotes;
-  const sellMinVotes = sellIsCounterTrend ? 5 : baseMinVotes;
-  const buyReversalQualified = !buyIsCounterTrend || sweptLowReclaim || Boolean(nearDemand) || choch === "BULLISH_CHOCH";
-  const sellReversalQualified = !sellIsCounterTrend || sweptHighReclaim || Boolean(nearSupply) || choch === "BEARISH_CHOCH";
+  const minFamilies = input.isReEntry ? 3 : 3;
+  const buyMinFamilies = buyIsCounterTrend ? 4 : minFamilies;
+  const sellMinFamilies = sellIsCounterTrend ? 4 : minFamilies;
+  const buyReversalQualified = !buyIsCounterTrend || (sweptLowReclaim && (Boolean(nearDemand) || choch === "BULLISH_CHOCH"));
+  const sellReversalQualified = !sellIsCounterTrend || (sweptHighReclaim && (Boolean(nearSupply) || choch === "BEARISH_CHOCH"));
   const styleLabel = htfBias !== "RANGING" && (m5Last.close > m5RecentHigh || m5Last.close < m5RecentLow) ? "Day-Trade" : "Scalp";
 
+  // Honest separated scoring: 55-72 moderate, 73-84 strong, 85-95 A+ (never fake 98/100 on correlated indicators)
+  const computeHonestScore = (familiesCount: number, rawCount: number, hasSniper: boolean, isCounter: boolean): number => {
+    const base = 42 + familiesCount * 9 + Math.min(8, Math.floor(rawCount * 0.7)) + (hasSniper ? 5 : 0) - (isCounter ? 4 : 0);
+    return Math.max(50, Math.min(95, base));
+  };
+
   if (
+    !isOverextended &&
     buyReversalQualified &&
-    buyList.length >= buyMinVotes &&
+    buyFamilies.size >= buyMinFamilies &&
+    buyList.length >= 3 &&
     buyList.length - sellList.length >= 2 &&
     buyWeight > sellWeight + 1.5
   ) {
-    const score = Math.min(98, 66 + buyList.length * 4);
+    const score = computeHonestScore(buyFamilies.size, buyList.length, sniperBuy, buyIsCounterTrend);
     const invPrice = Math.min(
       nearDemand ? nearDemand.farLine : Math.min(...m5Candles.slice(-6).map((c) => c.low)),
       m1Last.low,
@@ -475,18 +508,20 @@ export function evaluatePlaybookCouncil(input: {
         htfBias,
         confluences,
         council,
-        reason: `${kind} BUY (${buyList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
+        reason: `${kind} BUY (${buyFamilies.size}/5 families · ${buyList.length} signals: ${confluences.slice(0, 4).join(" + ")}, score ${score}/100).`,
       },
     };
   }
 
   if (
+    !isOverextended &&
     sellReversalQualified &&
-    sellList.length >= sellMinVotes &&
+    sellFamilies.size >= sellMinFamilies &&
+    sellList.length >= 3 &&
     sellList.length - buyList.length >= 2 &&
     sellWeight > buyWeight + 1.5
   ) {
-    const score = Math.min(98, 66 + sellList.length * 4);
+    const score = computeHonestScore(sellFamilies.size, sellList.length, sniperSell, sellIsCounterTrend);
     const invPrice = Math.max(
       nearSupply ? nearSupply.farLine : Math.max(...m5Candles.slice(-6).map((c) => c.high)),
       m1Last.high,

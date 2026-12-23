@@ -64,6 +64,12 @@ export function tickwireAccountRef(env: Record<string, string | undefined> = pro
   return createHash("sha256").update(JSON.stringify(values.map((v) => v!.trim()))).digest("hex");
 }
 
+export type PairTradeConfig = {
+  lot: number;
+  orders: number;
+  enabled: boolean;
+};
+
 export type TickwireSessionRow = {
   running: boolean;
   killSwitchActive: boolean;
@@ -72,7 +78,19 @@ export type TickwireSessionRow = {
   symbol: string;
   watchlist: string[];
   pairLots?: Record<string, number>;
+  pairConfig?: Record<string, PairTradeConfig>;
   maxLotSize: number;
+  maxTotalOpenOrders?: number;
+  maxTotalRiskUsd?: number;
+  cooldownMinutes?: number;
+  cooldownUntil?: string | null;
+  cooldownReason?: string | null;
+  dailyLossLimitUsd?: number;
+  dailyRealizedLossUsd?: number;
+  dailyLossUtcDay?: string | null;
+  aiAutoManage?: boolean;
+  trailTrigger1R?: number;
+  trailTrigger2R?: number;
   profitTargetUsd: number;
   timezone: string;
   trade24Hours: boolean;
@@ -108,7 +126,19 @@ const initialSession = (): TickwireSessionRow => ({
   symbol: "XAUUSD",
   watchlist: [],
   pairLots: { XAUUSD: 0.01 },
+  pairConfig: { XAUUSD: { lot: 0.01, orders: 1, enabled: true } },
   maxLotSize: 0.01,
+  maxTotalOpenOrders: 6,
+  maxTotalRiskUsd: 0,
+  cooldownMinutes: 5,
+  cooldownUntil: null,
+  cooldownReason: null,
+  dailyLossLimitUsd: 0,
+  dailyRealizedLossUsd: 0,
+  dailyLossUtcDay: null,
+  aiAutoManage: true,
+  trailTrigger1R: 1.0,
+  trailTrigger2R: 2.0,
   profitTargetUsd: 0,
   timezone: "Africa/Johannesburg",
   trade24Hours: false,
