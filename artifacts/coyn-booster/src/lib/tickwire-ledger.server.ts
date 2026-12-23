@@ -29,70 +29,128 @@ CREATE TABLE IF NOT EXISTS public.cb_tickwire_account_events (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(account_ref,event_id));
 ALTER TABLE public.cb_tickwire_account_events ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cb_tickwire_account_events FROM anon, authenticated;`;
+REVOKE ALL ON public.cb_tickwire_account_events FROM anon, authenticated;
+CREATE TABLE IF NOT EXISTS public.cb_tickwire_worker_leases (
+  account_ref text PRIMARY KEY,
+  worker_id text NOT NULL,
+  lease_expires_at timestamptz NOT NULL,
+  heartbeat_at timestamptz NOT NULL DEFAULT now(),
+  last_cycle_summary text);
+ALTER TABLE public.cb_tickwire_worker_leases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cb_tickwire_worker_leases FROM anon, authenticated;`;
 
 export function tickwireAccountRef(env: Record<string, string | undefined> = process.env): string {
   const values = [env.TICKWIRE_ACCOUNT_ID, env.CB_TICKWIRE_EXPECTED_LOGIN, env.CB_TICKWIRE_EXPECTED_SERVER];
-  if (values.some(v => !v?.trim())) throw new Error("Tickwire account binding is not configured.");
-  return createHash("sha256").update(JSON.stringify(values.map(v => v!.trim()))).digest("hex");
+  if (values.some((v) => !v?.trim())) throw new Error("Tickwire account binding is not configured.");
+  return createHash("sha256").update(JSON.stringify(values.map((v) => v!.trim()))).digest("hex");
 }
 
 export type TickwireSessionRow = {
-  running: false;
+  running: boolean;
   killSwitchActive: boolean;
   unknownReconcileRequired: boolean;
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
+  maxLotSize: number;
   profitLockRatio: number;
   dailyMaxDrawdownPct: number;
   startingBalance: number;
   highWaterMark: number;
   protectedProfitFloor: number;
   dailyLockedUntilUtcDay: string | null;
+  windowsWorkerStoppedAck: boolean;
+  brokerDemoAcceptedAt: string | null;
+  brokerDemoAcceptanceSummary: string | null;
   lastReconciledAt: string | null;
+  lastCycleAt: string | null;
+  lastSignalSummary: string | null;
   lastReason: string | null;
 };
 
+export type TickwireLeaseStatus = {
+  workerId: string | null;
+  active: boolean;
+  leaseExpiresAt: string | null;
+  heartbeatAt: string | null;
+  lastCycleSummary: string | null;
+};
+
 const initialSession = (): TickwireSessionRow => ({
-  running: false, killSwitchActive: false, unknownReconcileRequired: false,
-  riskMode: "LOW_RISK", symbol: "XAUUSD", profitLockRatio: 0.6, dailyMaxDrawdownPct: 0.03,
-  startingBalance: 0, highWaterMark: 0, protectedProfitFloor: 0,
-  dailyLockedUntilUtcDay: null, lastReconciledAt: null, lastReason: null,
+  running: false,
+  killSwitchActive: false,
+  unknownReconcileRequired: false,
+  riskMode: "LOW_RISK",
+  symbol: "XAUUSD",
+  maxLotSize: 0.01,
+  profitLockRatio: 0.6,
+  dailyMaxDrawdownPct: 0.03,
+  startingBalance: 0,
+  highWaterMark: 0,
+  protectedProfitFloor: 0,
+  dailyLockedUntilUtcDay: null,
+  windowsWorkerStoppedAck: false,
+  brokerDemoAcceptedAt: null,
+  brokerDemoAcceptanceSummary: null,
+  lastReconciledAt: null,
+  lastCycleAt: null,
+  lastSignalSummary: null,
+  lastReason: null,
 });
 
 type Queryable = Pick<pg.Pool, "query">;
 
-export async function getTickwireSession(db: Queryable, _actor: string): Promise<TickwireSessionRow> {
-  const res = await db.query("SELECT state FROM public.cb_tickwire_account_sessions WHERE account_ref=$1", [tickwireAccountRef()]);
-  return { ...initialSession(), ...(res.rows[0]?.state ?? {}), running: false };
+export async function getTickwireSession(
+  db: Queryable,
+  _actor: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<TickwireSessionRow> {
+  const res = await db.query(
+    "SELECT state FROM public.cb_tickwire_account_sessions WHERE account_ref=$1",
+    [tickwireAccountRef(env)],
+  );
+  const merged = { ...initialSession(), ...(res.rows[0]?.state ?? {}) };
+  if (merged.killSwitchActive || merged.unknownReconcileRequired || !merged.brokerDemoAcceptedAt || !merged.windowsWorkerStoppedAck) {
+    merged.running = false;
+  }
+  return merged;
 }
 
 /**
- * Serialize concurrent co-owner actions. This setup API can stop/disarm but
- * cannot arm an executor that has not been implemented and accepted.
- * Uncertainty may be set here; ONLY independently verified intent evidence may
- * clear it in a future reconciler. A zero-position snapshot is insufficient.
+ * Serialize concurrent co-owner & worker mutations using an account-scoped Postgres advisory lock.
+ * Uncertainty (`unknownReconcileRequired`) can only be cleared via `clearTickwireKillSwitch`
+ * after verifying zero unresolved intents.
  */
 export async function updateTickwireSession(
   pool: pg.Pool,
   actor: string,
   update: (current: TickwireSessionRow) => Partial<TickwireSessionRow>,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<TickwireSessionRow> {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
-    const ref = tickwireAccountRef();
+    const ref = tickwireAccountRef(env);
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`tickwire:${ref}`]);
-    const current = await getTickwireSession(db, actor);
-    const next = {
-      ...current, ...update(current), running: false as const,
-    };
+    const current = await getTickwireSession(db, actor, env);
+    const patch = update(current);
+    const next: TickwireSessionRow = { ...current, ...patch };
     next.unknownReconcileRequired ||= current.unknownReconcileRequired;
     next.protectedProfitFloor = Math.max(current.protectedProfitFloor, next.protectedProfitFloor);
     next.highWaterMark = Math.max(current.highWaterMark, next.highWaterMark);
-    await db.query(`INSERT INTO public.cb_tickwire_account_sessions(account_ref,state)
-      VALUES($1,$2::jsonb) ON CONFLICT(account_ref) DO UPDATE
-      SET state=excluded.state,updated_at=now()`, [ref, JSON.stringify(next)]);
+    if (
+      next.killSwitchActive ||
+      next.unknownReconcileRequired ||
+      !next.brokerDemoAcceptedAt ||
+      !next.windowsWorkerStoppedAck
+    ) {
+      next.running = false;
+    }
+    await db.query(
+      `INSERT INTO public.cb_tickwire_account_sessions(account_ref,state)
+       VALUES($1,$2::jsonb) ON CONFLICT(account_ref) DO UPDATE
+       SET state=excluded.state,updated_at=now()`,
+      [ref, JSON.stringify(next)],
+    );
     await db.query("COMMIT");
     return next;
   } catch (error) {
@@ -103,30 +161,119 @@ export async function updateTickwireSession(
   }
 }
 
+export async function clearTickwireKillSwitch(
+  pool: pg.Pool,
+  actor: string,
+  openPositionCount: number,
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ ok: boolean; session: TickwireSessionRow; message: string }> {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const ref = tickwireAccountRef(env);
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`tickwire:${ref}`]);
+    const current = await getTickwireSession(db, actor, env);
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    if (current.dailyLockedUntilUtcDay && current.dailyLockedUntilUtcDay >= todayUtc) {
+      await db.query("COMMIT");
+      return {
+        ok: false,
+        session: current,
+        message: `Daily max drawdown lock is active until after ${current.dailyLockedUntilUtcDay} UTC.`,
+      };
+    }
+    const unresolved = await db.query(
+      `SELECT COUNT(*)::int AS cnt FROM public.cb_tickwire_account_intents
+       WHERE account_ref=$1 AND status IN ('PENDING','PARTIAL','UNKNOWN')`,
+      [ref],
+    );
+    const unresolvedCount = Number(unresolved.rows[0]?.cnt ?? 0);
+    if (unresolvedCount > 0) {
+      await db.query("COMMIT");
+      return {
+        ok: false,
+        session: current,
+        message: `Cannot reset kill switch while ${unresolvedCount} unresolved intent(s) exist in the ledger.`,
+      };
+    }
+    if (openPositionCount > 0) {
+      await db.query("COMMIT");
+      return {
+        ok: false,
+        session: current,
+        message: `Close or flatten the ${openPositionCount} open demo position(s) before resetting the kill switch.`,
+      };
+    }
+    const next: TickwireSessionRow = {
+      ...current,
+      running: false,
+      killSwitchActive: false,
+      unknownReconcileRequired: false,
+      lastReason: "Kill switch cleared after verified 0 open positions and 0 unresolved intents.",
+    };
+    await db.query(
+      `INSERT INTO public.cb_tickwire_account_sessions(account_ref,state)
+       VALUES($1,$2::jsonb) ON CONFLICT(account_ref) DO UPDATE
+       SET state=excluded.state,updated_at=now()`,
+      [ref, JSON.stringify(next)],
+    );
+    await db.query("COMMIT");
+    return { ok: true, session: next, message: next.lastReason! };
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
 export async function recordTickwireEvent(
-  pool: Queryable, _actor: string | null, source: string, eventType: string, message: string,
+  pool: Queryable,
+  _actor: string | null,
+  source: string,
+  eventType: string,
+  message: string,
   eventId = crypto.randomUUID(),
+  env: Record<string, string | undefined> = process.env,
 ): Promise<boolean> {
-  const result = await pool.query(`INSERT INTO public.cb_tickwire_account_events
-    (account_ref,event_id,event_type,source,message) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(account_ref,event_id) DO NOTHING RETURNING event_id`,
-    [tickwireAccountRef(), eventId, eventType.slice(0, 64), source.slice(0, 40), message.slice(0, 400)]);
+  const result = await pool.query(
+    `INSERT INTO public.cb_tickwire_account_events
+     (account_ref,event_id,event_type,source,message) VALUES($1,$2,$3,$4,$5)
+     ON CONFLICT(account_ref,event_id) DO NOTHING RETURNING event_id`,
+    [tickwireAccountRef(env), eventId, eventType.slice(0, 64), source.slice(0, 40), message.slice(0, 400)],
+  );
   return Boolean(result.rows.length);
 }
 
-export async function listTickwireIntents(pool: Queryable, _actor: string, limit = 15) {
-  const result = await pool.query(`SELECT idempotency_key AS "idempotencyKey",
-    status,broker_order_id AS "brokerOrderId",created_at AS "createdAt"
-    FROM public.cb_tickwire_account_intents WHERE account_ref=$1 ORDER BY created_at DESC LIMIT $2`,
-    [tickwireAccountRef(), Math.max(1, Math.min(50, limit))]);
+export async function listTickwireIntents(
+  pool: Queryable,
+  _actor: string,
+  limit = 15,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const result = await pool.query(
+    `SELECT idempotency_key AS "idempotencyKey",
+            status,broker_order_id AS "brokerOrderId",created_at AS "createdAt"
+     FROM public.cb_tickwire_account_intents
+     WHERE account_ref=$1 ORDER BY created_at DESC LIMIT $2`,
+    [tickwireAccountRef(env), Math.max(1, Math.min(50, limit))],
+  );
   return result.rows;
 }
 
-export async function listTickwireEvents(pool: Queryable, _actor: string, limit = 20) {
-  const result = await pool.query(`SELECT event_id AS id,source,event_type AS "eventType",
-    message,created_at AS "createdAt" FROM public.cb_tickwire_account_events
-    WHERE account_ref=$1 ORDER BY created_at DESC LIMIT $2`,
-    [tickwireAccountRef(), Math.max(1, Math.min(50, limit))]);
+export async function listTickwireEvents(
+  pool: Queryable,
+  _actor: string,
+  limit = 20,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const result = await pool.query(
+    `SELECT event_id AS id,source,event_type AS "eventType",
+            message,created_at AS "createdAt"
+     FROM public.cb_tickwire_account_events
+     WHERE account_ref=$1 ORDER BY created_at DESC LIMIT $2`,
+    [tickwireAccountRef(env), Math.max(1, Math.min(50, limit))],
+  );
   return result.rows;
 }
 
@@ -143,25 +290,43 @@ export function reserveDecision(
 /**
  * Reserve BEFORE any provider mutation. A crash leaves PENDING permanently
  * blocking new exposure, even when a provider's idempotency TTL has expired.
- * This is infrastructure only, not an autonomous trading worker.
  */
-export async function reserveTickwireIntent(pool: pg.Pool, key: string, requestHash: string) {
-  if (!/^[\x20-\x7e]{1,255}$/.test(key) || !/^[a-f0-9]{64}$/.test(requestHash))
+export async function reserveTickwireIntent(
+  pool: pg.Pool,
+  key: string,
+  requestHash: string,
+  options: { allowDuringKillSwitch?: boolean; env?: Record<string, string | undefined> } = {},
+) {
+  if (!/^[\x20-\x7e]{1,255}$/.test(key) || !/^[a-f0-9]{64}$/.test(requestHash)) {
     throw new Error("Invalid intent key or request hash.");
+  }
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
-    const ref = tickwireAccountRef();
+    const ref = tickwireAccountRef(options.env);
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`tickwire:${ref}`]);
-    const existing = await db.query(`SELECT request_hash,status FROM public.cb_tickwire_account_intents
-      WHERE account_ref=$1 AND idempotency_key=$2`, [ref, key]);
-    const pending = await db.query(`SELECT 1 FROM public.cb_tickwire_account_intents WHERE account_ref=$1
-      AND status IN ('PENDING','ACKNOWLEDGED','PARTIAL','UNKNOWN') LIMIT 1`, [ref]);
-    const session = await getTickwireSession(db, "");
-    const decision = reserveDecision(existing.rows[0], requestHash,
-      Boolean(pending.rows.length) || session.killSwitchActive || session.unknownReconcileRequired);
-    if (decision === "RESERVED") await db.query(`INSERT INTO public.cb_tickwire_account_intents
-      (account_ref,idempotency_key,request_hash,status) VALUES($1,$2,$3,'PENDING')`, [ref, key, requestHash]);
+    const existing = await db.query(
+      `SELECT request_hash,status FROM public.cb_tickwire_account_intents
+       WHERE account_ref=$1 AND idempotency_key=$2`,
+      [ref, key],
+    );
+    const pending = await db.query(
+      `SELECT 1 FROM public.cb_tickwire_account_intents WHERE account_ref=$1
+       AND status IN ('PENDING','PARTIAL','UNKNOWN') LIMIT 1`,
+      [ref],
+    );
+    const session = await getTickwireSession(db, "", options.env);
+    const blocked = options.allowDuringKillSwitch
+      ? false
+      : Boolean(pending.rows.length) || session.killSwitchActive || session.unknownReconcileRequired;
+    const decision = reserveDecision(existing.rows[0], requestHash, blocked);
+    if (decision === "RESERVED") {
+      await db.query(
+        `INSERT INTO public.cb_tickwire_account_intents
+         (account_ref,idempotency_key,request_hash,status) VALUES($1,$2,$3,'PENDING')`,
+        [ref, key, requestHash],
+      );
+    }
     await db.query("COMMIT");
     return decision;
   } catch (error) {
@@ -170,4 +335,86 @@ export async function reserveTickwireIntent(pool: pg.Pool, key: string, requestH
   } finally {
     db.release();
   }
+}
+
+export async function finalizeTickwireIntent(
+  pool: Queryable,
+  key: string,
+  status: "ACKNOWLEDGED" | "PARTIAL" | "REJECTED" | "UNKNOWN" | "CONFIRMED",
+  brokerOrderId?: string | null,
+  env: Record<string, string | undefined> = process.env,
+) {
+  await pool.query(
+    `UPDATE public.cb_tickwire_account_intents
+     SET status=$3, broker_order_id=COALESCE($4, broker_order_id), updated_at=now()
+     WHERE account_ref=$1 AND idempotency_key=$2`,
+    [tickwireAccountRef(env), key, status, brokerOrderId ?? null],
+  );
+}
+
+/**
+ * Single-owner Postgres lease for the always-on Render worker.
+ * Only one workerId may hold the lease for an account_ref at any moment.
+ */
+export async function acquireOrRenewTickwireLease(
+  pool: Queryable,
+  workerId: string,
+  ttlMs = 45_000,
+  summary?: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  const ref = tickwireAccountRef(env);
+  const seconds = Math.max(15, Math.min(300, Math.floor(ttlMs / 1000)));
+  const result = await pool.query(
+    `INSERT INTO public.cb_tickwire_worker_leases
+       (account_ref, worker_id, lease_expires_at, heartbeat_at, last_cycle_summary)
+     VALUES ($1, $2, now() + ($3 || ' seconds')::interval, now(), $4)
+     ON CONFLICT (account_ref) DO UPDATE
+       SET worker_id = excluded.worker_id,
+           lease_expires_at = excluded.lease_expires_at,
+           heartbeat_at = now(),
+           last_cycle_summary = COALESCE(excluded.last_cycle_summary, public.cb_tickwire_worker_leases.last_cycle_summary)
+     WHERE public.cb_tickwire_worker_leases.worker_id = $2
+        OR public.cb_tickwire_worker_leases.lease_expires_at < now()
+     RETURNING worker_id`,
+    [ref, workerId, String(seconds), summary ?? null],
+  );
+  return result.rows.length > 0 && result.rows[0]?.worker_id === workerId;
+}
+
+export async function releaseTickwireLease(
+  pool: Queryable,
+  workerId: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  await pool.query(
+    "DELETE FROM public.cb_tickwire_worker_leases WHERE account_ref=$1 AND worker_id=$2",
+    [tickwireAccountRef(env), workerId],
+  );
+}
+
+export async function getTickwireLease(
+  pool: Queryable,
+  env: Record<string, string | undefined> = process.env,
+): Promise<TickwireLeaseStatus> {
+  const result = await pool.query(
+    `SELECT worker_id AS "workerId",
+            lease_expires_at AS "leaseExpiresAt",
+            heartbeat_at AS "heartbeatAt",
+            last_cycle_summary AS "lastCycleSummary",
+            (lease_expires_at > now()) AS active
+     FROM public.cb_tickwire_worker_leases WHERE account_ref=$1`,
+    [tickwireAccountRef(env)],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    return { workerId: null, active: false, leaseExpiresAt: null, heartbeatAt: null, lastCycleSummary: null };
+  }
+  return {
+    workerId: row.workerId,
+    active: Boolean(row.active),
+    leaseExpiresAt: row.leaseExpiresAt ? new Date(row.leaseExpiresAt).toISOString() : null,
+    heartbeatAt: row.heartbeatAt ? new Date(row.heartbeatAt).toISOString() : null,
+    lastCycleSummary: row.lastCycleSummary ?? null,
+  };
 }

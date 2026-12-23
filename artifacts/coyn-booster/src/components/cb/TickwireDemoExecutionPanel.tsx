@@ -8,24 +8,38 @@ type EngineConfig = {
   accountBindingConfigured: boolean;
   demoOnly: true;
   symbols: string[];
-  autonomousExecutionReady: false;
+  autonomousExecutionReady: boolean;
   blockers: string[];
 };
 
 type EngineSession = {
-  running: false;
+  running: boolean;
   killSwitchActive: boolean;
   unknownReconcileRequired: boolean;
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
+  maxLotSize: number;
   profitLockRatio: number;
   dailyMaxDrawdownPct: number;
   startingBalance: number;
   highWaterMark: number;
   protectedProfitFloor: number;
   dailyLockedUntilUtcDay: string | null;
+  windowsWorkerStoppedAck: boolean;
+  brokerDemoAcceptedAt: string | null;
+  brokerDemoAcceptanceSummary: string | null;
   lastReconciledAt: string | null;
+  lastCycleAt: string | null;
+  lastSignalSummary: string | null;
   lastReason: string | null;
+};
+
+type LeaseStatus = {
+  workerId: string | null;
+  active: boolean;
+  leaseExpiresAt: string | null;
+  heartbeatAt: string | null;
+  lastCycleSummary: string | null;
 };
 
 type ReconciledAccount = {
@@ -62,11 +76,20 @@ type EngineEvent = {
 export function TickwireDemoExecutionPanel({ preview = false }: { preview?: boolean }) {
   const [config, setConfig] = useState<EngineConfig | null>(null);
   const [session, setSession] = useState<EngineSession | null>(null);
+  const [lease, setLease] = useState<LeaseStatus | null>(null);
   const [account, setAccount] = useState<ReconciledAccount | null>(null);
   const [positions, setPositions] = useState<ReconciledPosition[]>([]);
   const [pendingOrders, setPendingOrders] = useState<number>(0);
   const [events, setEvents] = useState<EngineEvent[]>([]);
+  const [acceptanceSteps, setAcceptanceSteps] = useState<string[]>([]);
+
+  const [symbol, setSymbol] = useState("XAUUSD");
+  const [riskMode, setRiskMode] = useState<"LOW_RISK" | "HIGH_RISK_BASKET">("LOW_RISK");
+  const [maxLotSize, setMaxLotSize] = useState("0.01");
+  const [windowsStoppedAck, setWindowsStoppedAck] = useState(false);
+
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -75,12 +98,18 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     try {
       const res = await memberFetch("/api/cb/owner/tickwire-engine");
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not load Tickwire readiness state.");
+      if (!res.ok) throw new Error(data.error || "Could not load Tickwire demo engine state.");
       setConfig(data.config);
       setSession(data.session ?? null);
+      setLease(data.lease ?? null);
       setEvents(Array.isArray(data.events) ? data.events : []);
+      if (data.session?.symbol) setSymbol(data.session.symbol);
+      else if (data.config?.symbols?.[0]) setSymbol(data.config.symbols[0]);
+      if (data.session?.riskMode) setRiskMode(data.session.riskMode);
+      if (data.session?.maxLotSize) setMaxLotSize(String(data.session.maxLotSize));
+      if (data.session?.windowsWorkerStoppedAck) setWindowsStoppedAck(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load Tickwire readiness state.");
+      setError(err instanceof Error ? err.message : "Could not load Tickwire demo engine state.");
     }
   }
 
@@ -88,29 +117,38 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     void refresh();
   }, [preview]);
 
-  async function callAction(endpoint: string, successMsg: string) {
+  async function callAction(
+    endpoint: string,
+    label: string,
+    body: Record<string, unknown>,
+    successMsg: string,
+  ) {
     if (preview || busy) return;
     setBusy(true);
+    setBusyLabel(label);
     setError("");
     setNotice("");
     try {
       const res = await memberFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(body),
       });
       const data = await res.json();
+      if (Array.isArray(data.steps)) setAcceptanceSteps(data.steps);
       if (!res.ok) throw new Error(data.error || "Action blocked.");
       if (data.session) setSession(data.session);
+      if (data.lease) setLease(data.lease);
       if (data.account) setAccount(data.account);
       if (Array.isArray(data.positions)) setPositions(data.positions);
       if (typeof data.pendingOrderCount === "number") setPendingOrders(data.pendingOrderCount);
-      setNotice(data.session?.lastReason || successMsg);
+      setNotice(data.message || data.firstCycle?.summary || data.session?.lastReason || successMsg);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed.");
     } finally {
       setBusy(false);
+      setBusyLabel("");
     }
   }
 
@@ -126,22 +164,48 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     </span>
   );
 
+  const canRunAcceptance = Boolean(
+    config?.readOnlyKeyConfigured &&
+      config?.accountBindingConfigured &&
+      config?.tradingKeyConfigured &&
+      config?.webhookSecretConfigured,
+  );
+  const canStart = Boolean(
+    config?.autonomousExecutionReady &&
+      windowsStoppedAck &&
+      !session?.running &&
+      !session?.killSwitchActive &&
+      !session?.unknownReconcileRequired,
+  );
+  const symbols = config?.symbols?.length ? config.symbols : ["XAUUSD", "BTCUSD"];
+
   return (
-    <section className="cw-panel space-y-4 cb-fade-in" aria-label="Tickwire Demo Readiness and Reconciliation">
+    <section className="cw-panel space-y-4 cb-fade-in" aria-label="Tickwire Demo Execution Worker">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="cw-eyebrow">TICKWIRE DEMO READINESS · EXNESS MT5 DEMO ONLY</p>
+          <p className="cw-eyebrow">TICKWIRE DEMO ENGINE · EXNESS MT5 DEMO ONLY</p>
           <h2 className="mt-1 text-lg font-bold text-white">
-            Tickwire Account Reconciliation &amp; Execution Gates
+            Persistent Render Worker, 1-Trade Acceptance &amp; Kill Switch
           </h2>
           <p className="cw-help mt-1">
-            Read-only account &amp; exposure reconciliation works now with your existing read-only key.
-            Autonomous order submission and remote flatten stay locked until the persistent Render worker,
-            single-owner lease, and broker-demo acceptance pass.
+            Runs deterministic Profit Vault, Two-Stage Trailing Protection, Regime Gatekeeper, and Fail-Closed Pre-Trade
+            checks on your Exness MT5 Demo account under a single-owner Postgres lease. Real-money accounts are permanently blocked.
           </p>
         </div>
-        <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-200">
-          {session?.killSwitchActive ? "LOCAL ENTRY BLOCK ACTIVE" : "EXECUTION DISARMED"}
+        <span
+          className={`rounded-full border px-3 py-1 text-xs font-bold ${
+            session?.killSwitchActive
+              ? "border-red-500/50 bg-red-500/15 text-red-200"
+              : session?.running
+                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+          }`}
+        >
+          {session?.killSwitchActive
+            ? "KILL SWITCH ACTIVE"
+            : session?.running
+              ? "DEMO WORKER RUNNING"
+              : "ENGINE STOPPED"}
         </span>
       </div>
 
@@ -151,13 +215,14 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
           {badge(config.accountBindingConfigured, "Exness Demo Binding")}
           {badge(config.webhookSecretConfigured, "HMAC Webhook Secret")}
           {badge(config.tradingKeyConfigured, "Demo Trading Key")}
-          {badge(config.autonomousExecutionReady, "Persistent Executor", "Not accepted yet")}
+          {badge(Boolean(session?.brokerDemoAcceptedAt), "1-Trade Demo Acceptance", "Pending")}
+          {badge(Boolean(lease?.active), "Render Worker Lease", "Idle")}
         </div>
       )}
 
       {config && config.blockers.length > 0 && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs text-amber-100">
-          <p className="font-bold text-amber-200">Remaining blockers before Start / Remote Flatten can be enabled:</p>
+          <p className="font-bold text-amber-200">Next requirement before starting the continuous demo worker:</p>
           <ul className="mt-1.5 list-disc space-y-1 pl-4 text-amber-100/90">
             {config.blockers.map((blocker) => (
               <li key={blocker}>{blocker}</li>
@@ -166,47 +231,188 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         </div>
       )}
 
+      <div className="grid gap-3 rounded-xl border border-white/10 bg-black/35 p-3.5 sm:grid-cols-3">
+        <label className="space-y-1 text-xs text-zinc-300">
+          <span className="font-semibold text-white">Symbol</span>
+          <select
+            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+            value={symbol}
+            disabled={busy || session?.running}
+            onChange={(e) => setSymbol(e.target.value)}
+          >
+            {symbols.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1 text-xs text-zinc-300">
+          <span className="font-semibold text-white">Risk Profile</span>
+          <select
+            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+            value={riskMode}
+            disabled={busy || session?.running}
+            onChange={(e) => setRiskMode(e.target.value as "LOW_RISK" | "HIGH_RISK_BASKET")}
+          >
+            <option value="LOW_RISK">Low Risk (1 trade max, no stacking)</option>
+            <option value="HIGH_RISK_BASKET">High Risk Basket (capped multiplier)</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-xs text-zinc-300">
+          <span className="font-semibold text-white">Demo Lot Ceiling (0.01–0.05)</span>
+          <input
+            type="number"
+            min="0.01"
+            max="0.05"
+            step="0.01"
+            value={maxLotSize}
+            disabled={busy || session?.running}
+            onChange={(e) => setMaxLotSize(e.target.value)}
+            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+          />
+        </label>
+      </div>
+
+      <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-200">
+        <input
+          type="checkbox"
+          checked={windowsStoppedAck}
+          disabled={busy}
+          onChange={(e) => setWindowsStoppedAck(e.target.checked)}
+          className="h-4 w-4 accent-red-500"
+        />
+        <span>
+          I confirm my Windows VPS worker is stopped on this Exness MT5 Demo account so only Tickwire controls orders.
+        </span>
+      </label>
+
       <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
-          className="cw-primary"
+          className="cw-secondary"
           disabled={busy || preview || !config?.readOnlyKeyConfigured}
           onClick={() =>
-            void callAction("/api/cb/owner/tickwire-engine/reconcile", "Demo account reconciled.")
+            void callAction("/api/cb/owner/tickwire-engine/reconcile", "Reconciling…", {}, "Demo account reconciled.")
           }
         >
-          {busy ? "Checking…" : "Reconcile Demo Account (Read-Only)"}
+          {busy && busyLabel === "Reconciling…" ? "Reconciling…" : "1. Reconcile Demo Account"}
         </button>
+
         <button
           type="button"
-          className="cw-secondary"
-          disabled={busy || preview || !config?.accountBindingConfigured}
+          className="cw-secondary border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/15"
+          disabled={busy || preview || !canRunAcceptance || Boolean(session?.running)}
           onClick={() =>
-            void callAction("/api/cb/owner/tickwire-engine/stop", "Local Tickwire entry block recorded.")
+            void callAction(
+              "/api/cb/owner/tickwire-engine/accept-demo",
+              "Testing 0.01 lot…",
+              { symbol },
+              "1-trade Exness demo acceptance passed.",
+            )
           }
         >
-          Record Local Entry Block
+          {busy && busyLabel === "Testing 0.01 lot…"
+            ? "Running 1-Trade Test…"
+            : session?.brokerDemoAcceptedAt
+              ? "2. Re-Run 1-Trade Demo Test (0.01 lot)"
+              : "2. Run 1-Trade Demo Acceptance Test (0.01 lot)"}
         </button>
+
+        {!session?.running ? (
+          <button
+            type="button"
+            className="cw-primary"
+            disabled={busy || preview || !canStart}
+            onClick={() =>
+              void callAction(
+                "/api/cb/owner/tickwire-engine/start",
+                "Starting…",
+                {
+                  symbol,
+                  riskMode,
+                  maxLotSize: Number(maxLotSize) || 0.01,
+                  windowsWorkerStoppedAck: windowsStoppedAck,
+                },
+                "Tickwire demo worker started.",
+              )
+            }
+          >
+            {busy && busyLabel === "Starting…" ? "Starting…" : "3. Start Demo Engine"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="cw-secondary"
+            disabled={busy || preview}
+            onClick={() =>
+              void callAction("/api/cb/owner/tickwire-engine/stop", "Stopping…", {}, "Demo worker stopped.")
+            }
+          >
+            {busy && busyLabel === "Stopping…" ? "Stopping…" : "Stop Demo Engine"}
+          </button>
+        )}
+
         <button
           type="button"
-          className="cw-secondary opacity-50"
-          disabled
-          title="Disabled until persistent Render worker and broker-demo acceptance pass."
+          className="rounded-xl border border-red-500/50 bg-red-600/20 px-4 py-2 text-xs font-bold text-red-100 hover:bg-red-600/35 disabled:opacity-40"
+          disabled={busy || preview || !config?.tradingKeyConfigured}
+          onClick={() =>
+            void callAction(
+              "/api/cb/owner/tickwire-engine/flatten",
+              "Flattening…",
+              {},
+              "Emergency Flatten All completed.",
+            )
+          }
         >
-          Start Demo Engine (Locked)
+          {busy && busyLabel === "Flattening…" ? "Flattening…" : "Emergency Flatten All"}
         </button>
-        <button
-          type="button"
-          className="rounded-xl border border-red-500/30 bg-red-600/10 px-4 py-2 text-xs font-bold text-red-300/60"
-          disabled
-          title="Remote flatten is not accepted yet. Manage open positions directly in MT5."
-        >
-          Remote Flatten All (Locked)
-        </button>
+
+        {(session?.killSwitchActive || session?.unknownReconcileRequired) && (
+          <button
+            type="button"
+            className="cw-secondary"
+            disabled={busy || preview}
+            onClick={() =>
+              void callAction(
+                "/api/cb/owner/tickwire-engine/reset-kill-switch",
+                "Resetting…",
+                {},
+                "Kill switch cleared.",
+              )
+            }
+          >
+            Reset Kill Switch
+          </button>
+        )}
       </div>
 
       {error && <p role="alert" className="cw-notice">{error}</p>}
       {notice && <p role="status" className="cw-notice">{notice}</p>}
+
+      {acceptanceSteps.length > 0 && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-100">
+          <p className="font-bold text-emerald-300">1-Trade Exness Demo Acceptance Steps:</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+            {acceptanceSteps.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {session?.lastSignalSummary && (
+        <div className="rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-zinc-200">
+          <span className="font-bold text-white">Last Render Worker Cycle: </span>
+          <span>{session.lastSignalSummary}</span>
+          {session.protectedProfitFloor > 0 && (
+            <span className="ml-2 text-emerald-300">
+              (Protected Profit Floor: +${session.protectedProfitFloor.toFixed(2)})
+            </span>
+          )}
+        </div>
+      )}
 
       {account && (
         <div className="space-y-3">
@@ -276,7 +482,7 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
       {events.length > 0 && (
         <div className="space-y-1.5">
           <h3 className="text-xs font-bold text-white">Recent Account Ledger Events</h3>
-          <ul className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[11px] text-zinc-300">
+          <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[11px] text-zinc-300">
             {events.map((ev) => (
               <li key={ev.id} className="flex gap-2">
                 <span className="shrink-0 font-bold text-red-400">[{ev.eventType}]</span>

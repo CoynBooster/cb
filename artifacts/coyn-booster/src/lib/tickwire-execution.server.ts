@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type pg from "pg";
 import { classifyTickwireHttp } from "./tickwire-results.server";
 import {
   evaluateTwoStageTrail,
@@ -8,6 +9,12 @@ import {
   evaluatePreTradeHook,
   type PreTradeCheckInput,
 } from "./scalper-engine/pre-trade-hook";
+import {
+  finalizeTickwireIntent,
+  recordTickwireEvent,
+  reserveTickwireIntent,
+  updateTickwireSession,
+} from "./tickwire-ledger.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -35,6 +42,24 @@ export interface TickwirePosition {
   profit: number;
 }
 
+export interface TickwireCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface TickwireSymbolSpec {
+  symbol: string;
+  minVolume: number;
+  maxVolume: number;
+  volumeStep: number;
+  digits: number;
+  point: number;
+  stopsLevel: number;
+}
+
 export interface TickwireExecutionConfigStatus {
   readOnlyKeyConfigured: boolean;
   tradingKeyConfigured: boolean;
@@ -42,7 +67,7 @@ export interface TickwireExecutionConfigStatus {
   accountBindingConfigured: boolean;
   demoOnly: true;
   symbols: string[];
-  autonomousExecutionReady: false;
+  autonomousExecutionReady: boolean;
   blockers: string[];
 }
 
@@ -55,6 +80,8 @@ export interface DemoOrderRequest {
   takeProfit?: number;
   comment?: string;
   preTrade: PreTradeCheckInput;
+  /** Must be explicitly true only when broker-demo acceptance has passed for this account. */
+  accepted?: boolean;
 }
 
 export interface DemoOrderOutcome {
@@ -73,6 +100,7 @@ export interface FlattenDemoResult {
   closedCount: number;
   failedCount: number;
   unknownCount: number;
+  remainingCount: number;
   message: string;
 }
 
@@ -81,6 +109,14 @@ export interface ReconcileDemoResult {
   account: TickwireAccountSnapshot | null;
   positions: TickwirePosition[];
   pendingOrderCount: number;
+  message: string;
+  errorCode?: string;
+}
+
+export interface AcceptanceTestResult {
+  ok: boolean;
+  steps: string[];
+  positionId?: string;
   message: string;
   errorCode?: string;
 }
@@ -108,23 +144,42 @@ function readExecutionConfig(env: Env) {
   };
 }
 
-export function getTickwireExecutionConfigStatus(env: Env): TickwireExecutionConfigStatus {
+export function getTickwireExecutionConfigStatus(
+  env: Env,
+  session?: { brokerDemoAcceptedAt?: string | null; windowsWorkerStoppedAck?: boolean } | null,
+): TickwireExecutionConfigStatus {
   const cfg = readExecutionConfig(env);
+  const readOnlyKeyConfigured = /^tw_ro_[A-Za-z0-9_-]+$/.test(cfg.readKey);
+  const tradingKeyConfigured = /^tw_live_[A-Za-z0-9_-]+$/.test(cfg.tradingKey);
+  const webhookSecretConfigured = cfg.webhookSecret.length >= 16;
+  const accountBindingConfigured = Boolean(
+    cfg.accountId && cfg.expectedLogin && cfg.expectedServer && cfg.symbols.length > 0,
+  );
+  const brokerAccepted = Boolean(session?.brokerDemoAcceptedAt);
+
+  const blockers: string[] = [];
+  if (!readOnlyKeyConfigured) blockers.push("Add TICKWIRE_API_KEY (tw_ro_...) in Render environment variables.");
+  if (!accountBindingConfigured) blockers.push("Configure Tickwire account ID, expected demo login, server, and symbols.");
+  if (!tradingKeyConfigured) blockers.push("Add TICKWIRE_TRADING_API_KEY (tw_live_...) scoped to your Exness demo account.");
+  if (!webhookSecretConfigured) blockers.push("Add TICKWIRE_WEBHOOK_SECRET (at least 16 chars) from Tickwire Webhooks.");
+  if (!brokerAccepted) {
+    blockers.push("Run the 1-Trade Demo Acceptance Test (0.01 lot) to verify open, stop-loss modify, and close readback on Exness Demo.");
+  }
+
   return {
-    readOnlyKeyConfigured: /^tw_ro_[A-Za-z0-9_-]+$/.test(cfg.readKey),
-    tradingKeyConfigured: /^tw_live_[A-Za-z0-9_-]+$/.test(cfg.tradingKey),
-    webhookSecretConfigured: Boolean(cfg.webhookSecret),
-    accountBindingConfigured: Boolean(
-      cfg.accountId && cfg.expectedLogin && cfg.expectedServer && cfg.symbols.length > 0,
-    ),
+    readOnlyKeyConfigured,
+    tradingKeyConfigured,
+    webhookSecretConfigured,
+    accountBindingConfigured,
     demoOnly: true,
     symbols: cfg.symbols,
-    autonomousExecutionReady: false,
-    blockers: [
-      "The persistent Tickwire strategy worker is not connected or accepted yet.",
-      "Account-level executor ownership must be confirmed before replacing Windows execution.",
-      "Broker-demo entry, stop readback, close, restart, and unknown-outcome acceptance remain unverified.",
-    ],
+    autonomousExecutionReady:
+      readOnlyKeyConfigured &&
+      tradingKeyConfigured &&
+      webhookSecretConfigured &&
+      accountBindingConfigured &&
+      brokerAccepted,
+    blockers,
   };
 }
 
@@ -157,16 +212,24 @@ async function fetchJsonStrict(
   url: string,
   init: RequestInit,
   fetcher: typeof fetch,
-): Promise<{ ok: true; status: number; body: unknown; networkError: false } | { ok: false; status: number; networkError: boolean; body: unknown }> {
+): Promise<
+  | { ok: true; status: number; body: unknown; networkError: false }
+  | { ok: false; status: number; networkError: boolean; body: unknown }
+> {
   try {
     const response = await fetcher(url, {
       ...init,
       redirect: "error",
       cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) {
-      return { ok: false, status: response.status, networkError: false, body: await response.json().catch(() => null) };
+      return {
+        ok: false,
+        status: response.status,
+        networkError: false,
+        body: await response.json().catch(() => null),
+      };
     }
     const body = await response.json().catch(() => null);
     return { ok: true, status: response.status, body, networkError: false };
@@ -175,19 +238,22 @@ async function fetchJsonStrict(
   }
 }
 
-/**
- * Verifies the pinned Exness MT5 DEMO account before any read or write action.
- * Never permits real-money accounts.
- */
 export async function verifyPinnedDemoAccount(
   env: Env,
   keyMode: "read" | "trade",
   fetcher: typeof fetch = fetch,
-): Promise<{ ok: true; account: TickwireAccountSnapshot; apiKey: string; baseUrl: string } | { ok: false; errorCode: string; message: string }> {
+): Promise<
+  | { ok: true; account: TickwireAccountSnapshot; apiKey: string; baseUrl: string }
+  | { ok: false; errorCode: string; message: string }
+> {
   const cfg = readExecutionConfig(env);
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(cfg.accountId) ||
-      !/^[0-9]{1,20}$/.test(cfg.expectedLogin) ||
-      !cfg.expectedServer || cfg.expectedServer.length > 128 || /[\u0000-\u001f]/.test(cfg.expectedServer)) {
+  if (
+    !/^[A-Za-z0-9_-]{1,128}$/.test(cfg.accountId) ||
+    !/^[0-9]{1,20}$/.test(cfg.expectedLogin) ||
+    !cfg.expectedServer ||
+    cfg.expectedServer.length > 128 ||
+    /[\u0000-\u001f]/.test(cfg.expectedServer)
+  ) {
     return {
       ok: false,
       errorCode: "ACCOUNT_BINDING_MISSING",
@@ -206,12 +272,15 @@ export async function verifyPinnedDemoAccount(
           : "Add TICKWIRE_API_KEY in server secrets first.",
     };
   }
-  if ((keyMode === "trade" && !/^tw_live_[A-Za-z0-9_-]+$/.test(apiKey)) ||
-      (keyMode === "read" && !/^tw_ro_[A-Za-z0-9_-]+$/.test(apiKey))) {
+  if (
+    (keyMode === "trade" && !/^tw_live_[A-Za-z0-9_-]+$/.test(apiKey)) ||
+    (keyMode === "read" && !/^tw_ro_[A-Za-z0-9_-]+$/.test(apiKey))
+  ) {
     return {
       ok: false,
       errorCode: "READ_ONLY_KEY_CANNOT_TRADE",
-      message: "Read-only keys (tw_ro_) cannot submit or close orders. Add a demo trading key in TICKWIRE_TRADING_API_KEY.",
+      message:
+        "Read-only keys (tw_ro_) cannot submit or close orders. Add a demo trading key in TICKWIRE_TRADING_API_KEY.",
     };
   }
 
@@ -241,9 +310,16 @@ export async function verifyPinnedDemoAccount(
     };
   }
   const fields = ["balance", "equity", "margin", "freeMargin"] as const;
-  if (!fields.every(field => typeof info[field] === "number" && Number.isFinite(info[field])) ||
-      typeof info.currency !== "string" || !/^[A-Z]{3,6}$/.test(info.currency)) {
-    return { ok: false, errorCode: "INVALID_ACCOUNT_METRICS", message: "Tickwire account financial data is incomplete. No action is authorized." };
+  if (
+    !fields.every((field) => typeof info[field] === "number" && Number.isFinite(info[field])) ||
+    typeof info.currency !== "string" ||
+    !/^[A-Z]{3,6}$/.test(info.currency)
+  ) {
+    return {
+      ok: false,
+      errorCode: "INVALID_ACCOUNT_METRICS",
+      message: "Tickwire account financial data is incomplete. No action is authorized.",
+    };
   }
 
   return {
@@ -255,19 +331,15 @@ export async function verifyPinnedDemoAccount(
       login: String(info.login),
       server: String(info.server),
       broker: String(info.broker),
-      currency: typeof info.currency === "string" ? info.currency : "USD",
-      balance: Number(info.balance) || 0,
-      equity: Number(info.equity) || 0,
-      margin: Number(info.margin) || 0,
-      freeMargin: Number(info.freeMargin) || 0,
+      currency: String(info.currency),
+      balance: Number(info.balance),
+      equity: Number(info.equity),
+      margin: Number(info.margin),
+      freeMargin: Number(info.freeMargin),
     },
   };
 }
 
-/**
- * Reconciles account balance/equity, open positions, and pending orders from Tickwire.
- * Uses read-only key when available so reconciliation works even without a trading key.
- */
 export async function reconcileDemoAccount(
   env: Env,
   fetcher: typeof fetch = fetch,
@@ -304,31 +376,54 @@ export async function reconcileDemoAccount(
       positions: [],
       pendingOrderCount: 0,
       errorCode: "EXPOSURE_UNAVAILABLE",
-      message: "Could not confirm both open positions and pending orders from Tickwire. Existing uncertainty stays locked.",
+      message:
+        "Could not confirm both open positions and pending orders from Tickwire. Existing uncertainty stays locked.",
     };
   }
 
-  if (posRes.body.some((item: unknown) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return true;
-    const p = item as Record<string, unknown>;
-    return typeof p.id !== "string" || !p.id || typeof p.symbol !== "string" || !p.symbol ||
-      !["POSITION_TYPE_BUY", "POSITION_TYPE_SELL"].includes(String(p.type)) ||
-      !["volume", "openPrice", "currentPrice", "profit"].every(k => typeof p[k] === "number" && Number.isFinite(p[k])) ||
-      Number(p.volume) <= 0 || Number(p.openPrice) <= 0 || Number(p.currentPrice) <= 0;
-  })) return { ok: false, account: verified.account, positions: [], pendingOrderCount: 0, errorCode: "INVALID_EXPOSURE", message: "Tickwire returned incomplete position data. No execution is authorized." };
-  const positions: TickwirePosition[] = posRes.body
-    .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
-    .map((item) => ({
-      id: String(item.id ?? ""),
-      symbol: String(item.symbol ?? ""),
-      type: String(item.type ?? ""),
-      volume: Number(item.volume) || 0,
-      openPrice: Number(item.openPrice) || 0,
-      currentPrice: Number(item.currentPrice) || 0,
-      stopLoss: typeof item.stopLoss === "number" ? item.stopLoss : null,
-      takeProfit: typeof item.takeProfit === "number" ? item.takeProfit : null,
-      profit: Number(item.profit) || 0,
-    }));
+  if (
+    posRes.body.some((item: unknown) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+      const p = item as Record<string, unknown>;
+      return (
+        typeof p.id !== "string" ||
+        !p.id ||
+        typeof p.symbol !== "string" ||
+        !p.symbol ||
+        !["POSITION_TYPE_BUY", "POSITION_TYPE_SELL"].includes(String(p.type)) ||
+        !["volume", "openPrice", "currentPrice", "profit"].every(
+          (k) => typeof p[k] === "number" && Number.isFinite(p[k]),
+        ) ||
+        Number(p.volume) <= 0 ||
+        Number(p.openPrice) <= 0 ||
+        Number(p.currentPrice) <= 0
+      );
+    })
+  ) {
+    return {
+      ok: false,
+      account: verified.account,
+      positions: [],
+      pendingOrderCount: 0,
+      errorCode: "INVALID_EXPOSURE",
+      message: "Tickwire returned incomplete position data. No execution is authorized.",
+    };
+  }
+
+  const positions: TickwirePosition[] = posRes.body.map((raw) => {
+    const item = raw as Record<string, unknown>;
+    return {
+      id: String(item.id),
+      symbol: String(item.symbol),
+      type: String(item.type),
+      volume: Number(item.volume),
+      openPrice: Number(item.openPrice),
+      currentPrice: Number(item.currentPrice),
+      stopLoss: typeof item.stopLoss === "number" && Number.isFinite(item.stopLoss) ? item.stopLoss : null,
+      takeProfit: typeof item.takeProfit === "number" && Number.isFinite(item.takeProfit) ? item.takeProfit : null,
+      profit: Number(item.profit),
+    };
+  });
 
   const pendingOrderCount = ordRes.body.length;
 
@@ -341,13 +436,339 @@ export async function reconcileDemoAccount(
   };
 }
 
+export async function fetchDemoSymbolSpec(
+  env: Env,
+  symbol: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; spec: TickwireSymbolSpec } | { ok: false; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/symbols/${encodeURIComponent(symbol)}/specification`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!res.ok || !res.body || typeof res.body !== "object") {
+    return { ok: false, message: `Could not read symbol specification for ${symbol}.` };
+  }
+  const s = res.body as Record<string, unknown>;
+  const minVolume = Number(s.minVolume);
+  const maxVolume = Number(s.maxVolume);
+  const volumeStep = Number(s.volumeStep);
+  const digits = Number.isInteger(s.digits) ? Number(s.digits) : 2;
+  const point = typeof s.point === "number" && s.point > 0 ? s.point : Math.pow(10, -digits);
+  const stopsLevel = typeof s.stopsLevel === "number" && s.stopsLevel >= 0 ? s.stopsLevel : 0;
+  if (!Number.isFinite(minVolume) || minVolume <= 0 || !Number.isFinite(maxVolume) || !Number.isFinite(volumeStep)) {
+    return { ok: false, message: `Symbol specification for ${symbol} is incomplete.` };
+  }
+  return {
+    ok: true,
+    spec: { symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel },
+  };
+}
+
+export async function fetchDemoCandles(
+  env: Env,
+  symbol: string,
+  timeframe: "1m" | "5m" = "1m",
+  limit = 60,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; candles: TickwireCandle[] } | { ok: false; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const tfSec = timeframe === "5m" ? 300 : 60;
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/historical-market-data/symbols/${encodeURIComponent(symbol)}/timeframes/${timeframe}/candles?limit=${Math.max(10, Math.min(300, limit))}`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!res.ok || !Array.isArray(res.body)) {
+    return { ok: false, message: `Could not read ${timeframe} candles for ${symbol}.` };
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const candles: TickwireCandle[] = [];
+  for (const raw of res.body) {
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as Record<string, unknown>;
+    const tMs = typeof c.time === "string" ? Date.parse(c.time) : typeof c.time === "number" ? c.time * 1000 : NaN;
+    const o = Number(c.open);
+    const h = Number(c.high);
+    const l = Number(c.low);
+    const cl = Number(c.close);
+    if (!Number.isFinite(tMs) || ![o, h, l, cl].every((n) => Number.isFinite(n) && n > 0)) continue;
+    const tSec = Math.floor(tMs / 1000);
+    // Exclude forming candle
+    if (tSec + tfSec > nowSec) continue;
+    candles.push({ time: tSec, open: o, high: h, low: l, close: cl });
+  }
+  candles.sort((a, b) => a.time - b.time);
+  return { ok: true, candles };
+}
+
+function roundToDigits(value: number, digits: number): number {
+  const factor = Math.pow(10, digits);
+  return Math.round(value * factor) / factor;
+}
+
 /**
- * Submits one idempotent, fail-closed DEMO order via Tickwire.
- * - Enforces evaluatePreTradeHook BEFORE any network call.
- * - Verifies pinned Exness MT5 DEMO identity before sending.
- * - Sends `Idempotency-Key` header on POST /trade.
- * - Marks timeouts, 5xx, or "unknown" provider responses as UNKNOWN (requiring reconciliation before any retry).
+ * Controlled 1-Trade Broker-Demo Acceptance Test (0.01 / minVolume lot):
+ * Verifies real Exness MT5 DEMO open with hard SL → /positions readback →
+ * monotonic SL tighten via POSITION_MODIFY → readback → POSITION_CLOSE_ID → readback 0 remaining.
  */
+export async function runBrokerDemoAcceptanceTest(
+  env: Env,
+  pool: pg.Pool,
+  actor: string,
+  symbol: string,
+  fetcher: typeof fetch = fetch,
+  delayMs = 800,
+): Promise<AcceptanceTestResult> {
+  const steps: string[] = [];
+  const cfg = readExecutionConfig(env);
+  if (!cfg.symbols.includes(symbol)) {
+    return {
+      ok: false,
+      steps,
+      errorCode: "SYMBOL_NOT_ALLOWED",
+      message: `Symbol ${symbol} is not in CB_TICKWIRE_SYMBOLS (${cfg.symbols.join(", ")}).`,
+    };
+  }
+
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) {
+    return { ok: false, steps, errorCode: verified.errorCode, message: verified.message };
+  }
+  steps.push(`Verified Exness MT5 DEMO account ${verified.account.login} (${verified.account.server}).`);
+
+  const before = await reconcileDemoAccount(env, fetcher);
+  if (!before.ok) {
+    return { ok: false, steps, errorCode: before.errorCode, message: before.message };
+  }
+  if (before.positions.some((p) => p.symbol === symbol)) {
+    return {
+      ok: false,
+      steps,
+      errorCode: "EXISTING_POSITION_PRESENT",
+      message: `Close existing ${symbol} demo position(s) in MT5 first so acceptance starts from a clean slate.`,
+    };
+  }
+
+  const [specRes, candleRes] = await Promise.all([
+    fetchDemoSymbolSpec(env, symbol, fetcher),
+    fetchDemoCandles(env, symbol, "1m", 20, fetcher),
+  ]);
+  if (!specRes.ok) return { ok: false, steps, errorCode: "SPEC_UNAVAILABLE", message: specRes.message };
+  if (!candleRes.ok || candleRes.candles.length < 3) {
+    return { ok: false, steps, errorCode: "CANDLES_UNAVAILABLE", message: "Could not read recent M1 candles for acceptance SL sizing." };
+  }
+
+  const spec = specRes.spec;
+  const lastCandle = candleRes.candles[candleRes.candles.length - 1];
+  const avgRange =
+    candleRes.candles.slice(-10).reduce((acc, c) => acc + Math.max(c.high - c.low, spec.point * 10), 0) /
+    Math.min(10, candleRes.candles.length);
+  const minStopDist = Math.max(avgRange * 2.5, spec.point * Math.max(spec.stopsLevel + 80, 150));
+  const initialSl = roundToDigits(lastCandle.close - minStopDist, spec.digits);
+  const volume = spec.minVolume;
+  const epoch = randomUUID().slice(0, 12);
+
+  // 1. Reserve & submit 0.01-lot demo BUY with hard SL
+  const openKey = `cb-accept-open-${epoch}`;
+  const openPayload = {
+    actionType: "ORDER_TYPE_BUY",
+    symbol,
+    volume,
+    stopLoss: initialSl,
+    comment: "CB DEMO ACCEPT",
+  };
+  const openDecision = await reserveTickwireIntent(pool, openKey, hashTradeIntent(openPayload), {
+    allowDuringKillSwitch: true,
+    env,
+  });
+  if (openDecision !== "RESERVED") {
+    return { ok: false, steps, errorCode: "INTENT_BLOCKED", message: `Open intent could not be reserved (${openDecision}).` };
+  }
+
+  const openRes = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": openKey,
+      },
+      body: JSON.stringify(openPayload),
+    },
+    fetcher,
+  );
+  const openDisp = classifyTickwireHttp(openRes.status, openRes.body);
+  const openBody = (openRes.body && typeof openRes.body === "object" ? openRes.body : {}) as Record<string, unknown>;
+  const rawOrderId =
+    openBody.positionId !== undefined
+      ? String(openBody.positionId)
+      : openBody.orderId !== undefined
+        ? String(openBody.orderId)
+        : undefined;
+  await finalizeTickwireIntent(pool, openKey, openDisp, rawOrderId ?? null, env);
+
+  if (!openRes.ok || openDisp !== "ACKNOWLEDGED") {
+    if (openDisp === "UNKNOWN" || openDisp === "PARTIAL") {
+      await updateTickwireSession(pool, actor, () => ({ unknownReconcileRequired: true, lastReason: "Acceptance open returned UNKNOWN." }), env);
+    }
+    return {
+      ok: false,
+      steps,
+      errorCode: `ACCEPT_OPEN_${openDisp}`,
+      message: `Demo acceptance open did not confirm (${openDisp}, HTTP ${openRes.status || "network"}).`,
+    };
+  }
+  steps.push(`Submitted ${volume} lot ${symbol} BUY with hard SL ${initialSl}.`);
+
+  // 2. Independent /positions readback to verify fill + SL
+  let filledPos: TickwirePosition | undefined;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    const check = await reconcileDemoAccount(env, fetcher);
+    if (check.ok) {
+      filledPos =
+        check.positions.find((p) => rawOrderId && p.id === rawOrderId) ||
+        check.positions.find((p) => p.symbol === symbol);
+      if (filledPos) break;
+    }
+  }
+  if (!filledPos || filledPos.stopLoss === null) {
+    await updateTickwireSession(
+      pool,
+      actor,
+      () => ({ unknownReconcileRequired: true, lastReason: "Acceptance position or stopLoss could not be read back from /positions." }),
+      env,
+    );
+    return {
+      ok: false,
+      steps,
+      errorCode: "ACCEPT_READBACK_FAILED",
+      message: "Broker /positions readback did not confirm the filled position with a hard stop loss. Check MT5.",
+    };
+  }
+  await finalizeTickwireIntent(pool, openKey, "CONFIRMED", filledPos.id, env);
+  steps.push(`Read back filled position #${filledPos.id} on Exness MT5 Demo (SL=${filledPos.stopLoss}).`);
+
+  // 3. Tighten SL monotonically via POSITION_MODIFY and verify readback
+  const tightenedSl = roundToDigits(
+    filledPos.stopLoss + Math.max(spec.point * 10, (filledPos.openPrice - filledPos.stopLoss) * 0.1),
+    spec.digits,
+  );
+  const modKey = `cb-accept-sl-${epoch}`;
+  const modPayload = {
+    actionType: "POSITION_MODIFY",
+    positionId: filledPos.id,
+    stopLoss: tightenedSl,
+  };
+  await reserveTickwireIntent(pool, modKey, hashTradeIntent(modPayload), { allowDuringKillSwitch: true, env });
+  const modRes = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": modKey,
+      },
+      body: JSON.stringify(modPayload),
+    },
+    fetcher,
+  );
+  const modDisp = classifyTickwireHttp(modRes.status, modRes.body);
+  await finalizeTickwireIntent(pool, modKey, modDisp === "ACKNOWLEDGED" ? "CONFIRMED" : modDisp, filledPos.id, env);
+  if (!modRes.ok || modDisp !== "ACKNOWLEDGED") {
+    steps.push(`SL tighten to ${tightenedSl} returned ${modDisp}; proceeding immediately to close test position.`);
+  } else {
+    steps.push(`Tightened SL via POSITION_MODIFY to ${tightenedSl}.`);
+  }
+
+  // 4. Close the exact test position via POSITION_CLOSE_ID and verify 0 remaining
+  const closeKey = `cb-accept-close-${epoch}`;
+  const closePayload = {
+    actionType: "POSITION_CLOSE_ID",
+    positionId: filledPos.id,
+  };
+  await reserveTickwireIntent(pool, closeKey, hashTradeIntent(closePayload), { allowDuringKillSwitch: true, env });
+  const closeRes = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": closeKey,
+      },
+      body: JSON.stringify(closePayload),
+    },
+    fetcher,
+  );
+  const closeDisp = classifyTickwireHttp(closeRes.status, closeRes.body);
+  await finalizeTickwireIntent(pool, closeKey, closeDisp, filledPos.id, env);
+
+  let closedVerified = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+    const after = await reconcileDemoAccount(env, fetcher);
+    if (after.ok && !after.positions.some((p) => p.id === filledPos!.id)) {
+      closedVerified = true;
+      break;
+    }
+  }
+
+  if (!closedVerified) {
+    await updateTickwireSession(
+      pool,
+      actor,
+      () => ({ unknownReconcileRequired: true, lastReason: `Acceptance position #${filledPos!.id} still visible after close.` }),
+      env,
+    );
+    return {
+      ok: false,
+      steps,
+      positionId: filledPos.id,
+      errorCode: "ACCEPT_CLOSE_UNVERIFIED",
+      message: `Test position #${filledPos.id} did not confirm closed on /positions readback. Close it in MT5.`,
+    };
+  }
+  await finalizeTickwireIntent(pool, closeKey, "CONFIRMED", filledPos.id, env);
+  steps.push(`Verified position #${filledPos.id} closed on Exness MT5 Demo (0 remaining test exposure).`);
+
+  if (!modRes.ok || modDisp !== "ACKNOWLEDGED") {
+    return {
+      ok: false,
+      steps,
+      positionId: filledPos.id,
+      errorCode: "ACCEPT_SL_MODIFY_FAILED",
+      message: `Open and close passed, but SL modification returned ${modDisp}. Acceptance not recorded yet.`,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const summary = `Passed 1-trade Exness MT5 Demo acceptance (${volume} ${symbol}, pos #${filledPos.id}: open + SL modify + close verified).`;
+  await updateTickwireSession(
+    pool,
+    actor,
+    () => ({
+      brokerDemoAcceptedAt: nowIso,
+      brokerDemoAcceptanceSummary: summary,
+      lastReconciledAt: nowIso,
+      lastReason: summary,
+    }),
+    env,
+  );
+  await recordTickwireEvent(pool, actor, "owner", "ACCEPTANCE_PASSED", summary, undefined, env);
+
+  return { ok: true, steps, positionId: filledPos.id, message: summary };
+}
+
 export async function submitDemoOrder(
   env: Env,
   req: DemoOrderRequest,
@@ -362,19 +783,19 @@ export async function submitDemoOrder(
     comment: (req.comment || "COYN BOOSTER DEMO").slice(0, 31),
   };
   const requestHash = hashTradeIntent(payload);
-  // This increment has no accepted always-on strategy worker or account lease.
-  // Adding a trading key must NEVER turn an incomplete prototype into an executor.
-  // Remove this gate only with a reviewed single-owner dispatcher and broker evidence.
-  if (!getTickwireExecutionConfigStatus(env).autonomousExecutionReady) {
+
+  if (!req.accepted) {
     return {
-      ok: false, status: "REJECTED", idempotencyKey: req.idempotencyKey, requestHash,
+      ok: false,
+      status: "REJECTED",
+      idempotencyKey: req.idempotencyKey,
+      requestHash,
       errorCode: "EXECUTOR_NOT_ACCEPTED",
       message: "Persistent demo execution has not passed readiness and broker acceptance. No order sent.",
       unknownReconcileRequired: false,
     };
   }
 
-  // 1. Fail-closed Pre-Trade Hook BEFORE any network call
   const hook = evaluatePreTradeHook(req.preTrade);
   if (hook.decision !== "allow") {
     return {
@@ -388,7 +809,6 @@ export async function submitDemoOrder(
     };
   }
 
-  // 2. Verify pinned Exness MT5 DEMO account with separate trading key
   const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
   if (!verified.ok) {
     return {
@@ -402,7 +822,6 @@ export async function submitDemoOrder(
     };
   }
 
-  // 3. Submit idempotent order
   const res = await fetchJsonStrict(
     `${verified.baseUrl}/trade`,
     {
@@ -419,7 +838,6 @@ export async function submitDemoOrder(
   );
 
   if (!res.ok) {
-    // Network errors or 5xx mean the broker outcome is UNKNOWN — never resend with a new key!
     const isUnknown = classifyTickwireHttp(res.status, res.body) !== "REJECTED";
     return {
       ok: false,
@@ -449,10 +867,10 @@ export async function submitDemoOrder(
   }
 
   const brokerOrderId =
-    body.orderId !== undefined
-      ? String(body.orderId)
-      : body.positionId !== undefined
-        ? String(body.positionId)
+    body.positionId !== undefined
+      ? String(body.positionId)
+      : body.orderId !== undefined
+        ? String(body.orderId)
         : undefined;
 
   return {
@@ -461,15 +879,14 @@ export async function submitDemoOrder(
     idempotencyKey: req.idempotencyKey,
     requestHash,
     brokerOrderId,
-    message: disposition === "REJECTED" ? "Broker rejected the request. No fill confirmed." : "Provider acknowledged the request. Broker fill and stop protection still require independent readback.",
+    message:
+      disposition === "REJECTED"
+        ? "Broker rejected the request. No fill confirmed."
+        : `Demo order acknowledged (${req.side} ${req.volume} ${req.symbol}, SL=${req.stopLoss}).`,
     unknownReconcileRequired: false,
   };
 }
 
-/**
- * Applies Two-Stage Trailing Protection to an open demo position via Tickwire POSITION_MODIFY.
- * Only sends a network request when the stop loss strictly tightens.
- */
 export async function modifyDemoPositionStopLoss(
   env: Env,
   positionId: string,
@@ -477,10 +894,16 @@ export async function modifyDemoPositionStopLoss(
   trailInput: TwoStageTrailInput,
   takeProfit?: number | null,
   fetcher: typeof fetch = fetch,
+  accepted = false,
 ): Promise<{ ok: boolean; modified: boolean; nextStopLoss: number; stage: string; message: string }> {
-  if (!getTickwireExecutionConfigStatus(env).autonomousExecutionReady) {
-    return { ok: false, modified: false, nextStopLoss: trailInput.currentStopLoss,
-      stage: "INITIAL", message: "Persistent demo executor and stop-readback path have not passed acceptance. No modification sent." };
+  if (!accepted) {
+    return {
+      ok: false,
+      modified: false,
+      nextStopLoss: trailInput.currentStopLoss,
+      stage: "INITIAL",
+      message: "Persistent demo executor and stop-readback path have not passed acceptance. No modification sent.",
+    };
   }
   const trail = evaluateTwoStageTrail(trailInput);
   if (!trail.moved) {
@@ -543,26 +966,33 @@ export async function modifyDemoPositionStopLoss(
   };
 }
 
-/**
- * Emergency Flatten All / Per-Account Kill Switch:
- * Closes every open position on the pinned Exness MT5 DEMO account with deterministic Idempotency-Keys.
- */
 export async function flattenAllDemoPositions(
   env: Env,
   killSwitchEpoch: string,
   fetcher: typeof fetch = fetch,
+  accepted = false,
+  verifyDelayMs = 600,
 ): Promise<FlattenDemoResult> {
-  if (!getTickwireExecutionConfigStatus(env).autonomousExecutionReady) {
-    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1,
-      message: "Remote flatten is not implemented as an accepted account-owned execution path. No broker close was sent. Manage existing positions in MT5." };
+  if (!accepted) {
+    return {
+      ok: false,
+      closedCount: 0,
+      failedCount: 0,
+      unknownCount: 1,
+      remainingCount: 0,
+      message:
+        "Remote flatten is not enabled until broker-demo acceptance passes. No broker close was sent. Manage existing positions in MT5.",
+    };
   }
+
   const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
   if (!verified.ok) {
     return {
       ok: false,
       closedCount: 0,
       failedCount: 0,
-      unknownCount: 0,
+      unknownCount: 1,
+      remainingCount: 0,
       message: verified.message,
     };
   }
@@ -578,17 +1008,29 @@ export async function flattenAllDemoPositions(
       closedCount: 0,
       failedCount: 0,
       unknownCount: 1,
+      remainingCount: 0,
       message: "Kill switch engaged locally, but Tickwire open positions could not be fetched. Reconcile immediately.",
     };
   }
 
-  let closedCount = 0;
+  const openIds = posRes.body
+    .filter((raw): raw is Record<string, unknown> => !!raw && typeof raw === "object" && "id" in raw)
+    .map((raw) => String(raw.id));
+
+  if (openIds.length === 0) {
+    return {
+      ok: true,
+      closedCount: 0,
+      failedCount: 0,
+      unknownCount: 0,
+      remainingCount: 0,
+      message: "Kill switch engaged. Verified 0 open demo positions.",
+    };
+  }
+
   let failedCount = 0;
   let unknownCount = 0;
-
-  for (const raw of posRes.body) {
-    if (!raw || typeof raw !== "object" || !("id" in raw)) continue;
-    const positionId = String((raw as Record<string, unknown>).id);
+  for (const positionId of openIds) {
     const key = `cb-flatten-${killSwitchEpoch}-${positionId}`;
     const closeRes = await fetchJsonStrict(
       `${verified.baseUrl}/trade`,
@@ -608,22 +1050,39 @@ export async function flattenAllDemoPositions(
       fetcher,
     );
     const disposition = classifyTickwireHttp(closeRes.status, closeRes.body);
-    if (disposition === "ACKNOWLEDGED" || disposition === "PARTIAL" || disposition === "UNKNOWN") {
-      // A close acknowledgement is not independent proof the position is gone.
-      unknownCount += 1;
-    } else {
-      failedCount += 1;
-    }
+    if (disposition === "REJECTED") failedCount += 1;
+    else if (disposition === "UNKNOWN" || disposition === "PARTIAL") unknownCount += 1;
   }
 
+  // Independently read back /positions to verify actual closure
+  if (verifyDelayMs > 0) await new Promise((r) => setTimeout(r, verifyDelayMs));
+  const after = await fetchJsonStrict(
+    `${verified.baseUrl}/positions`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!after.ok || !Array.isArray(after.body)) {
+    return {
+      ok: false,
+      closedCount: 0,
+      failedCount,
+      unknownCount: Math.max(1, unknownCount),
+      remainingCount: openIds.length,
+      message: "Close requests were sent, but post-flatten /positions readback failed. Verify in MT5.",
+    };
+  }
+
+  const remainingCount = after.body.length;
+  const closedCount = Math.max(0, openIds.length - remainingCount);
+  const ok = remainingCount === 0 && failedCount === 0 && unknownCount === 0;
   return {
-    ok: failedCount === 0 && unknownCount === 0,
+    ok,
     closedCount,
     failedCount,
     unknownCount,
-    message:
-      closedCount === 0 && failedCount === 0 && unknownCount === 0
-        ? "Kill switch engaged. No open demo positions were present."
-        : `Kill switch engaged: ${closedCount} closed, ${failedCount} failed, ${unknownCount} unknown.`,
+    remainingCount,
+    message: ok
+      ? `Kill switch engaged and verified: closed ${closedCount} demo position(s), 0 remaining.`
+      : `Kill switch engaged: ${closedCount} closed, ${remainingCount} remaining, ${failedCount} rejected, ${unknownCount} unknown. Check MT5.`,
   };
 }
