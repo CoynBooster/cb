@@ -33,6 +33,15 @@ try {
   const ownerTickwire = await fetch(`${origin}/api/cb/owner/tickwire-status`);
   assert.equal(ownerTickwire.status, 401, "Owner Tickwire account status must require website authentication");
   assert.match((await ownerTickwire.json()).error, /sign in/i);
+  const ownerTickwireEngine = await fetch(`${origin}/api/cb/owner/tickwire-engine`);
+  assert.equal(ownerTickwireEngine.status, 401, "Owner Tickwire engine status must require website authentication");
+  assert.match((await ownerTickwireEngine.json()).error, /sign in/i);
+  const tickwireWebhook = await fetch(`${origin}/api/tickwire-webhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "evt_1", type: "webhook.test" }),
+  });
+  assert.ok([401, 503].includes(tickwireWebhook.status), "Unsigned Tickwire webhook must fail closed");
   const tickwire = await fetch(`${origin}/api/tickwire-status`);
   assert.equal(tickwire.status, 401, "Tickwire account status must require owner authentication");
   assert.match(tickwire.headers.get("content-type") ?? "", /application\/json/);

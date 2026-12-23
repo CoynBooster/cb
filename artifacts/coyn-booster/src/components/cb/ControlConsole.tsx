@@ -5,6 +5,7 @@ import { AccountActions } from "./AccountActions";
 import { MonitorOverview } from "./MonitorOverview";
 import { AdminMonitorSetup } from "./AdminMonitorSetup";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
+import { TickwireDemoExecutionPanel } from "./TickwireDemoExecutionPanel";
 import { SandboxEnginePanel } from "./SandboxEnginePanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -360,6 +361,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
         </section>
+        <TickwireDemoExecutionPanel preview={preview} />
         <SandboxEnginePanel />
         </div>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>

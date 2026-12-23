@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { test } from "node:test";
+import {
+  sanitizeTickwireWebhookPayload,
+  verifyTickwireWebhookSignature,
+} from "../artifacts/coyn-booster/src/lib/tickwire-webhook.server";
+import {
+  classifyTickwireHttp,
+  classifyTickwireTrade,
+} from "../artifacts/coyn-booster/src/lib/tickwire-results.server";
+import {
+  reserveDecision,
+  TICKWIRE_LEDGER_DDL,
+} from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
+import {
+  flattenAllDemoPositions,
+  modifyDemoPositionStopLoss,
+  reconcileDemoAccount,
+  submitDemoOrder,
+} from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
+import { createProfitVaultState, evaluateProfitVault } from "../artifacts/coyn-booster/src/lib/scalper-engine/profit-vault";
+import { evaluateMarketRegime } from "../artifacts/coyn-booster/src/lib/scalper-engine/regime-gatekeeper";
+
+const demoEnv = {
+  TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
+  TICKWIRE_TRADING_API_KEY: `tw_live_${"fixture_trade".repeat(3)}`,
+  TICKWIRE_ACCOUNT_ID: "acc_demo_fixture",
+  CB_TICKWIRE_EXPECTED_LOGIN: "486509839",
+  CB_TICKWIRE_EXPECTED_SERVER: "Exness-MT5Trial10",
+  CB_TICKWIRE_SYMBOLS: "XAUUSD,BTCUSD",
+};
+
+test("Tickwire webhook verification requires timestamp-bound HMAC-SHA256, supports rotation, and rejects replays", () => {
+  const secret = "whsec_test_secret_at_least_16_chars";
+  const nowMs = Date.UTC(2026, 11, 23, 14, 0, 0);
+  const ts = String(Math.floor(nowMs / 1000));
+  const body = JSON.stringify({ id: "evt_123", type: "account.health_changed", data: { accountId: "acc_demo_fixture", status: "healthy" } });
+  const validHex = createHmac("sha256", secret).update(`${ts}.${body}`, "utf8").digest("hex");
+
+  assert.equal(verifyTickwireWebhookSignature(body, `sha256=${validHex}`, secret, ts, nowMs).ok, true);
+  // Secret rotation: comma-separated X-Tickwire-Signatures
+  const rotatedHeader = `sha256=${"0".repeat(64)}, sha256=${validHex}`;
+  assert.equal(verifyTickwireWebhookSignature(body, rotatedHeader, secret, ts, nowMs).ok, true);
+
+  // Body-only signature (missing timestamp binding) must fail
+  const bodyOnlyHex = createHmac("sha256", secret).update(body, "utf8").digest("hex");
+  assert.equal(verifyTickwireWebhookSignature(body, `sha256=${bodyOnlyHex}`, secret, ts, nowMs).ok, false);
+
+  // Expired timestamp (>300s old) must fail
+  const oldTs = String(Math.floor(nowMs / 1000) - 305);
+  const oldHex = createHmac("sha256", secret).update(`${oldTs}.${body}`, "utf8").digest("hex");
+  const expired = verifyTickwireWebhookSignature(body, `sha256=${oldHex}`, secret, oldTs, nowMs);
+  assert.equal(expired.ok, false);
+  assert.equal(expired.code, "TIMESTAMP_EXPIRED");
+
+  // Missing or short secret fails closed
+  assert.equal(verifyTickwireWebhookSignature(body, `sha256=${validHex}`, "short", ts, nowMs).code, "WEBHOOK_SECRET_MISSING");
+
+  const sanitized = sanitizeTickwireWebhookPayload(JSON.parse(body));
+  assert.equal(sanitized?.eventId, "evt_123");
+  assert.equal(sanitized?.eventType, "account.health_changed");
+  assert.equal(sanitized?.accountId, "acc_demo_fixture");
+  assert.equal(sanitizeTickwireWebhookPayload({ type: "missing_id" }), null);
+});
+
+test("Tickwire trade-result classifier treats HTTP 200 rejections and unknowns fail-closed", () => {
+  assert.equal(classifyTickwireTrade({ outcome: "rejected", numericCode: 10019, stringCode: "TRADE_RETCODE_NO_MONEY" }), "REJECTED");
+  assert.equal(classifyTickwireTrade({ outcome: "unknown", numericCode: 10031 }), "UNKNOWN");
+  assert.equal(classifyTickwireTrade({ outcome: "partial", numericCode: 10010 }), "PARTIAL");
+  assert.equal(classifyTickwireTrade({ outcome: "applied", numericCode: 10009 }), "ACKNOWLEDGED");
+  // Contradictory outcome vs numericCode must never count as confirmed or rejected
+  assert.equal(classifyTickwireTrade({ outcome: "applied", numericCode: 10019 }), "UNKNOWN");
+
+  // Non-2xx without explicit sent:false is UNKNOWN, never assumed safe to resend
+  assert.equal(classifyTickwireHttp(500, { message: "boom" }), "UNKNOWN");
+  assert.equal(classifyTickwireHttp(409, { code: "quote_stale", sent: false }), "REJECTED");
+  assert.equal(classifyTickwireHttp(200, { outcome: "rejected", numericCode: 10016 }), "REJECTED");
+});
+
+test("Durable intent reservation blocks duplicates, conflicts, and unresolved uncertainty", () => {
+  const hashA = "a".repeat(64);
+  const hashB = "b".repeat(64);
+  assert.equal(reserveDecision(undefined, hashA, false), "RESERVED");
+  assert.equal(reserveDecision(undefined, hashA, true), "BLOCKED");
+  assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashA, true), "REPLAY");
+  assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashB, false), "CONFLICT");
+
+  for (const table of ["cb_tickwire_sessions", "cb_tickwire_intents", "cb_tickwire_events"]) {
+    assert.ok(TICKWIRE_LEDGER_DDL.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`));
+    assert.ok(TICKWIRE_LEDGER_DDL.includes(`REVOKE ALL ON public.${table} FROM anon, authenticated`));
+  }
+});
+
+test("Unaccepted Tickwire executor refuses order submit, SL modify, and remote flatten before any network call", async () => {
+  let networkCalls = 0;
+  const fetcher: typeof fetch = async () => {
+    networkCalls += 1;
+    return Response.json({});
+  };
+
+  const now = Date.UTC(2026, 11, 23, 13, 0, 0);
+  const submit = await submitDemoOrder(
+    demoEnv,
+    {
+      idempotencyKey: "sig-test-1",
+      symbol: "XAUUSD",
+      side: "BUY",
+      volume: 0.01,
+      stopLoss: 3588,
+      preTrade: {
+        riskMode: "LOW_RISK",
+        vault: evaluateProfitVault(createProfitVaultState(1000), 1000, 0, now),
+        regime: evaluateMarketRegime({
+          spreadPoints: 20,
+          maxSpreadPoints: 40,
+          atr: 1.5,
+          baselineAtr: 1.5,
+          adx: 30,
+          timestampUtcMs: now,
+          enforceSessionWindow: true,
+        }),
+        openPositionCount: 0,
+        baseLotSize: 0.01,
+        requestedLotSize: 0.01,
+        proposedStopLossPrice: 3588,
+        entryPrice: 3590,
+        side: "BUY",
+        estimatedTradeRiskUsd: 2,
+        currentBasketFloatingLossUsd: 0,
+        killSwitchActive: false,
+      },
+    },
+    fetcher,
+  );
+  assert.equal(submit.ok, false);
+  assert.equal(submit.errorCode, "EXECUTOR_NOT_ACCEPTED");
+
+  const modify = await modifyDemoPositionStopLoss(
+    demoEnv,
+    "pos-1",
+    "mod-1",
+    {
+      side: "BUY",
+      entryPrice: 3590,
+      currentPrice: 3592,
+      currentStopLoss: 3588,
+      spreadPrice: 0.2,
+      atrPrice: 1.0,
+      breakevenBufferPrice: 0.2,
+      breakevenLockOffsetPrice: 0.05,
+      trailActivationPrice: 1.0,
+      atrTrailMultiplier: 0.5,
+      minTrailDistancePrice: 0.4,
+    },
+    null,
+    fetcher,
+  );
+  assert.equal(modify.ok, false);
+
+  const flatten = await flattenAllDemoPositions(demoEnv, "epoch-1", fetcher);
+  assert.equal(flatten.ok, false);
+  assert.equal(networkCalls, 0);
+});
+
+test("Read-only reconciliation verifies pinned Exness demo account and rejects real accounts or incomplete exposure", async () => {
+  const validAccount = {
+    platform: "mt5",
+    type: "ACCOUNT_TRADE_MODE_DEMO",
+    login: 486509839,
+    server: "Exness-MT5Trial10",
+    broker: "Exness Technologies Ltd",
+    currency: "USD",
+    balance: 502.54,
+    equity: 504.4,
+    margin: 1.8,
+    freeMargin: 502.6,
+  };
+
+  const goodFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/account-information")) return Response.json(validAccount);
+    if (url.endsWith("/positions")) {
+      return Response.json([
+        {
+          id: "697451514",
+          symbol: "XAUUSD",
+          type: "POSITION_TYPE_SELL",
+          volume: 0.01,
+          openPrice: 3592.99,
+          currentPrice: 3591.13,
+          stopLoss: 3594.761,
+          takeProfit: 3590.333,
+          profit: 1.86,
+        },
+      ]);
+    }
+    if (url.endsWith("/orders")) return Response.json([]);
+    return new Response("Not found", { status: 404 });
+  };
+
+  const ok = await reconcileDemoAccount(demoEnv, goodFetch);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.account?.balance, 502.54);
+  assert.equal(ok.positions.length, 1);
+  assert.equal(ok.pendingOrderCount, 0);
+
+  // Real account must be blocked
+  const realFetch: typeof fetch = async () =>
+    Response.json({ ...validAccount, type: "ACCOUNT_TRADE_MODE_REAL" });
+  const blocked = await reconcileDemoAccount(demoEnv, realFetch);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.errorCode, "DEMO_IDENTITY_MISMATCH");
+
+  // Failed /orders read must fail closed
+  const partialFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/account-information")) return Response.json(validAccount);
+    if (url.endsWith("/positions")) return Response.json([]);
+    return new Response("Error", { status: 503 });
+  };
+  const incomplete = await reconcileDemoAccount(demoEnv, partialFetch);
+  assert.equal(incomplete.ok, false);
+  assert.equal(incomplete.errorCode, "EXPOSURE_UNAVAILABLE");
+});
