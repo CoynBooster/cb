@@ -82,6 +82,9 @@ export interface DemoOrderRequest {
   idempotencyKey: string;
   symbol: string;
   side: "BUY" | "SELL";
+  /** MARKET for Standard Scalping; STOP for HFT Buy Stop / Sell Stop breakout orders */
+  orderType?: "MARKET" | "STOP";
+  openPrice?: number;
   volume: number;
   stopLoss: number;
   takeProfit?: number;
@@ -831,10 +834,18 @@ export async function submitDemoOrder(
   req: DemoOrderRequest,
   fetcher: typeof fetch = fetch,
 ): Promise<DemoOrderOutcome> {
+  const isStopOrder = req.orderType === "STOP" && Number.isFinite(req.openPrice) && (req.openPrice ?? 0) > 0;
   const payload = {
-    actionType: req.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+    actionType: isStopOrder
+      ? req.side === "BUY"
+        ? "ORDER_TYPE_BUY_STOP"
+        : "ORDER_TYPE_SELL_STOP"
+      : req.side === "BUY"
+        ? "ORDER_TYPE_BUY"
+        : "ORDER_TYPE_SELL",
     symbol: req.symbol,
     volume: req.volume,
+    ...(isStopOrder ? { openPrice: req.openPrice } : {}),
     stopLoss: req.stopLoss,
     ...(req.takeProfit ? { takeProfit: req.takeProfit } : {}),
     comment: (req.comment || "COYN BOOSTER DEMO").slice(0, 31),

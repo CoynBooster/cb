@@ -657,8 +657,19 @@ export async function runTickwireWorkerCycle(
         ? 3.0
         : 2.0;
   const tpDist = slDist * rewardMultiple;
-  const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
-  const takeProfit = roundToDigits(signal.side === "BUY" ? entryPrice + tpDist : entryPrice - tpDist, spec.digits);
+  // HFT Tick Mode uses pending BUY STOP / SELL STOP breakout orders; Standard Scalping uses instant market positions
+  const useHftStopOrders = executionMode === "hft_tick";
+  const stopTriggerOffset = Math.max(spreadPrice * 2.5, spec.point * Math.max(spec.stopsLevel + 40, 80));
+  const orderOpenPrice = useHftStopOrders
+    ? roundToDigits(
+        signal.side === "BUY"
+          ? Math.max(entryPrice + stopTriggerOffset, latestBar.high + spec.point * 10)
+          : Math.min(entryPrice - stopTriggerOffset, latestBar.low - spec.point * 10),
+        spec.digits,
+      )
+    : entryPrice;
+  const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
+  const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
   const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, session.maxLotSize || spec.minVolume));
   const volume = Math.max(
     spec.minVolume,
@@ -697,9 +708,16 @@ export async function runTickwireWorkerCycle(
         ? `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`
         : `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}-${ticketIdx}`;
     const orderPayload = {
-      actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+      actionType: useHftStopOrders
+        ? signal.side === "BUY"
+          ? "ORDER_TYPE_BUY_STOP"
+          : "ORDER_TYPE_SELL_STOP"
+        : signal.side === "BUY"
+          ? "ORDER_TYPE_BUY"
+          : "ORDER_TYPE_SELL",
       symbol: chosenSymbol,
       volume: roundedVolume,
+      ...(useHftStopOrders ? { openPrice: orderOpenPrice } : {}),
       stopLoss,
       takeProfit,
       comment: "COYN BOOSTER DEMO",
@@ -721,6 +739,8 @@ export async function runTickwireWorkerCycle(
         idempotencyKey,
         symbol: chosenSymbol,
         side: signal.side,
+        orderType: useHftStopOrders ? "STOP" : "MARKET",
+        openPrice: useHftStopOrders ? orderOpenPrice : undefined,
         volume: roundedVolume,
         stopLoss,
         takeProfit,
@@ -734,7 +754,7 @@ export async function runTickwireWorkerCycle(
           baseLotSize: roundedVolume,
           requestedLotSize: roundedVolume,
           proposedStopLossPrice: stopLoss,
-          entryPrice,
+          entryPrice: orderOpenPrice,
           side: signal.side,
           estimatedTradeRiskUsd: Math.max(0.01, acct.balance * 0.004),
           currentBasketFloatingLossUsd: basketFloatingLossUsd,

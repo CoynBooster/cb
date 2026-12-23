@@ -133,9 +133,16 @@ export function TargetHitCertificate({
       ctx.font = "900 66px 'Space Grotesk', Inter, system-ui, sans-serif";
       ctx.fillText(`+${formattedAmount}`, 600, 492);
 
+      const siteUrl =
+        typeof window !== "undefined" && window.location.hostname && !window.location.hostname.includes("localhost")
+          ? window.location.origin.replace(/^https?:\/\//, "")
+          : "coynbooster.com";
       ctx.fillStyle = "#e4e4e7";
       ctx.font = "600 18px Inter, system-ui, sans-serif";
-      ctx.fillText("POWERED BY COYN BOOSTER 1.0", 600, 566);
+      ctx.fillText("POWERED BY COYN BOOSTER", 600, 560);
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "600 15px Inter, system-ui, sans-serif";
+      ctx.fillText(siteUrl, 600, 592);
 
       // Signature & Date footer
       ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";

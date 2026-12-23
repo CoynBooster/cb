@@ -1250,11 +1250,6 @@ export function MemberWorkspace({
                     <div className="flex items-center gap-3">
                       <span className="relative flex h-4 w-4 shrink-0" aria-hidden="true">
                         <span
-                          className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                            botRunning ? "bg-emerald-400" : "bg-red-500/50"
-                          }`}
-                        />
-                        <span
                           className={`relative inline-flex h-3.5 w-3.5 rounded-full ${
                             botRunning
                               ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]"

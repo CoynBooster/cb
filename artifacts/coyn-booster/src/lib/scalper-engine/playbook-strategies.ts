@@ -392,9 +392,31 @@ export function evaluatePlaybookCouncil(input: {
     votes,
   };
 
-  // Consensus gate: require >= 4 agreeing strategies on initial entry (>= 5 on re-entry) and clear lead >= 2
-  const minVotes = input.isReEntry ? 5 : 4;
-  if (buyList.length >= minVotes && buyList.length - sellList.length >= 2 && buyWeight > sellWeight + 1.5) {
+  // Active intraday trend filter: trade CONTINUATIONS with the trend by default;
+  // only allow counter-trend reversals on verified A+ reversals (7+ votes + LSD sweep + CHoCH + fresh zone)
+  const m5Ema21Now = calcEma(m5Closes.slice(-25), 21);
+  const m5Ema21Prev = calcEma(m5Closes.slice(-28, -3), 21);
+  const activeUptrend =
+    htfBias === "BULLISH" || (m5Last.close > m5Ema21Now && m5Ema21Now > m5Ema21Prev);
+  const activeDowntrend =
+    htfBias === "BEARISH" || (m5Last.close < m5Ema21Now && m5Ema21Now < m5Ema21Prev);
+
+  const buyIsCounterTrend = activeDowntrend && !activeUptrend;
+  const sellIsCounterTrend = activeUptrend && !activeDowntrend;
+
+  const baseMinVotes = input.isReEntry ? 5 : 4;
+  const buyMinVotes = buyIsCounterTrend ? 7 : baseMinVotes;
+  const sellMinVotes = sellIsCounterTrend ? 7 : baseMinVotes;
+  const buyReversalQualified = !buyIsCounterTrend || (sweptLowReclaim && Boolean(nearDemand) && choch === "BULLISH_CHOCH");
+  const sellReversalQualified = !sellIsCounterTrend || (sweptHighReclaim && Boolean(nearSupply) && choch === "BEARISH_CHOCH");
+  const styleLabel = htfBias !== "RANGING" && (m5Last.close > m5RecentHigh || m5Last.close < m5RecentLow) ? "Day-Trade" : "Scalp";
+
+  if (
+    buyReversalQualified &&
+    buyList.length >= buyMinVotes &&
+    buyList.length - sellList.length >= 2 &&
+    buyWeight > sellWeight + 1.5
+  ) {
     const score = Math.min(98, 66 + buyList.length * 4);
     const invPrice = Math.min(
       nearDemand ? nearDemand.farLine : Math.min(...m5Candles.slice(-6).map((c) => c.low)),
@@ -409,6 +431,7 @@ export function evaluatePlaybookCouncil(input: {
           ? "EAGLE_REACTION"
           : "COUNCIL_CONFLUENCE";
     const confluences = buyList.map((v) => v.name);
+    const kind = buyIsCounterTrend ? "A+ Reversal" : `${styleLabel} Continuation`;
     return {
       council,
       decision: {
@@ -419,12 +442,17 @@ export function evaluatePlaybookCouncil(input: {
         htfBias,
         confluences,
         council,
-        reason: `Council BUY (${buyList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
+        reason: `${kind} BUY (${buyList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
       },
     };
   }
 
-  if (sellList.length >= minVotes && sellList.length - buyList.length >= 2 && sellWeight > buyWeight + 1.5) {
+  if (
+    sellReversalQualified &&
+    sellList.length >= sellMinVotes &&
+    sellList.length - buyList.length >= 2 &&
+    sellWeight > buyWeight + 1.5
+  ) {
     const score = Math.min(98, 66 + sellList.length * 4);
     const invPrice = Math.max(
       nearSupply ? nearSupply.farLine : Math.max(...m5Candles.slice(-6).map((c) => c.high)),
@@ -439,6 +467,7 @@ export function evaluatePlaybookCouncil(input: {
           ? "EAGLE_REACTION"
           : "COUNCIL_CONFLUENCE";
     const confluences = sellList.map((v) => v.name);
+    const kind = sellIsCounterTrend ? "A+ Reversal" : `${styleLabel} Continuation`;
     return {
       council,
       decision: {
@@ -449,7 +478,7 @@ export function evaluatePlaybookCouncil(input: {
         htfBias,
         confluences,
         council,
-        reason: `Council SELL (${sellList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
+        reason: `${kind} SELL (${sellList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
       },
     };
   }

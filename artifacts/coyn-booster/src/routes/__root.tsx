@@ -105,7 +105,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootShell({ children }: { children: ReactNode }) {
   const preview = useRouterState({ select: (s) => s.location.pathname === "/preview" });
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" className="dark" style={{ background: "#050505", colorScheme: "dark" }} suppressHydrationWarning>
       <head suppressHydrationWarning>
         <HeadContent />
       </head>
