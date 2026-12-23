@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { CBMark } from "./shared";
-import { AnimatedMascot, RollingCoinBackdrop } from "./AnimatedMascot";
+import { RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
 import { CBSupportQuickActions } from "./SocialLinks";
 import { memberFetch } from "./SiteAuth";
@@ -1050,8 +1050,7 @@ export function MemberWorkspace({
               {/* Brand & Connection Banner */}
               <section className="rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-5 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.45)]">
                 <div className="flex flex-col items-center text-center">
-                  <AnimatedMascot variant="workspace" />
-                  <h1 className="mt-3 font-display text-xl font-black tracking-tight text-white">
+                  <h1 className="font-display text-xl font-black tracking-tight text-white">
                     COYN BOOSTER
                   </h1>
                   <p className="mt-0.5 text-xs text-zinc-400">
