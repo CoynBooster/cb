@@ -30,6 +30,9 @@ try {
     assert.match((await response.json()).error, /sign in/i);
     console.log(`PASS ${path}: authenticated JSON boundary`);
   }
+  const ownerTickwire = await fetch(`${origin}/api/cb/owner/tickwire-status`);
+  assert.equal(ownerTickwire.status, 401, "Owner Tickwire account status must require website authentication");
+  assert.match((await ownerTickwire.json()).error, /sign in/i);
   const tickwire = await fetch(`${origin}/api/tickwire-status`);
   assert.equal(tickwire.status, 401, "Tickwire account status must require owner authentication");
   assert.match(tickwire.headers.get("content-type") ?? "", /application\/json/);

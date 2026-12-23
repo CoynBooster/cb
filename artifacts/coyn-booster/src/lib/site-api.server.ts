@@ -16,6 +16,7 @@ import { buildLiveScannerPayload } from "./live-scanner.server";
 import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
+import { checkTickwireReadOnly } from "./tickwire-readonly.server";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
 import { isVerifiedSiteOwner } from "./site-owners";
 import { supabaseProductionCa } from "./supabase-ca.server";
@@ -163,6 +164,10 @@ export async function siteApi(request: Request): Promise<Response> {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
       await ensureWebsiteSchema();
+      if (path === "/api/cb/owner/tickwire-status" && request.method === "GET") {
+        const status = await checkTickwireReadOnly(process.env);
+        return json(status, status.state === "blocked" ? 502 : 200);
+      }
       if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner, permanentOwner);
       if (path === "/api/cb/owner/monitor") {
         if (request.method === "GET") {

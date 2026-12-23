@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkTickwireReadOnly } from "../artifacts/coyn-booster/src/lib/tickwire-readonly.server";
 
@@ -117,4 +118,12 @@ test("provider failures are sanitized and missing settings are listed without va
   assert.equal(missing.state, "not_configured");
   assert.ok(missing.missing?.includes("TICKWIRE_API_KEY"));
   assert.equal(called, false);
+});
+
+test("Tickwire status endpoint uses active siteApi owner auth instead of legacy profiles auth", () => {
+  const siteApiSource = readFileSync(new URL("../artifacts/coyn-booster/src/lib/site-api.server.ts", import.meta.url), "utf8");
+  const routeSource = readFileSync(new URL("../artifacts/coyn-booster/src/routes/api/tickwire-status.ts", import.meta.url), "utf8");
+  assert.ok(siteApiSource.includes('path === "/api/cb/owner/tickwire-status"'));
+  assert.ok(routeSource.includes('siteApi'));
+  assert.ok(!routeSource.includes("server-auth.server"));
 });
