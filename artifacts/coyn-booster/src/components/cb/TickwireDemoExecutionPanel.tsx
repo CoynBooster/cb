@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { memberFetch } from "./SiteAuth";
+import {
+  BABYPIPS_DISPLAY_SESSIONS,
+  formatBabyPipsSessionHours,
+  HOME_TIMEZONES,
+  type BabyPipsSessionId,
+} from "../../lib/babypips-timezones";
 
 type EngineConfig = {
   readOnlyKeyConfigured: boolean;
@@ -19,6 +25,10 @@ type EngineSession = {
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
   maxLotSize: number;
+  profitTargetUsd: number;
+  timezone: string;
+  trade24Hours: boolean;
+  enabledSessions: BabyPipsSessionId[];
   profitLockRatio: number;
   dailyMaxDrawdownPct: number;
   startingBalance: number;
@@ -86,6 +96,10 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
   const [symbol, setSymbol] = useState("XAUUSD");
   const [riskMode, setRiskMode] = useState<"LOW_RISK" | "HIGH_RISK_BASKET">("LOW_RISK");
   const [maxLotSize, setMaxLotSize] = useState("0.01");
+  const [profitTargetUsd, setProfitTargetUsd] = useState("0");
+  const [timezone, setTimezone] = useState("Africa/Johannesburg");
+  const [trade24Hours, setTrade24Hours] = useState(false);
+  const [enabledSessions, setEnabledSessions] = useState<BabyPipsSessionId[]>(["LONDON", "NEW_YORK"]);
   const [windowsStoppedAck, setWindowsStoppedAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -107,6 +121,10 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
       else if (data.config?.symbols?.[0]) setSymbol(data.config.symbols[0]);
       if (data.session?.riskMode) setRiskMode(data.session.riskMode);
       if (data.session?.maxLotSize) setMaxLotSize(String(data.session.maxLotSize));
+      if (typeof data.session?.profitTargetUsd === "number") setProfitTargetUsd(String(data.session.profitTargetUsd));
+      if (typeof data.session?.timezone === "string" && data.session.timezone) setTimezone(data.session.timezone);
+      if (typeof data.session?.trade24Hours === "boolean") setTrade24Hours(data.session.trade24Hours);
+      if (Array.isArray(data.session?.enabledSessions)) setEnabledSessions(data.session.enabledSessions);
       if (data.session?.windowsWorkerStoppedAck) setWindowsStoppedAck(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Tickwire demo engine state.");
@@ -130,6 +148,10 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     symbol?: string;
     riskMode?: "LOW_RISK" | "HIGH_RISK_BASKET";
     maxLotSize?: number;
+    profitTargetUsd?: number;
+    timezone?: string;
+    trade24Hours?: boolean;
+    enabledSessions?: BabyPipsSessionId[];
     windowsWorkerStoppedAck?: boolean;
   }) {
     if (preview) return;
@@ -260,11 +282,11 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         </div>
       )}
 
-      <div className="grid gap-3 rounded-xl border border-white/10 bg-black/35 p-3.5 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="space-y-1 text-xs text-zinc-300">
           <span className="font-semibold text-white">Symbol</span>
           <select
-            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
             value={symbol}
             disabled={busy || session?.running}
             onChange={(e) => {
@@ -283,7 +305,7 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         <label className="space-y-1 text-xs text-zinc-300">
           <span className="font-semibold text-white">Risk Profile</span>
           <select
-            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
             value={riskMode}
             disabled={busy || session?.running}
             onChange={(e) => {
@@ -293,11 +315,11 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
             }}
           >
             <option value="LOW_RISK">Low Risk (no stacking)</option>
-            <option value="HIGH_RISK_BASKET">High Risk Basket (capped multiplier)</option>
+            <option value="HIGH_RISK_BASKET">High Risk Basket</option>
           </select>
         </label>
         <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Lot Size (min 0.01, no upper cap)</span>
+          <span className="font-semibold text-white">Lot Size (min 0.01)</span>
           <input
             type="number"
             min="0.01"
@@ -313,9 +335,122 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
                 void savePreferences({ maxLotSize: clean });
               }
             }}
-            className="w-full rounded-lg border border-white/15 bg-zinc-950 px-2.5 py-2 text-xs text-white"
+            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
           />
         </label>
+        <label className="space-y-1 text-xs text-zinc-300">
+          <span className="font-semibold text-white">Profit Target ($, 0 = off)</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={profitTargetUsd}
+            disabled={busy}
+            onChange={(e) => setProfitTargetUsd(e.target.value)}
+            onBlur={() => {
+              const n = Number(profitTargetUsd);
+              if (Number.isFinite(n) && n >= 0) {
+                const clean = Math.round(n * 100) / 100;
+                setProfitTargetUsd(String(clean));
+                void savePreferences({ profitTargetUsd: clean });
+              }
+            }}
+            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
+          />
+        </label>
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold text-white">Trading Hours (BabyPips.com Sessions)</p>
+            <p className="text-[11px] text-zinc-400">
+              Select your home timezone, turn on 24 Hours to trade anytime, or toggle individual sessions ON/OFF.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Home Timezone"
+              value={timezone}
+              disabled={busy}
+              onChange={(e) => {
+                const nextTz = e.target.value;
+                setTimezone(nextTz);
+                void savePreferences({ timezone: nextTz });
+              }}
+              className="h-8 rounded-full border border-white/15 bg-zinc-950 px-3 text-[11px] font-semibold text-zinc-200"
+            >
+              {HOME_TIMEZONES.map((tz) => (
+                <option key={tz.id} value={tz.id}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const next = !trade24Hours;
+                setTrade24Hours(next);
+                void savePreferences({ trade24Hours: next });
+              }}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                trade24Hours
+                  ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
+                  : "border-white/15 bg-zinc-900 text-zinc-300 hover:border-white/30"
+              }`}
+            >
+              24 Hours: {trade24Hours ? "ON" : "OFF"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const all: BabyPipsSessionId[] = ["SYDNEY", "TOKYO", "LONDON", "NEW_YORK"];
+                setTrade24Hours(false);
+                setEnabledSessions(all);
+                void savePreferences({ trade24Hours: false, enabledSessions: all });
+              }}
+              className="rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-white/30"
+            >
+              All 4 On
+            </button>
+          </div>
+        </div>
+
+        <div className={`grid gap-2 sm:grid-cols-4 ${trade24Hours ? "opacity-55" : ""}`}>
+          {BABYPIPS_DISPLAY_SESSIONS.map((s) => {
+            const on = enabledSessions.includes(s.id);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const next = on
+                    ? enabledSessions.filter((id) => id !== s.id)
+                    : [...enabledSessions, s.id];
+                  setTrade24Hours(false);
+                  setEnabledSessions(next);
+                  void savePreferences({ trade24Hours: false, enabledSessions: next });
+                }}
+                className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                  on && !trade24Hours
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
+                    : "border-white/10 bg-zinc-950/70 text-zinc-400 hover:border-white/25"
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span>{s.label}</span>
+                  <span>{trade24Hours ? "24H" : on ? "ON" : "OFF"}</span>
+                </div>
+                <p className="mt-0.5 text-[10px] text-zinc-400">
+                  {formatBabyPipsSessionHours(s, timezone)}
+                </p>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-200">
@@ -380,6 +515,10 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
                   symbol,
                   riskMode,
                   maxLotSize: Number(maxLotSize) || 0.01,
+                  profitTargetUsd: Number(profitTargetUsd) || 0,
+                  timezone,
+                  trade24Hours,
+                  enabledSessions,
                   windowsWorkerStoppedAck: windowsStoppedAck,
                 },
                 "Tickwire demo worker started.",

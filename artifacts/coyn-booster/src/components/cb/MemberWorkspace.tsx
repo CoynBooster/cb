@@ -2,6 +2,12 @@ import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
+import {
+  BABYPIPS_DISPLAY_SESSIONS,
+  formatBabyPipsSessionHours,
+  HOME_TIMEZONES,
+  type BabyPipsSessionId,
+} from "../../lib/babypips-timezones";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
@@ -337,6 +343,12 @@ export function MemberWorkspace({
     currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
   });
   const [profitTargetInput, setProfitTargetInput] = useState<string>("5.80");
+  const [homeTimezone, setHomeTimezone] = useState<string>("Africa/Johannesburg");
+  const [trade24Hours, setTrade24Hours] = useState<boolean>(false);
+  const [enabledSessions, setEnabledSessions] = useState<BabyPipsSessionId[]>(["LONDON", "NEW_YORK"]);
+  const [lotDraft, setLotDraft] = useState<string>(() =>
+    String(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01),
+  );
   const [riskProfile, setRiskProfile] = useState<"low" | "high">("low");
   const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
   const [propFormat, setPropFormat] = useState<"instant" | "two_step">("two_step");
@@ -376,7 +388,19 @@ export function MemberWorkspace({
       const savedRisk = window.localStorage.getItem(`cb-risk-v1:${user.id}`);
       const savedCertRaw = window.localStorage.getItem(`cb-certs-v1:${user.id}`);
       if (savedRisk === "low" || savedRisk === "high") setRiskProfile(savedRisk);
-      if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) setLotSize(Number(savedLot));
+      if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) {
+        setLotSize(Number(savedLot));
+        setLotDraft(String(Number(savedLot)));
+      }
+      const savedTz = window.localStorage.getItem(`cb-tz-v1:${user.id}`);
+      if (savedTz && HOME_TIMEZONES.some((t) => t.id === savedTz)) setHomeTimezone(savedTz);
+      const saved24h = window.localStorage.getItem(`cb-24h-v1:${user.id}`);
+      if (saved24h === "1" || saved24h === "0") setTrade24Hours(saved24h === "1");
+      const savedSess = window.localStorage.getItem(`cb-sessions-v1:${user.id}`);
+      if (savedSess) {
+        const parsed = JSON.parse(savedSess);
+        if (Array.isArray(parsed)) setEnabledSessions(parsed as BabyPipsSessionId[]);
+      }
       if (savedSym) setSymbol(savedSym);
       if (savedBroker) setBroker(savedBroker);
       if (savedTarget !== null) setProfitTargetInput(savedTarget);
@@ -1007,55 +1031,66 @@ export function MemberWorkspace({
                           }`}
                         />
                         <span
-                          className={`relative inline-flex h-4 w-4 rounded-full ${
+                          className={`relative inline-flex h-3.5 w-3.5 rounded-full ${
                             botRunning
-                              ? "bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.95)]"
-                              : "bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.95)]"
+                              ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]"
+                              : "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.8)]"
                           }`}
                         />
                       </span>
                       <div>
                         <p className="text-sm font-black tracking-wide text-white">
                           {botRunning ? (
-                            <span className="text-red-400">BOT ON</span>
+                            <span className="text-emerald-400">BOT ACTIVE</span>
                           ) : (
                             <span className="text-red-400">BOT OFF</span>
                           )}
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          {report?.fixedLots ? `${report.fixedLots.toFixed(2)} fixed demo lot` : automaticSizing ? "Automatic risk-based size" : `${lotSize.toFixed(2)} lot ceiling`}
+                          {report?.fixedLots
+                            ? `${report.fixedLots.toFixed(2)} lot`
+                            : automaticSizing
+                              ? "Auto risk sizing"
+                              : `${lotSize.toFixed(2)} lot`}
+                          {" · "}
+                          {trade24Hours ? "24 Hours" : `${enabledSessions.length} session${enabledSessions.length === 1 ? "" : "s"}`}
                         </p>
                       </div>
                     </div>
+                    <span className="rounded-full border border-red-500/30 bg-red-950/40 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
+                      Multi-Confluence
+                    </span>
                   </div>
 
-                  {/* Any-Symbol Searchable Input & Optional Multi-Symbol Watchlist */}
-                  <div className="mt-3 space-y-2 rounded-xl border border-white/10 bg-black/45 p-3">
-                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                      <span>Symbol / Pair (type any broker symbol or search Weltrade, Deriv, Forex, Crypto, Indices)</span>
-                      <input
-                        list="cb-symbols-datalist"
-                        value={symbol}
-                        disabled={botRunning}
-                        onChange={(e) => updateSymbol(e.target.value)}
-                        placeholder="Type any symbol e.g. FX Vol 20, FlipX 1, Volatility 75 Index, EURUSD, XAUUSD"
-                        className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 text-[11px] text-zinc-300">
-                      <input
-                        type="checkbox"
-                        checked={multiSymbolMode}
-                        disabled={botRunning}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          setMultiSymbolMode(on);
-                          try { window.localStorage.setItem(`cb-multi-sym-on-v1:${user.id}`, on ? "1" : "0"); } catch {}
-                        }}
-                        className="accent-red-500"
-                      />
-                      <span>Multi-Symbol Watchlist (optional)</span>
-                    </label>
+                  {/* Symbol & Optional Watchlist */}
+                  <div className="mt-4 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Symbol / Pair
+                      </span>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400 hover:text-zinc-200">
+                        <input
+                          type="checkbox"
+                          checked={multiSymbolMode}
+                          disabled={botRunning}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            setMultiSymbolMode(on);
+                            try { window.localStorage.setItem(`cb-multi-sym-on-v1:${user.id}`, on ? "1" : "0"); } catch {}
+                          }}
+                          className="accent-red-500"
+                        />
+                        <span>Watchlist</span>
+                      </label>
+                    </div>
+                    <input
+                      list="cb-symbols-datalist"
+                      value={symbol}
+                      disabled={botRunning}
+                      onChange={(e) => updateSymbol(e.target.value)}
+                      placeholder="XAUUSD, BTCUSD, EURUSD, US30..."
+                      className="h-11 w-full rounded-xl border border-white/10 bg-black/70 px-3.5 text-sm font-semibold text-white outline-none transition focus:border-red-500/70 disabled:opacity-50"
+                    />
                     {multiSymbolMode && (
                       <div className="space-y-2 pt-1">
                         <div className="flex gap-1.5">
@@ -1110,9 +1145,6 @@ export function MemberWorkspace({
                             ))}
                           </div>
                         )}
-                        <p className="text-[10px] leading-4 text-zinc-400">
-                          Your watchlist is saved. Note: the currently installed Windows demo worker scans its bound account symbol one at a time until a multi-symbol worker update is installed on Windows.
-                        </p>
                       </div>
                     )}
                     <datalist id="cb-symbols-datalist">
@@ -1122,14 +1154,14 @@ export function MemberWorkspace({
                     </datalist>
                   </div>
 
-                  {/* Account Mode: Personal vs Prop Firm */}
-                  <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/50 p-1">
+                  {/* Account Mode & Risk Profile */}
+                  <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/60 p-1">
                     <button
                       type="button"
                       disabled={botRunning}
                       onClick={() => setAccountProfile("personal")}
-                      className={`h-8 rounded-lg text-[11px] font-bold transition ${
-                        accountProfile === "personal" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`h-9 rounded-lg text-xs font-bold transition ${
+                        accountProfile === "personal" ? "bg-red-600 text-white shadow-sm" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Personal Account
@@ -1138,8 +1170,8 @@ export function MemberWorkspace({
                       type="button"
                       disabled={botRunning}
                       onClick={() => setAccountProfile("prop")}
-                      className={`h-8 rounded-lg text-[11px] font-bold transition ${
-                        accountProfile === "prop" ? "bg-red-600 text-white" : "text-zinc-400 hover:text-white"
+                      className={`h-9 rounded-lg text-xs font-bold transition ${
+                        accountProfile === "prop" ? "bg-red-600 text-white shadow-sm" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       Prop Firm Mode
@@ -1147,7 +1179,7 @@ export function MemberWorkspace({
                   </div>
 
                   {accountProfile === "prop" && (
-                    <div className="mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/45 p-3">
+                    <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -1202,13 +1234,9 @@ export function MemberWorkspace({
                           />
                         </label>
                       </div>
-                      <p className="text-[10px] leading-4 text-zinc-400">
-                        {propFormat === "instant" ? "Instant Funded" : "2-Step Evaluation"} guard: {dailyDrawdownPct}% daily / {maxDrawdownPct}% max drawdown · Est. commission ~${((report?.fixedLots ?? lotSize) * 7).toFixed(2)}/trade.
-                      </p>
                     </div>
                   )}
 
-                  {/* Risk Mode Selector (Low Risk / High Risk — glowing crimson active state) */}
                   <div className="mt-3 grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
@@ -1217,14 +1245,14 @@ export function MemberWorkspace({
                         setRiskProfile("low");
                         try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "low"); } catch {}
                       }}
-                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                      className={`rounded-2xl border px-3.5 py-3 text-left transition ${
                         riskProfile === "low"
-                          ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_22px_rgba(239,68,68,0.38)]"
-                          : "border-white/10 bg-black/50 text-zinc-400 hover:border-red-500/40 hover:text-zinc-200"
+                          ? "border-red-500/80 bg-gradient-to-br from-red-600/20 to-red-950/30 text-white shadow-[0_0_20px_rgba(239,68,68,0.22)]"
+                          : "border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                       }`}
                     >
                       <span className="block text-xs font-bold">Low Risk</span>
-                      <span className="mt-0.5 block text-[10px] opacity-80">Steady · Capital protection</span>
+                      <span className="mt-0.5 block text-[10px] opacity-75">Steady · Capital protection</span>
                     </button>
                     <button
                       type="button"
@@ -1233,55 +1261,162 @@ export function MemberWorkspace({
                         setRiskProfile("high");
                         try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "high"); } catch {}
                       }}
-                      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                      className={`rounded-2xl border px-3.5 py-3 text-left transition ${
                         riskProfile === "high"
-                          ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_22px_rgba(239,68,68,0.38)]"
-                          : "border-white/10 bg-black/50 text-zinc-400 hover:border-red-500/40 hover:text-zinc-200"
+                          ? "border-red-500/80 bg-gradient-to-br from-red-600/20 to-red-950/30 text-white shadow-[0_0_20px_rgba(239,68,68,0.22)]"
+                          : "border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                       }`}
                     >
                       <span className="block text-xs font-bold">High Risk</span>
-                      <span className="mt-0.5 block text-[10px] opacity-80">Aggressive · Faster growth</span>
+                      <span className="mt-0.5 block text-[10px] opacity-75">Aggressive · Faster growth</span>
                     </button>
                   </div>
 
-                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-red-500/35 bg-red-950/35 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
-                    All-Bundle Strategy · Multi-Confluence Active
-                  </p>
+                  {/* Lot Size & Profit Target — clean 2-column premium card */}
+                  <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        <span>Lot Size (min 0.01)</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          disabled={botRunning || Boolean(report?.fixedLots) || automaticSizing}
+                          value={report?.fixedLots ? report.fixedLots.toFixed(2) : lotDraft}
+                          onChange={(e) => {
+                            setLotDraft(e.target.value);
+                            const parsed = Number(e.target.value);
+                            if (Number.isFinite(parsed) && parsed >= 0.01) {
+                              updateLot(Math.round(parsed * 100) / 100);
+                            }
+                          }}
+                          placeholder="0.01, 1.0, 5.0"
+                          className="h-10 rounded-xl border border-white/10 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        <span>Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          disabled={botRunning}
+                          value={profitTargetInput}
+                          onChange={(e) => {
+                            setProfitTargetInput(e.target.value);
+                            try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
+                          }}
+                          placeholder="e.g. 50 (0 = off)"
+                          className="h-10 rounded-xl border border-white/10 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+                    {!report?.fixedLots && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-zinc-400">
+                        <label className="flex cursor-pointer items-center gap-2 text-zinc-300">
+                          <input
+                            type="checkbox"
+                            className="accent-red-500"
+                            checked={automaticSizing}
+                            disabled={botRunning}
+                            onChange={(e) => setAutomaticSizing(e.target.checked)}
+                          />
+                          <span>Auto risk-based sizing</span>
+                        </label>
+                        <span>
+                          Auto-stops when target hit · Max tickets: {Math.min(6, tradePolicy.maxOrders, report?.basketLimit ?? 1)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
-                  {report?.fixedLots ? <p className="mt-3 text-xs text-zinc-300">Fixed size: {report.fixedLots.toFixed(2)} lots, subject to your risk budget.</p> : <label className="mt-3 flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" className="accent-red-500" checked={automaticSizing} disabled={botRunning} onChange={e=>setAutomaticSizing(e.target.checked)}/>Automatic risk-based sizing</label>}
-                  <p className="mt-1 text-[11px] text-zinc-400">Risk budget: {riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5)}% of equity per trade{displayedSnapshot?.equity ? ` (~$${((displayedSnapshot.equity * (riskProfile === "high" ? Math.min(2, (report?.demoRiskPercent ?? 0.5) * 3) : (report?.demoRiskPercent ?? 0.5))) / 100).toFixed(2)})` : ""}.</p>
-                  {!report?.fixedLots && !automaticSizing && <label className="cw-field mt-3"><span>Maximum requested lot</span><select value={String(lotSize)} disabled={botRunning} onChange={e=>updateLot(Number(e.target.value))}>{LOT_SIZES.map(v=><option key={v} value={v}>{v.toFixed(2)}</option>)}</select></label>}
-                  <label className="mt-3 grid gap-1 text-[11px] font-semibold text-zinc-300">
-                    <span>Session Profit Goal ({currencyBadge(displayedSnapshot?.currency)}) — overall target, auto-stops when hit</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      disabled={botRunning}
-                      value={profitTargetInput}
+                  {/* Trading Hours & Home Timezone (BabyPips Sessions) */}
+                  <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Trading Hours (BabyPips)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !trade24Hours;
+                            setTrade24Hours(next);
+                            try { window.localStorage.setItem(`cb-24h-v1:${user.id}`, next ? "1" : "0"); } catch {}
+                          }}
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                            trade24Hours
+                              ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
+                              : "border-white/15 bg-black/50 text-zinc-300 hover:border-white/30"
+                          }`}
+                        >
+                          24 Hours: {trade24Hours ? "ON" : "OFF"}
+                        </button>
+                      </div>
+                    </div>
+                    <select
+                      aria-label="Home Timezone"
+                      value={homeTimezone}
                       onChange={(e) => {
-                        setProfitTargetInput(e.target.value);
-                        try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
+                        setHomeTimezone(e.target.value);
+                        try { window.localStorage.setItem(`cb-tz-v1:${user.id}`, e.target.value); } catch {}
                       }}
-                      placeholder={`e.g. ${displayedSnapshot?.balance && displayedSnapshot.balance <= 25 ? displayedSnapshot.balance.toFixed(0) : resolveCurrencyTarget(displayedSnapshot?.currency, tradePolicy.currencyTargets)} (0 = off)`}
-                      className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                    />
-                  </label>
-                  <p className="mt-1 text-[10px] text-zinc-400">
-                    Overall session goal (separate from each trade&apos;s TP &amp; trailing stop) · Maximum tickets: {Math.min(6, tradePolicy.maxOrders, report?.basketLimit ?? 1)} (subject to sizing)
-                  </p>
+                      className="h-9 w-full rounded-xl border border-white/10 bg-black/70 px-3 text-xs font-medium text-zinc-200 outline-none focus:border-red-500/70"
+                    >
+                      {HOME_TIMEZONES.map((tz) => (
+                        <option key={tz.id} value={tz.id}>
+                          Timezone: {tz.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className={`grid grid-cols-2 gap-2 ${trade24Hours ? "opacity-55" : ""}`}>
+                      {BABYPIPS_DISPLAY_SESSIONS.map((s) => {
+                        const on = enabledSessions.includes(s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              const next = on
+                                ? enabledSessions.filter((id) => id !== s.id)
+                                : [...enabledSessions, s.id];
+                              setTrade24Hours(false);
+                              setEnabledSessions(next);
+                              try {
+                                window.localStorage.setItem(`cb-24h-v1:${user.id}`, "0");
+                                window.localStorage.setItem(`cb-sessions-v1:${user.id}`, JSON.stringify(next));
+                              } catch {}
+                            }}
+                            className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                              on && !trade24Hours
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
+                                : "border-white/10 bg-black/50 text-zinc-400 hover:border-white/25"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span>{s.label}</span>
+                              <span>{trade24Hours ? "24H" : on ? "ON" : "OFF"}</span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] opacity-80">
+                              {formatBabyPipsSessionHours(s, homeTimezone)}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                  <div className="mt-3 rounded-xl border border-white/10 bg-black/45 p-3" role="status">
-                    <strong className="text-xs text-zinc-200">Trailing stop · {!workerOnline ? 'Offline' : ({
-                      LOCKED:'Stop verified beyond entry', WATCHING:'Watching for enough profit', READY:'Ready · waiting for a trade',
-                      REJECTED:'Broker rejected update', STALE:'Quote is stale', DISARMED:'Disabled on Windows',
-                      UNVERIFIED:'Check stop in terminal', UNAVAILABLE:'Check terminal connection',
-                    } as Record<string,string>)[report?.trailStatus ?? ''] ?? 'Update Windows worker'}</strong>
-                    <p className="mt-1 text-[11px] text-zinc-400">The Windows worker must stay running. At 75% of the initial risk distance it tries to cover estimated costs and tighten the stop. Check the actual S/L in your terminal.</p>
+                  <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs" role="status">
+                    <span className="font-semibold text-zinc-300">Trailing Protection</span>
+                    <strong className="text-zinc-200">{!workerOnline ? "Standby" : ({
+                      LOCKED:"Stop locked beyond entry", WATCHING:"Watching profit", READY:"Ready",
+                      REJECTED:"Update rejected", STALE:"Quote stale", DISARMED:"Disabled",
+                      UNVERIFIED:"Check terminal", UNAVAILABLE:"Check connection",
+                    } as Record<string,string>)[report?.trailStatus ?? ""] ?? "Standby"}</strong>
                   </div>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
-                    <p className="mt-2 font-mono text-[11px] font-semibold text-red-300">
-                      Session goal progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)} (auto-stops when hit)
+                    <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
+                      Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)}
                     </p>
                   )}
                   {targetHitBanner && (
@@ -1291,15 +1426,22 @@ export function MemberWorkspace({
                         setTargetHitBanner("");
                         go("account");
                       }}
-                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-red-500/50 bg-red-600/20 px-3.5 py-2.5 text-left text-xs font-bold text-red-100 transition hover:bg-red-600/30"
+                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-100 transition hover:bg-emerald-600/30"
                     >
                       <span>{targetHitBanner}</span>
                       <span>View →</span>
                     </button>
                   )}
-                  <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" className="cw-primary" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>Start bot</button><button type="button" className="cw-secondary" disabled={workerBusy || preview || !w} onClick={()=>void triggerBot('stop')}>Stop bot</button></div>
+                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                    <button type="button" className="cw-primary h-11 text-sm font-bold" disabled={workerBusy || preview || botRunning} onClick={handleBotToggle}>
+                      Start Bot
+                    </button>
+                    <button type="button" className="cw-secondary h-11 text-sm font-bold" disabled={workerBusy || preview || !w} onClick={() => void triggerBot("stop")}>
+                      Stop Bot
+                    </button>
+                  </div>
                   <p role="status" className="mt-3 text-xs text-zinc-300">{memberBotNotice({running:botRunning,unavailable:Boolean(workerFetchError),online:workerOnline,blocked:Boolean(workerState?.startBlock),compatible:workerCompatible,armed:report?.localOrdersEnabled,sessionState:workerState?.scanSession?.state,positionOpen:Boolean(workerState?.scanSession?.active_entry)})}</p>
-                  <details className="mt-2 text-[11px] text-zinc-400"><summary>Trading session limits</summary><p>{report?.repeatEnabled ? "Demo repeat mode: after each verified closure, scanning can resume without another Start. One fully reconciled group at a time." : "Single-entry mode: scanning pauses after an entry."} Connection/risk failure or Stop pauses the session. Leaving this page alone does not stop it. Stop does not close existing positions.</p></details>
+                  <details className="mt-2 text-[11px] text-zinc-500"><summary className="cursor-pointer hover:text-zinc-300">Session details</summary><p className="mt-1">{report?.repeatEnabled ? "Repeat mode active: scans resume automatically after each verified close." : "Single-entry mode: pauses after each entry."} Leaving this page does not stop the bot.</p></details>
                   {billing?.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                     <p className="mt-2 font-mono text-[11px] font-bold text-amber-300">
                       Free Trial resets in {formatCooldown(billing.plan.trialCooldownUntil)}

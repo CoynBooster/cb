@@ -313,4 +313,46 @@ test("Accepted demo flatten verifies post-close /positions readback and determin
   const revSig = evaluateDeterministicM1Signal(completedReversalCandles, "RANGE_MEAN_REVERSION", { isReEntry: true, atr: 1.0 });
   assert.equal(revSig?.side, "BUY");
   assert.equal(revSig?.setupType, "COMPLETED_REVERSAL");
+
+  // 4. BabyPips session toggles and 24-Hour bypass
+  const asian06Utc = Date.UTC(2026, 11, 23, 6, 0, 0); // 08:00 SAST (Sydney + Tokyo open, London closed)
+  const pausedLondonOnly = evaluateMarketRegime({
+    spreadPoints: 20,
+    maxSpreadPoints: 120,
+    atr: 1.5,
+    baselineAtr: 1.5,
+    adx: 30,
+    timestampUtcMs: asian06Utc,
+    enforceSessionWindow: true,
+    trade24Hours: false,
+    enabledBabyPipsSessions: ["LONDON", "NEW_YORK"],
+  });
+  assert.equal(pausedLondonOnly.allowNewEntries, false);
+  assert.equal(pausedLondonOnly.regime, "PAUSED_SESSION");
+
+  const allowedTokyo = evaluateMarketRegime({
+    spreadPoints: 20,
+    maxSpreadPoints: 120,
+    atr: 1.5,
+    baselineAtr: 1.5,
+    adx: 30,
+    timestampUtcMs: asian06Utc,
+    enforceSessionWindow: true,
+    trade24Hours: false,
+    enabledBabyPipsSessions: ["TOKYO"],
+  });
+  assert.equal(allowedTokyo.allowNewEntries, true);
+
+  const allowed24h = evaluateMarketRegime({
+    spreadPoints: 20,
+    maxSpreadPoints: 120,
+    atr: 1.5,
+    baselineAtr: 1.5,
+    adx: 30,
+    timestampUtcMs: asian06Utc,
+    enforceSessionWindow: true,
+    trade24Hours: true,
+    enabledBabyPipsSessions: [],
+  });
+  assert.equal(allowed24h.allowNewEntries, true);
 });

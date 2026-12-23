@@ -211,6 +211,28 @@ export async function runTickwireWorkerCycle(
   const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
   const floatingPnl = acct.equity - acct.balance;
   const realizedPnl = acct.balance - startingBalance;
+  const sessionNetPnl = acct.equity - startingBalance;
+
+  // 1b. Session Profit Target (auto-flattens and stops when reached)
+  if (session.profitTargetUsd > 0 && sessionNetPnl >= session.profitTargetUsd) {
+    const flatten = await flattenAllDemoPositions(env, `target-${Math.floor(nowMs / 1000)}`, fetcher, true);
+    const reason = `Session profit target hit (+$${sessionNetPnl.toFixed(2)} >= $${session.profitTargetUsd.toFixed(2)}). ${flatten.message}`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        running: false,
+        startingBalance,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: reason,
+        lastReason: reason,
+      }),
+      env,
+    );
+    await recordTickwireEvent(pool, null, "worker", "TARGET_HIT", reason, undefined, env);
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "VAULT_FLATTENED", summary: reason };
+  }
 
   const vaultState: ProfitVaultState = {
     startingBalance,
@@ -303,7 +325,7 @@ export async function runTickwireWorkerCycle(
     }
   }
 
-  // 5. Regime Gatekeeper (enforce SAST/UTC session window, live spread, ATR spike)
+  // 5. Regime Gatekeeper (enforce BabyPips sessions or 24h mode, live spread, ATR spike)
   const maxSpreadPoints = session.symbol.startsWith("BTC") ? 400 : 120;
   const regime = evaluateMarketRegime({
     spreadPoints,
@@ -313,6 +335,10 @@ export async function runTickwireWorkerCycle(
     adx,
     timestampUtcMs: nowMs,
     enforceSessionWindow: true,
+    trade24Hours: Boolean(session.trade24Hours),
+    enabledBabyPipsSessions: Array.isArray(session.enabledSessions)
+      ? session.enabledSessions
+      : ["LONDON", "NEW_YORK"],
   });
 
   if (!regime.allowNewEntries) {
