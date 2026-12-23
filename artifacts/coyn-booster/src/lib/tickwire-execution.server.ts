@@ -28,6 +28,7 @@ export interface TickwireAccountSnapshot {
   equity: number;
   margin: number;
   freeMargin: number;
+  leverage?: number;
 }
 
 export interface TickwirePosition {
@@ -58,6 +59,7 @@ export interface TickwireSymbolSpec {
   digits: number;
   point: number;
   stopsLevel: number;
+  contractSize?: number;
 }
 
 export interface TickwireCurrentPrice {
@@ -500,12 +502,13 @@ export async function fetchDemoSymbolSpec(
   const digits = Number.isInteger(s.digits) ? Number(s.digits) : 2;
   const point = typeof s.point === "number" && s.point > 0 ? s.point : Math.pow(10, -digits);
   const stopsLevel = typeof s.stopsLevel === "number" && s.stopsLevel >= 0 ? s.stopsLevel : 0;
+  const contractSize = typeof s.contractSize === "number" && s.contractSize > 0 ? s.contractSize : undefined;
   if (!Number.isFinite(minVolume) || minVolume <= 0 || !Number.isFinite(maxVolume) || !Number.isFinite(volumeStep)) {
     return { ok: false, message: `Symbol specification for ${symbol} is incomplete.` };
   }
   return {
     ok: true,
-    spec: { symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel },
+    spec: { symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel, contractSize },
   };
 }
 

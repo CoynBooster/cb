@@ -18,6 +18,7 @@ import { tradingAiStatus, validateContext, analyzeTradingContext } from "./tradi
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
 import {
+  fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
   flattenAllDemoPositions,
   getTickwireExecutionConfigStatus,
@@ -269,9 +270,34 @@ export async function siteApi(request: Request): Promise<Response> {
         if (!sym || !/^[A-Za-z0-9._\-\s]{2,32}$/.test(sym)) {
           return json({ ok: false, error: "Invalid symbol" }, 400);
         }
-        const specRes = await fetchDemoSymbolSpec(process.env, sym);
+        const [specRes, priceRes, recRes] = await Promise.all([
+          fetchDemoSymbolSpec(process.env, sym),
+          fetchDemoCurrentPrice(process.env, sym),
+          reconcileDemoAccount(process.env),
+        ]);
+        const fallbackContractSize = sym.toUpperCase().startsWith("XAU")
+          ? 100
+          : sym.toUpperCase().startsWith("BTC") || sym.toUpperCase().startsWith("ETH")
+            ? 1
+            : sym.toUpperCase().startsWith("US") || sym.toUpperCase().startsWith("NAS")
+              ? 1
+              : 100_000;
+        const leverage = recRes.ok && recRes.account?.leverage ? recRes.account.leverage : 500;
+        const currency = recRes.ok && recRes.account?.currency ? recRes.account.currency : "USD";
         if (!specRes.ok) {
-          return json({ ok: false, symbol: sym, minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, message: specRes.message });
+          return json({
+            ok: false,
+            symbol: sym,
+            minVolume: 0.01,
+            maxVolume: 100,
+            volumeStep: 0.01,
+            contractSize: fallbackContractSize,
+            bid: priceRes.ok ? priceRes.price.bid : 0,
+            ask: priceRes.ok ? priceRes.price.ask : 0,
+            leverage,
+            currency,
+            message: specRes.message,
+          });
         }
         return json({
           ok: true,
@@ -280,7 +306,25 @@ export async function siteApi(request: Request): Promise<Response> {
           maxVolume: specRes.spec.maxVolume,
           volumeStep: specRes.spec.volumeStep,
           digits: specRes.spec.digits,
+          point: specRes.spec.point,
+          contractSize: specRes.spec.contractSize ?? fallbackContractSize,
+          bid: priceRes.ok ? priceRes.price.bid : 0,
+          ask: priceRes.ok ? priceRes.price.ask : 0,
+          spreadPrice: priceRes.ok ? priceRes.price.spreadPrice : 0,
+          leverage,
+          currency,
         });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/close-all" && request.method === "POST") {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const flatten = await flattenAllDemoPositions(process.env, `manual-closeall-${Date.now()}`, fetch, true);
+        const msg = `Close All Trades requested: ${flatten.message}`;
+        await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg);
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          lastSignalSummary: msg,
+          lastReason: msg,
+        }));
+        return json({ ok: flatten.ok, message: flatten.message, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -339,7 +383,46 @@ export async function siteApi(request: Request): Promise<Response> {
           }
           return Object.keys(out).length > 0 ? out : undefined;
         };
-        const pairLots = sanitizePairLots(body.pairLots) ?? current.pairLots ?? { [current.symbol || "XAUUSD"]: current.maxLotSize || 0.01 };
+        const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean }> | undefined => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            if (!validSym(sym) || !v || typeof v !== "object") continue;
+            const obj = v as Record<string, unknown>;
+            const lot = Number(obj.lot);
+            const orders = Number(obj.orders);
+            if (Number.isFinite(lot) && lot >= 0.001 && lot <= 500) {
+              out[sym] = {
+                lot: Number(lot.toFixed(4)),
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
+                enabled: obj.enabled !== false,
+              };
+            }
+          }
+          return Object.keys(out).length > 0 ? out : undefined;
+        };
+        const pairConfig = sanitizePairConfig(body.pairConfig) ?? current.pairConfig;
+        const pairLots = sanitizePairLots(body.pairLots) ?? (pairConfig ? Object.fromEntries(Object.entries(pairConfig).map(([k, v]) => [k, v.lot])) : current.pairLots) ?? { [current.symbol || "XAUUSD"]: current.maxLotSize || 0.01 };
+        const maxTotalOpenOrders = Number.isFinite(Number(body.maxTotalOpenOrders)) && Number(body.maxTotalOpenOrders) >= 1
+          ? Math.min(20, Math.round(Number(body.maxTotalOpenOrders)))
+          : current.maxTotalOpenOrders || 6;
+        const maxTotalRiskUsd = Number.isFinite(Number(body.maxTotalRiskUsd)) && Number(body.maxTotalRiskUsd) >= 0
+          ? Math.round(Number(body.maxTotalRiskUsd) * 100) / 100
+          : current.maxTotalRiskUsd || 0;
+        const cooldownMinutes = Number.isFinite(Number(body.cooldownMinutes)) && Number(body.cooldownMinutes) >= 1
+          ? Math.min(120, Math.round(Number(body.cooldownMinutes)))
+          : current.cooldownMinutes || 5;
+        const dailyLossLimitUsd = Number.isFinite(Number(body.dailyLossLimitUsd)) && Number(body.dailyLossLimitUsd) >= 0
+          ? Math.round(Number(body.dailyLossLimitUsd) * 100) / 100
+          : current.dailyLossLimitUsd || 0;
+        const aiAutoManage = typeof body.aiAutoManage === "boolean" ? body.aiAutoManage : current.aiAutoManage !== false;
+        const trailTrigger1R = Number.isFinite(Number(body.trailTrigger1R)) && Number(body.trailTrigger1R) >= 0.4
+          ? Number(Number(body.trailTrigger1R).toFixed(2))
+          : current.trailTrigger1R || 1.0;
+        const trailTrigger2R = Number.isFinite(Number(body.trailTrigger2R)) && Number(body.trailTrigger2R) > trailTrigger1R
+          ? Number(Number(body.trailTrigger2R).toFixed(2))
+          : current.trailTrigger2R || 2.0;
         const riskMode = body.riskMode === "HIGH_RISK_BASKET" ? "HIGH_RISK_BASKET" : "LOW_RISK";
         const pairKeys = Object.keys(pairLots);
         const symbol =
@@ -379,7 +462,17 @@ export async function siteApi(request: Request): Promise<Response> {
           symbol,
           watchlist,
           pairLots,
+          pairConfig,
           maxLotSize,
+          maxTotalOpenOrders,
+          maxTotalRiskUsd,
+          cooldownMinutes,
+          cooldownUntil: null,
+          cooldownReason: null,
+          dailyLossLimitUsd,
+          aiAutoManage,
+          trailTrigger1R,
+          trailTrigger2R,
           profitTargetUsd,
           timezone,
           trade24Hours,
@@ -464,12 +557,59 @@ export async function siteApi(request: Request): Promise<Response> {
                 typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
             )
           : current.enabledSessions;
+        const pairConfig = (() => {
+          const raw = body.pairConfig;
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return current.pairConfig;
+          const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            if (!validSym(sym) || !v || typeof v !== "object") continue;
+            const obj = v as Record<string, unknown>;
+            const lot = Number(obj.lot);
+            const orders = Number(obj.orders);
+            if (Number.isFinite(lot) && lot >= 0.001 && lot <= 500) {
+              out[sym] = {
+                lot: Number(lot.toFixed(4)),
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
+                enabled: obj.enabled !== false,
+              };
+            }
+          }
+          return Object.keys(out).length > 0 ? out : current.pairConfig;
+        })();
+        const maxTotalOpenOrders = Number.isFinite(Number(body.maxTotalOpenOrders)) && Number(body.maxTotalOpenOrders) >= 1
+          ? Math.min(20, Math.round(Number(body.maxTotalOpenOrders)))
+          : current.maxTotalOpenOrders;
+        const maxTotalRiskUsd = Number.isFinite(Number(body.maxTotalRiskUsd)) && Number(body.maxTotalRiskUsd) >= 0
+          ? Math.round(Number(body.maxTotalRiskUsd) * 100) / 100
+          : current.maxTotalRiskUsd;
+        const cooldownMinutes = Number.isFinite(Number(body.cooldownMinutes)) && Number(body.cooldownMinutes) >= 1
+          ? Math.min(120, Math.round(Number(body.cooldownMinutes)))
+          : current.cooldownMinutes;
+        const dailyLossLimitUsd = Number.isFinite(Number(body.dailyLossLimitUsd)) && Number(body.dailyLossLimitUsd) >= 0
+          ? Math.round(Number(body.dailyLossLimitUsd) * 100) / 100
+          : current.dailyLossLimitUsd;
+        const aiAutoManage = typeof body.aiAutoManage === "boolean" ? body.aiAutoManage : current.aiAutoManage;
+        const trailTrigger1R = Number.isFinite(Number(body.trailTrigger1R)) && Number(body.trailTrigger1R) >= 0.4
+          ? Number(Number(body.trailTrigger1R).toFixed(2))
+          : current.trailTrigger1R;
+        const trailTrigger2R = Number.isFinite(Number(body.trailTrigger2R)) && Number(body.trailTrigger2R) > (trailTrigger1R || 1.0)
+          ? Number(Number(body.trailTrigger2R).toFixed(2))
+          : current.trailTrigger2R;
         const saved = await updateTickwireSession(database(), owner, () => ({
           riskMode,
           symbol,
           watchlist,
           pairLots,
+          pairConfig,
           maxLotSize,
+          maxTotalOpenOrders,
+          maxTotalRiskUsd,
+          cooldownMinutes,
+          dailyLossLimitUsd,
+          aiAutoManage,
+          trailTrigger1R,
+          trailTrigger2R,
           profitTargetUsd,
           timezone,
           trade24Hours,

@@ -8,7 +8,7 @@ import {
   HOME_TIMEZONES,
   type BabyPipsSessionId,
 } from "../../lib/babypips-timezones";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -366,9 +366,31 @@ export function MemberWorkspace({
     } catch {}
     return { XAUUSD: 0.01 };
   });
+  const [pairConfig, setPairConfig] = useState<Record<string, { lot: number; orders: number; enabled: boolean }>>(() => {
+    try {
+      const saved = window.localStorage.getItem(`cb-pair-cfg-v1:${user.id}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return { XAUUSD: { lot: 0.01, orders: 1, enabled: true } };
+  });
+  const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
   const [pairDraftLot, setPairDraftLot] = useState<string>("0.01");
+  const [pairDraftOrders, setPairDraftOrders] = useState<string>("1");
   const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number; volumeStep: number; loading: boolean } | null>(null);
+  const [maxTotalOpenOrders, setMaxTotalOpenOrders] = useState<string>("6");
+  const [maxTotalRiskUsd, setMaxTotalRiskUsd] = useState<string>("15");
+  const [cooldownMinutes, setCooldownMinutes] = useState<string>("5");
+  const [dailyLossLimitUsd, setDailyLossLimitUsd] = useState<string>("30");
+  const [aiAutoManage, setAiAutoManage] = useState<boolean>(true);
+  const [trailTrigger1R, setTrailTrigger1R] = useState<string>("1.0");
+  const [trailTrigger2R, setTrailTrigger2R] = useState<string>("2.0");
+  const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
   const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
@@ -650,6 +672,17 @@ export function MemberWorkspace({
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
+        if (data.session.pairConfig && typeof data.session.pairConfig === "object" && Object.keys(data.session.pairConfig).length > 0) {
+          setPairConfig(data.session.pairConfig);
+          try { window.localStorage.setItem(`cb-pair-cfg-v1:${user.id}`, JSON.stringify(data.session.pairConfig)); } catch {}
+        }
+        if (typeof data.session.maxTotalOpenOrders === "number") setMaxTotalOpenOrders(String(data.session.maxTotalOpenOrders));
+        if (typeof data.session.maxTotalRiskUsd === "number" && data.session.maxTotalRiskUsd > 0) setMaxTotalRiskUsd(String(data.session.maxTotalRiskUsd));
+        if (typeof data.session.cooldownMinutes === "number") setCooldownMinutes(String(data.session.cooldownMinutes));
+        if (typeof data.session.dailyLossLimitUsd === "number" && data.session.dailyLossLimitUsd > 0) setDailyLossLimitUsd(String(data.session.dailyLossLimitUsd));
+        if (typeof data.session.aiAutoManage === "boolean") setAiAutoManage(data.session.aiAutoManage);
+        if (typeof data.session.trailTrigger1R === "number") setTrailTrigger1R(String(data.session.trailTrigger1R));
+        if (typeof data.session.trailTrigger2R === "number") setTrailTrigger2R(String(data.session.trailTrigger2R));
         if (data.session.pairLots && typeof data.session.pairLots === "object" && Object.keys(data.session.pairLots).length > 0) {
           setPairLots(data.session.pairLots);
           try { window.localStorage.setItem(`cb-pair-lots-v1:${user.id}`, JSON.stringify(data.session.pairLots)); } catch {}
@@ -831,6 +864,14 @@ export function MemberWorkspace({
         const data = await r.json();
         const minVol = typeof data.minVolume === "number" && data.minVolume > 0 ? data.minVolume : 0.01;
         const step = typeof data.volumeStep === "number" && data.volumeStep > 0 ? data.volumeStep : 0.01;
+        const price = Number(data.ask || data.bid || 0);
+        const contractSize = Number(data.contractSize || 100);
+        const leverage = Number(data.leverage || 500);
+        const point = Number(data.point || 0.01);
+        setPairSpecs((prev) => ({
+          ...prev,
+          [cleaned]: { minVolume: minVol, contractSize, price, leverage, point },
+        }));
         setDetectedSpec({ symbol: cleaned, minVolume: minVol, volumeStep: step, loading: false });
         setPairDraftLot(String(minVol));
       } catch {
@@ -838,6 +879,33 @@ export function MemberWorkspace({
       }
     },
     [preview, ownerAccess],
+  );
+
+  const persistPairConfig = useCallback(
+    (nextCfg: Record<string, { lot: number; orders: number; enabled: boolean }>) => {
+      setPairConfig(nextCfg);
+      const nextLots: Record<string, number> = {};
+      for (const [k, v] of Object.entries(nextCfg)) nextLots[k] = v.lot;
+      setPairLots(nextLots);
+      const keys = Object.keys(nextCfg);
+      const enabledKeys = Object.entries(nextCfg).filter(([, v]) => v.enabled).map(([k]) => k);
+      if (enabledKeys.length > 1) setAiAutoManage(true);
+      if (keys[0]) updateSymbol(keys[0]);
+      setMultiSymbols(keys.slice(1));
+      try {
+        window.localStorage.setItem(`cb-pair-cfg-v1:${user.id}`, JSON.stringify(nextCfg));
+        window.localStorage.setItem(`cb-pair-lots-v1:${user.id}`, JSON.stringify(nextLots));
+      } catch {}
+      void saveTickwirePrefs({
+        symbol: enabledKeys[0] || keys[0] || symbol,
+        watchlist: enabledKeys.length > 0 ? enabledKeys : keys,
+        pairLots: nextLots,
+        pairConfig: nextCfg,
+        aiAutoManage: enabledKeys.length > 1 ? true : aiAutoManage,
+        maxLotSize: keys[0] ? nextCfg[keys[0]].lot : lotSize,
+      });
+    },
+    [user.id, symbol, lotSize, aiAutoManage, saveTickwirePrefs],
   );
 
   const persistPairLots = useCallback(
@@ -859,6 +927,49 @@ export function MemberWorkspace({
     [user.id, symbol, lotSize, saveTickwirePrefs],
   );
 
+  const previewRows = useMemo(() => {
+    return Object.entries(pairConfig)
+      .filter(([, cfg]) => cfg.enabled)
+      .map(([sym, cfg]) => {
+        const sp = pairSpecs[sym];
+        const upper = sym.toUpperCase();
+        const contractSize =
+          sp?.contractSize ??
+          (upper.startsWith("XAU") ? 100 : upper.startsWith("BTC") || upper.startsWith("ETH") || upper.startsWith("US") || upper.startsWith("NAS") ? 1 : 100_000);
+        const price =
+          sp?.price && sp.price > 0
+            ? sp.price
+            : upper.startsWith("XAU")
+              ? 3600
+              : upper.startsWith("BTC")
+                ? 95000
+                : upper.startsWith("US") || upper.startsWith("NAS")
+                  ? 21000
+                  : 1.08;
+        const leverage = sp?.leverage && sp.leverage > 0 ? sp.leverage : 500;
+        const slDist = upper.startsWith("XAU") ? 3.0 : upper.startsWith("BTC") ? 150 : upper.startsWith("US") || upper.startsWith("NAS") ? 25 : 0.0012;
+        const tpDist = slDist * 2.5;
+        const margin = (cfg.orders * cfg.lot * contractSize * price) / leverage;
+        const estLoss = cfg.orders * cfg.lot * contractSize * slDist;
+        const estWin = cfg.orders * cfg.lot * contractSize * tpDist;
+        return { sym, lot: cfg.lot, orders: cfg.orders, margin, estLoss, estWin };
+      });
+  }, [pairConfig, pairSpecs]);
+
+  const previewTotals = useMemo(
+    () =>
+      previewRows.reduce(
+        (acc, r) => ({
+          totalOrders: acc.totalOrders + r.orders,
+          totalMargin: acc.totalMargin + r.margin,
+          totalLoss: acc.totalLoss + r.estLoss,
+          totalWin: acc.totalWin + r.estWin,
+        }),
+        { totalOrders: 0, totalMargin: 0, totalLoss: 0, totalWin: 0 },
+      ),
+    [previewRows],
+  );
+
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
       setWorkerNotice("Layout preview. No action was sent.");
@@ -869,11 +980,31 @@ export function MemberWorkspace({
     try {
       if (tickwireReady) {
         const endpoint = kind === "session" ? "/owner/tickwire-engine/start" : "/owner/tickwire-engine/stop";
-        const activePairs = Object.keys(pairLots).length > 0 ? pairLots : { [symbol || "XAUUSD"]: Math.max(0.01, Number(lotDraft) || lotSize || 0.01) };
-        const pairKeys = Object.keys(activePairs);
+        const enabledEntries = Object.entries(pairConfig).filter(([, v]) => v.enabled);
+        const activeConfig = enabledEntries.length > 0 ? pairConfig : { [symbol || "XAUUSD"]: { lot: Math.max(0.01, Number(lotDraft) || lotSize || 0.01), orders: 1, enabled: true } };
+        const activePairs: Record<string, number> = {};
+        for (const [k, v] of Object.entries(activeConfig)) activePairs[k] = v.lot;
+        const pairKeys = Object.entries(activeConfig).filter(([, v]) => v.enabled).map(([k]) => k);
         const parsedLot = activePairs[pairKeys[0]] ?? Math.max(0.01, Number(lotDraft) || lotSize || 0.01);
         const parsedTarget = Math.max(0, Number(profitTargetInput) || 0);
-        if (kind === "session" && parsedTarget > 0) setTargetLocked(true);
+        const parsedMaxRisk = Math.max(0, Number(maxTotalRiskUsd) || 0);
+        const parsedMaxOpen = Math.max(1, Math.min(20, Math.round(Number(maxTotalOpenOrders) || 6)));
+        const parsedCooldown = Math.max(1, Math.min(120, Math.round(Number(cooldownMinutes) || 5)));
+        const parsedDailyLimit = Math.max(0, Number(dailyLossLimitUsd) || 0);
+        const parsed1R = Math.max(0.4, Number(trailTrigger1R) || 1.0);
+        const parsed2R = Math.max(parsed1R + 0.5, Number(trailTrigger2R) || 2.0);
+        if (kind === "session") {
+          const liveEquity = Number(displayedSnapshot?.equity ?? displayedSnapshot?.balance ?? 0);
+          if (liveEquity > 0 && previewTotals.totalMargin > liveEquity * 0.9) {
+            setWorkerNotice(`Blocked Start: estimated margin ($${previewTotals.totalMargin.toFixed(2)}) exceeds available equity ($${liveEquity.toFixed(2)}). Lower lot sizes or orders.`);
+            return;
+          }
+          if (parsedMaxRisk > 0 && previewTotals.totalLoss > parsedMaxRisk * 1.05) {
+            setWorkerNotice(`Blocked Start: estimated combined SL risk ($${previewTotals.totalLoss.toFixed(2)}) exceeds your Max Risk ($${parsedMaxRisk.toFixed(2)}).`);
+            return;
+          }
+          if (parsedTarget > 0) setTargetLocked(true);
+        }
         const r = await memberFetch(api(endpoint), {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -883,6 +1014,14 @@ export function MemberWorkspace({
                   symbol: pairKeys[0] || symbol,
                   watchlist: pairKeys,
                   pairLots: activePairs,
+                  pairConfig: activeConfig,
+                  maxTotalOpenOrders: parsedMaxOpen,
+                  maxTotalRiskUsd: parsedMaxRisk,
+                  cooldownMinutes: parsedCooldown,
+                  dailyLossLimitUsd: parsedDailyLimit,
+                  aiAutoManage,
+                  trailTrigger1R: parsed1R,
+                  trailTrigger2R: parsed2R,
                   riskMode: riskProfile === "high" ? "HIGH_RISK_BASKET" : "LOW_RISK",
                   maxLotSize: parsedLot,
                   profitTargetUsd: parsedTarget,
@@ -1449,39 +1588,16 @@ export function MemberWorkspace({
                     </span>
                   </div>
 
-                  {/* Trading Pairs with Per-Pair Lot Size + Automatic Broker Minimum Lot Detection */}
+                  {/* Trading Pairs: Search-only add (no chips row), Per-Pair ON/OFF + Lot + Orders + Broker Min Lot Detection */}
                   <div className="mt-4 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-white">Trading Pairs</span>
                       <span className="text-[10px] text-zinc-400">
-                        {botRunning ? "Locked while running" : "Auto-detects broker min lot"}
+                        {botRunning ? "Locked while running" : "Search & add pairs below"}
                       </span>
                     </div>
 
-                    {/* Quick-pick chips for the exact requested pairs (XAUUSD, BTCUSD, USTEC, EURUSD) */}
-                    {!botRunning && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {["XAUUSD", "BTCUSD", "USTEC", "EURUSD"].map((quickSym) => (
-                          <button
-                            key={quickSym}
-                            type="button"
-                            onClick={() => {
-                              setPairDraftSymbol(quickSym);
-                              void detectBrokerMinLot(quickSym);
-                            }}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                              pairDraftSymbol === quickSym
-                                ? "border-red-500 bg-red-600/25 text-white"
-                                : "border-white/10 bg-black/60 text-zinc-300 hover:border-white/25"
-                            }`}
-                          >
-                            {quickSym}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Enter symbol + Lot Size + Add */}
+                    {/* Search box + Lot + Orders + Add (NO pair chips row above) */}
                     {!botRunning && (
                       <div className="space-y-2">
                         <input
@@ -1491,24 +1607,38 @@ export function MemberWorkspace({
                           onBlur={() => {
                             if (pairDraftSymbol.trim().length >= 2) void detectBrokerMinLot(pairDraftSymbol);
                           }}
-                          placeholder="Enter symbol (e.g., XAUUSD, BTCUSD, USTEC, EURUSD)"
+                          placeholder="Search symbol to add (e.g., XAUUSD, BTCUSD, USTEC, EURUSD)"
                           className="h-10 w-full rounded-xl border border-white/10 bg-black/75 px-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
                         />
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-zinc-300">Lot Size:</span>
-                          <input
-                            type="number"
-                            min="0.001"
-                            step="0.01"
-                            value={pairDraftLot}
-                            onChange={(e) => setPairDraftLot(e.target.value)}
-                            className="h-9 w-24 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
-                          />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                            <span>Lot:</span>
+                            <input
+                              type="number"
+                              min="0.001"
+                              step="0.01"
+                              value={pairDraftLot}
+                              onChange={(e) => setPairDraftLot(e.target.value)}
+                              className="h-9 w-20 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                            <span>Orders:</span>
+                            <input
+                              type="number"
+                              min="1"
+                              max="6"
+                              step="1"
+                              value={pairDraftOrders}
+                              onChange={(e) => setPairDraftOrders(e.target.value)}
+                              className="h-9 w-16 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500"
+                            />
+                          </label>
                           {detectedSpec && (
                             <span className="text-[10px] text-emerald-300">
                               {detectedSpec.loading
-                                ? `Checking ${detectedSpec.symbol} min lot...`
-                                : `Broker min: ${detectedSpec.minVolume}`}
+                                ? `Checking ${detectedSpec.symbol}...`
+                                : `Min lot: ${detectedSpec.minVolume}`}
                             </span>
                           )}
                         </div>
@@ -1521,59 +1651,237 @@ export function MemberWorkspace({
                             const rawLot = Number(pairDraftLot);
                             const minAllowed = detectedSpec && detectedSpec.symbol === sym ? detectedSpec.minVolume : 0.001;
                             const finalLot = Number((Number.isFinite(rawLot) && rawLot >= minAllowed ? rawLot : Math.max(0.01, minAllowed)).toFixed(4));
-                            persistPairLots({ ...pairLots, [sym]: finalLot });
+                            const finalOrders = Math.max(1, Math.min(6, Math.round(Number(pairDraftOrders) || 1)));
+                            persistPairConfig({ ...pairConfig, [sym]: { lot: finalLot, orders: finalOrders, enabled: true } });
+                            void detectBrokerMinLot(sym);
                             setPairDraftSymbol("");
+                            setPairDraftOrders("1");
                             setDetectedSpec(null);
                           }}
                           className="h-9 w-full rounded-xl border border-white/15 bg-white/[0.06] text-xs font-bold text-white transition hover:border-red-500/60 hover:bg-red-600/20 disabled:opacity-40"
                         >
-                          Add
+                          Add Pair
                         </button>
                       </div>
                     )}
 
-                    {/* Locked Active Trading Pairs List (each pair with its own Lot Size + Remove) */}
+                    {/* Per-Pair Settings List: ON/OFF, Symbol, Lot, Orders, Remove */}
                     <div className="space-y-1.5 pt-1">
-                      {Object.entries(pairLots).map(([pairName, pairLot]) => (
+                      {Object.entries(pairConfig).map(([pairName, cfg]) => (
                         <div
                           key={pairName}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/70 px-3 py-2"
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                            cfg.enabled ? "border-white/10 bg-black/70" : "border-white/5 bg-black/35 opacity-60"
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-xs font-extrabold text-white">{pairName}</span>
-                            <span className="text-[11px] text-zinc-400">Lot:</span>
+                          <div className="flex items-center gap-2">
                             <input
-                              type="number"
-                              min="0.001"
-                              step="0.01"
+                              type="checkbox"
                               disabled={botRunning}
-                              value={pairLot}
-                              onChange={(e) => {
-                                const v = Number(e.target.value);
-                                if (Number.isFinite(v) && v >= 0.001) {
-                                  persistPairLots({ ...pairLots, [pairName]: Number(v.toFixed(4)) });
-                                }
-                              }}
-                              className="h-7 w-20 rounded-lg border border-white/15 bg-black px-2 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
+                              checked={cfg.enabled}
+                              onChange={(e) =>
+                                persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, enabled: e.target.checked } })
+                              }
+                              className="accent-red-500"
+                              aria-label={`Toggle ${pairName}`}
                             />
+                            <span className="text-xs font-extrabold text-white">{pairName}</span>
                           </div>
-                          {!botRunning && Object.keys(pairLots).length > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Remove ${pairName}`}
-                              onClick={() => {
-                                const next = { ...pairLots };
-                                delete next[pairName];
-                                persistPairLots(next);
-                              }}
-                              className="px-1.5 text-sm font-bold text-red-400 hover:text-red-300"
-                            >
-                              ×
-                            </button>
-                          )}
+                          <div className="flex items-center gap-2">
+                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                              <span>Lot</span>
+                              <input
+                                type="number"
+                                min="0.001"
+                                step="0.01"
+                                disabled={botRunning}
+                                value={cfg.lot}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value);
+                                  if (Number.isFinite(v) && v >= 0.001) {
+                                    persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: Number(v.toFixed(4)) } });
+                                  }
+                                }}
+                                className="h-7 w-16 rounded-lg border border-white/15 bg-black px-1.5 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
+                              />
+                            </label>
+                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                              <span>Ord</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="6"
+                                step="1"
+                                disabled={botRunning}
+                                value={cfg.orders}
+                                onChange={(e) => {
+                                  const v = Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1)));
+                                  persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, orders: v } });
+                                }}
+                                className="h-7 w-12 rounded-lg border border-white/15 bg-black px-1.5 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
+                              />
+                            </label>
+                            {!botRunning && Object.keys(pairConfig).length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Remove ${pairName}`}
+                                onClick={() => {
+                                  const next = { ...pairConfig };
+                                  delete next[pairName];
+                                  persistPairConfig(next);
+                                }}
+                                className="px-1 text-sm font-bold text-red-400 hover:text-red-300"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
+
+                    {/* Global Risk & Cooldown Limits + AI Auto Manage + R-Trail Triggers */}
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Max Total Open Orders</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="20"
+                          disabled={botRunning}
+                          value={maxTotalOpenOrders}
+                          onChange={(e) => setMaxTotalOpenOrders(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ maxTotalOpenOrders: Math.max(1, Math.round(Number(maxTotalOpenOrders) || 6)) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Basket Cap Risk ({currencyBadge(displayedSnapshot?.currency)})</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          disabled={botRunning}
+                          value={maxTotalRiskUsd}
+                          onChange={(e) => setMaxTotalRiskUsd(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ maxTotalRiskUsd: Math.max(0, Number(maxTotalRiskUsd) || 0) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Loss Cooldown (min)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="120"
+                          disabled={botRunning}
+                          value={cooldownMinutes}
+                          onChange={(e) => setCooldownMinutes(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ cooldownMinutes: Math.max(1, Math.round(Number(cooldownMinutes) || 5)) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Daily Loss Limit ({currencyBadge(displayedSnapshot?.currency)})</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          disabled={botRunning}
+                          value={dailyLossLimitUsd}
+                          onChange={(e) => setDailyLossLimitUsd(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ dailyLossLimitUsd: Math.max(0, Number(dailyLossLimitUsd) || 0) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+
+                    {/* AI Auto Manage ON/OFF + Editable +1R / +2R Trail Triggers */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                      <div>
+                        <p className="text-[11px] font-bold text-white">AI Auto Manage</p>
+                        <p className="text-[10px] text-zinc-400">
+                          May skip/reduce on high spread; hard cap &amp; SL stay ON even if OFF.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={botRunning}
+                        onClick={() => {
+                          const next = !aiAutoManage;
+                          setAiAutoManage(next);
+                          void saveTickwirePrefs({ aiAutoManage: next });
+                        }}
+                        className={`rounded-full border px-3 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                          aiAutoManage
+                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                            : "border-white/15 bg-black/60 text-zinc-400"
+                        }`}
+                      >
+                        {aiAutoManage ? "ON" : "OFF"}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Trail Breakeven (+R)</span>
+                        <input
+                          type="number"
+                          min="0.5"
+                          max="3"
+                          step="0.1"
+                          disabled={botRunning}
+                          value={trailTrigger1R}
+                          onChange={(e) => setTrailTrigger1R(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ trailTrigger1R: Math.max(0.5, Number(trailTrigger1R) || 1.0) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
+                        <span>Trail Lock +1R (+R)</span>
+                        <input
+                          type="number"
+                          min="1.2"
+                          max="6"
+                          step="0.1"
+                          disabled={botRunning}
+                          value={trailTrigger2R}
+                          onChange={(e) => setTrailTrigger2R(e.target.value)}
+                          onBlur={() => void saveTickwirePrefs({ trailTrigger2R: Math.max(1.2, Number(trailTrigger2R) || 2.0) })}
+                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Pre-Start Margin / Loss / Win Preview */}
+                    {previewRows.length > 0 && (
+                      <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/65 p-2.5 text-[11px]">
+                        <div className="flex items-center justify-between font-bold text-zinc-200">
+                          <span>Pre-Start Risk &amp; Margin Preview</span>
+                          <span className="font-mono text-[10px] text-zinc-400">{previewTotals.totalOrders} ord total</span>
+                        </div>
+                        {previewRows.map((r) => (
+                          <div key={r.sym} className="flex items-center justify-between font-mono text-[10px] text-zinc-300">
+                            <span>{r.sym} ({r.orders}×{r.lot})</span>
+                            <span>
+                              Mgn ${r.margin.toFixed(1)} · <span className="text-red-300">-${r.estLoss.toFixed(1)}</span> /{" "}
+                              <span className="text-emerald-300">+${r.estWin.toFixed(1)}</span>
+                            </span>
+                          </div>
+                        ))}
+                        <div className="flex items-center justify-between border-t border-white/10 pt-1 font-mono text-[11px] font-bold">
+                          <span className="text-white">Total</span>
+                          <span>
+                            Mgn ${previewTotals.totalMargin.toFixed(2)} ·{" "}
+                            <span className="text-red-300">-${previewTotals.totalLoss.toFixed(2)}</span> /{" "}
+                            <span className="text-emerald-300">+${previewTotals.totalWin.toFixed(2)}</span>
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-zinc-500">
+                          Spread and slippage can make actual loss larger than estimated.
+                        </p>
+                      </div>
+                    )}
 
                     <datalist id="cb-symbols-datalist">
                       {["XAUUSD", "BTCUSD", "USTEC", "EURUSD", ...SEARCHABLE_SYMBOLS.map((s) => s.symbol)].map((s) => (
@@ -1934,6 +2242,29 @@ export function MemberWorkspace({
                       {workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Bot Stopped"}
                     </button>
                   </div>
+
+                  {/* Close All Trades Emergency / Manual Action */}
+                  {tickwireReady && (
+                    <button
+                      type="button"
+                      disabled={closeAllBusy || preview}
+                      onClick={async () => {
+                        if (preview) return;
+                        setCloseAllBusy(true);
+                        try {
+                          const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
+                          const d = await r.json().catch(() => ({}));
+                          setWorkerNotice(d.message || "Close all trades command sent.");
+                          void refreshTickwire();
+                        } finally {
+                          setCloseAllBusy(false);
+                        }
+                      }}
+                      className="mt-2 h-9 w-full rounded-xl border border-amber-500/45 bg-amber-500/15 text-xs font-extrabold uppercase tracking-wider text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+                    >
+                      {closeAllBusy ? "Closing All Trades..." : "Close All Trades"}
+                    </button>
+                  )}
 
                   {/* Quick Trading Logs & HD Profit Goal Certificate Bar */}
                   <div className="mt-3 grid grid-cols-2 gap-2">

@@ -404,6 +404,87 @@ export async function runTickwireWorkerCycle(
     }
   }
 
+  // 1e. Daily Loss Limit & Basket Hard-Cap Auto-Close + Editable Cooldown (bot NEVER sits stuck rejecting orders)
+  const utcDayNow = new Date(nowMs).toISOString().slice(0, 10);
+  const dailyLossLimitUsd = typeof session.dailyLossLimitUsd === "number" && session.dailyLossLimitUsd > 0 ? session.dailyLossLimitUsd : 0;
+  const currentDayLossUsd = session.dailyLossUtcDay === utcDayNow ? Number(session.dailyRealizedLossUsd || 0) : 0;
+  const basketLossNowUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
+  const policyCapPct = session.riskMode === "HIGH_RISK_BASKET" ? 0.02 : 0.01;
+  const configuredMaxRisk =
+    typeof session.maxTotalRiskUsd === "number" && session.maxTotalRiskUsd > 0
+      ? session.maxTotalRiskUsd
+      : Math.max(1, acct.equity) * policyCapPct;
+
+  if (dailyLossLimitUsd > 0 && currentDayLossUsd >= dailyLossLimitUsd) {
+    const reason = `Daily loss limit reached (${acct.currency} ${currentDayLossUsd.toFixed(2)} / ${dailyLossLimitUsd.toFixed(2)}). Trading locked until next UTC day.`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        running: false,
+        dailyLockedUntilUtcDay: utcDayNow,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: reason,
+        lastReason: reason,
+      }),
+      env,
+    );
+    await recordTickwireEvent(pool, null, "worker", "DAILY_LOSS_LOCK", reason, undefined, env);
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "VAULT_FLATTENED", summary: reason };
+  }
+
+  if (reconciled.positions.length > 0 && basketLossNowUsd >= configuredMaxRisk) {
+    const flatten = await flattenAllDemoPositions(env, `capclose-${Math.floor(nowMs / 1000)}`, fetcher, true);
+    const nextDayLoss = Number((currentDayLossUsd + basketLossNowUsd).toFixed(2));
+    const cooldownMins = Math.max(1, Math.min(120, Number(session.cooldownMinutes || 5)));
+    const hitDaily = dailyLossLimitUsd > 0 && nextDayLoss >= dailyLossLimitUsd;
+    const cooldownUntilIso = hitDaily ? null : new Date(nowMs + cooldownMins * 60_000).toISOString();
+    const capMsg = hitDaily
+      ? `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)}). Closed all positions (${flatten.message}) & hit daily loss limit (${nextDayLoss.toFixed(2)}/${dailyLossLimitUsd.toFixed(2)}). Stopped for today.`
+      : `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)} >= ${configuredMaxRisk.toFixed(2)}). Closed losing basket (${flatten.message}). Cooling down for ${cooldownMins}m before resuming.`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        running: !hitDaily,
+        dailyRealizedLossUsd: nextDayLoss,
+        dailyLossUtcDay: utcDayNow,
+        dailyLockedUntilUtcDay: hitDaily ? utcDayNow : null,
+        cooldownUntil: cooldownUntilIso,
+        cooldownReason: capMsg,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: capMsg,
+        lastReason: capMsg,
+      }),
+      env,
+    );
+    await recordTickwireEvent(pool, null, "worker", "BASKET_CAP_CLOSED", capMsg, undefined, env);
+    if (hitDaily) {
+      await releaseTickwireLease(pool, workerId, env).catch(() => {});
+      return { status: "VAULT_FLATTENED", summary: capMsg };
+    }
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, capMsg, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary: capMsg };
+  }
+
+  // Active post-loss cooldown check (resumes automatically once timer expires)
+  const cooldownUntilMs = session.cooldownUntil ? Date.parse(session.cooldownUntil) : NaN;
+  if (Number.isFinite(cooldownUntilMs) && nowMs < cooldownUntilMs) {
+    const secsLeft = Math.max(1, Math.ceil((cooldownUntilMs - nowMs) / 1000));
+    const mins = Math.floor(secsLeft / 60);
+    const secs = secsLeft % 60;
+    const summary = `Cooldown active (${mins}m ${String(secs).padStart(2, "0")}s left): ${session.cooldownReason || "Pausing after loss cap."}`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }),
+      env,
+    );
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary };
+  }
+
   const vaultState: ProfitVaultState = {
     startingBalance,
     closedBalance: acct.balance,
@@ -458,10 +539,16 @@ export async function runTickwireWorkerCycle(
     // Default safely when tables are absent in unit tests
   }
 
-  const pairLotKeys = Object.keys(session.pairLots || {});
+  // Only scan ENABLED pairs from pairConfig (or pairLots/watchlist fallback)
+  const enabledConfigKeys = session.pairConfig
+    ? Object.entries(session.pairConfig)
+        .filter(([, cfg]) => cfg && cfg.enabled !== false)
+        .map(([k]) => k)
+    : [];
+  const pairLotKeys = enabledConfigKeys.length > 0 ? enabledConfigKeys : Object.keys(session.pairLots || {});
   const scanSymbols = Array.from(
     new Set(
-      [...pairLotKeys, session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])]
+      [...pairLotKeys, ...(enabledConfigKeys.length === 0 ? [session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])] : [])]
         .filter((s): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim()))
         .map((s) => s.trim()),
     ),
@@ -485,16 +572,17 @@ export async function runTickwireWorkerCycle(
     council: PlaybookCouncilSummary | null;
   };
 
-  const scanned: CandidateScan[] = [];
-  for (const sym of scanSymbols) {
-    const [candleRes, m5Res, m15Res, specRes, priceRes] = await Promise.all([
-      fetchDemoCandles(env, sym, "1m", 50, fetcher),
-      fetchDemoCandles(env, sym, "5m", 50, fetcher),
-      fetchDemoCandles(env, sym, "15m", 40, fetcher),
-      fetchDemoSymbolSpec(env, sym, fetcher),
-      fetchDemoCurrentPrice(env, sym, fetcher),
-    ]);
-    if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) continue;
+  // Scan all enabled pairs in PARALLEL for fast multi-pair reaction
+  const scanResults = await Promise.all(
+    scanSymbols.map(async (sym): Promise<CandidateScan | null> => {
+      const [candleRes, m5Res, m15Res, specRes, priceRes] = await Promise.all([
+        fetchDemoCandles(env, sym, "1m", 50, fetcher),
+        fetchDemoCandles(env, sym, "5m", 50, fetcher),
+        fetchDemoCandles(env, sym, "15m", 40, fetcher),
+        fetchDemoSymbolSpec(env, sym, fetcher),
+        fetchDemoCurrentPrice(env, sym, fetcher),
+      ]);
+      if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) return null;
 
     const candles = candleRes.candles;
     const spec = specRes.spec;
@@ -549,40 +637,39 @@ export async function runTickwireWorkerCycle(
         continue;
       }
 
-      // 4b. Account-Currency Money Trailing:
-      // - Profit >= 1.50 currency: immediately lock Breakeven + buffer
-      // - Profit >= 3.00 currency: lock 60% of live profit
-      // - Profit >= 8.00 currency (impulse surge): lock 75% right behind Bid/Ask so spikes never give back!
+      // 4b. Protective R-Multiple Trailing Stop (strictly monotonic — SL NEVER moves further away!):
+      // - At +1R (editable trailTrigger1R): move SL to entry + spread/cost buffer (breakeven + costs)
+      // - At +2R (editable trailTrigger2R): lock +1R
+      // - Beyond +2R: trail behind M1 structure / ATR (1.2x ATR)
       const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
       const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
-      if (pos.profit >= 1.5 && favorableMove > minBrokerGap) {
+      const initialRiskDist = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.5, minBrokerGap * 1.5);
+      const trigger1R = typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4 ? session.trailTrigger1R : 1.0;
+      const trigger2R = typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R ? session.trailTrigger2R : 2.0;
+      const currentR = favorableMove / Math.max(initialRiskDist, 1e-9);
+      if (pos.profit > 0 && favorableMove > minBrokerGap && currentR >= trigger1R) {
         let targetSl: number | null = null;
         let trailLabel = "";
-        if (pos.profit >= 8.0) {
-          const lockMove = favorableMove * 0.75;
+        if (currentR >= trigger2R) {
+          const lock1RPrice = side === "BUY" ? pos.openPrice + initialRiskDist : pos.openPrice - initialRiskDist;
+          const structureTrailPrice =
+            side === "BUY"
+              ? Math.max(lock1RPrice, pos.currentPrice - Math.max(atr * 1.2, minBrokerGap))
+              : Math.min(lock1RPrice, pos.currentPrice + Math.max(atr * 1.2, minBrokerGap));
           targetSl = roundToDigits(
             side === "BUY"
-              ? Math.min(pos.currentPrice - minBrokerGap, pos.openPrice + lockMove)
-              : Math.max(pos.currentPrice + minBrokerGap, pos.openPrice - lockMove),
+              ? Math.min(pos.currentPrice - minBrokerGap, structureTrailPrice)
+              : Math.max(pos.currentPrice + minBrokerGap, structureTrailPrice),
             spec.digits,
           );
-          trailLabel = `Impulse profit locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
-        } else if (pos.profit >= 3.0) {
-          const lockMove = favorableMove * 0.6;
-          targetSl = roundToDigits(
-            side === "BUY"
-              ? Math.min(pos.currentPrice - minBrokerGap, pos.openPrice + lockMove)
-              : Math.max(pos.currentPrice + minBrokerGap, pos.openPrice - lockMove),
-            spec.digits,
-          );
-          trailLabel = `Locked 60% profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+          trailLabel = `Locked +${currentR.toFixed(1)}R profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
         } else {
-          const beOffset = Math.max(spreadPrice * 0.5, spec.point * 15);
+          const costBuffer = Math.max(spreadPrice * 1.1, spec.point * 15);
           targetSl = roundToDigits(
-            side === "BUY" ? pos.openPrice + beOffset : pos.openPrice - beOffset,
+            side === "BUY" ? pos.openPrice + costBuffer : pos.openPrice - costBuffer,
             spec.digits,
           );
-          trailLabel = `Breakeven locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+          trailLabel = `+${trigger1R}R Breakeven + costs locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
         }
 
         const improves =
@@ -594,7 +681,7 @@ export async function runTickwireWorkerCycle(
             pos.id,
             targetSl,
             pos.takeProfit,
-            `cb-ctrail-${pos.id}-${Math.floor(nowMs / 10000)}`,
+            `cb-rtrail-${pos.id}-${Math.floor(nowMs / 10000)}`,
             fetcher,
           );
           if (trailRes.ok) {
@@ -659,23 +746,25 @@ export async function runTickwireWorkerCycle(
       }
     }
 
-    scanned.push({
-      symbol: sym,
-      candles,
-      spec,
-      atr,
-      adx,
-      spreadPrice,
-      spreadPoints,
-      priceOk: priceRes.ok,
-      bid: priceRes.ok ? priceRes.price.bid : candles[candles.length - 1].close,
-      ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
-      regime,
-      signal,
-      zoneInvalidationPrice,
-      council,
-    });
-  }
+      return {
+        symbol: sym,
+        candles,
+        spec,
+        atr,
+        adx,
+        spreadPrice,
+        spreadPoints,
+        priceOk: priceRes.ok,
+        bid: priceRes.ok ? priceRes.price.bid : candles[candles.length - 1].close,
+        ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
+        regime,
+        signal,
+        zoneInvalidationPrice,
+        council,
+      };
+    }),
+  );
+  const scanned = scanResults.filter((item): item is CandidateScan => item !== null);
 
   if (scanned.length === 0) {
     const summary = `Market data unavailable for ${scanSymbols.join(", ")}; holding without new orders.`;
@@ -774,12 +863,18 @@ export async function runTickwireWorkerCycle(
     : entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
-  // Per-pair lot sizing with automatic broker minVolume enforcement (works for Forex, Gold, Crypto, Indices & Synthetics)
-  const pairConfiguredLot =
-    session.pairLots && typeof session.pairLots[chosenSymbol] === "number" && session.pairLots[chosenSymbol] > 0
-      ? session.pairLots[chosenSymbol]
-      : session.maxLotSize || spec.minVolume;
-  const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, pairConfiguredLot));
+  // Per-pair lot & order config + AI Auto Manage (can reduce orders/lots on high spread/vol, NEVER exceeds user limits)
+  const pairEntry = session.pairConfig?.[chosenSymbol];
+  const basePairLot =
+    pairEntry && pairEntry.lot > 0
+      ? pairEntry.lot
+      : session.pairLots && typeof session.pairLots[chosenSymbol] === "number" && session.pairLots[chosenSymbol] > 0
+        ? session.pairLots[chosenSymbol]
+        : session.maxLotSize || spec.minVolume;
+  const aiActive = session.aiAutoManage !== false;
+  const elevatedVol = spreadPrice > atr * 0.35;
+  const aiAdjustedLot = aiActive && elevatedVol ? Math.max(spec.minVolume, basePairLot * 0.75) : basePairLot;
+  const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, aiAdjustedLot));
   const stepDecimals = Math.max(2, Math.min(4, (String(spec.volumeStep).split(".")[1] || "").length));
   const volume = Math.max(
     spec.minVolume,
@@ -794,17 +889,29 @@ export async function runTickwireWorkerCycle(
     return { status: "IDLE", summary: "Stopped by operator before order dispatch." };
   }
 
-  // Initial entry on this symbol opens ALL configured basket orders (1–6); same-direction re-entries open 1–3 max
+  // Respect per-pair order count (default 1) AND global maxTotalOpenOrders across all pairs
   const openOnChosen = reconciled.positions.filter((p) => p.symbol === chosenSymbol);
   const isReEntryNow = openOnChosen.length > 0;
+  const globalMaxOpen = Math.max(1, Math.min(20, Number(session.maxTotalOpenOrders || adminMaxOrders || 6)));
+  const remainingGlobalSlots = Math.max(0, globalMaxOpen - reconciled.positions.length);
+  if (remainingGlobalSlots <= 0) {
+    const summary = `Skipped ${chosenSymbol}: total open orders (${reconciled.positions.length}/${globalMaxOpen}) reached global limit.`;
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "ORDER_BLOCKED", summary };
+  }
+  const pairConfiguredOrders = pairEntry && pairEntry.orders >= 1 ? Math.min(6, Math.round(pairEntry.orders)) : 1;
   const allowBasket = session.riskMode === "HIGH_RISK_BASKET" || executionMode === "hft_tick";
-  const targetTickets = !allowBasket
-    ? 1
-    : isReEntryNow
-      ? Math.min(3, Math.max(1, adminMaxOrders - openOnChosen.length))
-      : Math.min(6, adminMaxOrders);
-  if (isReEntryNow && openOnChosen.length >= Math.max(2, adminMaxOrders)) {
-    const summary = `${chosenSymbol}: max active basket (${openOnChosen.length}/${adminMaxOrders}) reached; trailing open profit.`;
+  const rawTickets = pairEntry
+    ? pairConfiguredOrders
+    : !allowBasket
+      ? 1
+      : isReEntryNow
+        ? Math.min(3, Math.max(1, adminMaxOrders - openOnChosen.length))
+        : Math.min(6, adminMaxOrders);
+  const aiCappedTickets = aiActive && elevatedVol ? 1 : rawTickets;
+  const targetTickets = Math.max(1, Math.min(remainingGlobalSlots, aiCappedTickets));
+  if (isReEntryNow && openOnChosen.length >= Math.max(pairConfiguredOrders, allowBasket ? 2 : 1)) {
+    const summary = `Skipped ${chosenSymbol}: max pair orders (${openOnChosen.length}) active; trailing open profit.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
