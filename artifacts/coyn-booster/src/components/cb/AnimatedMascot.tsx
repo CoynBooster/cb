@@ -61,7 +61,11 @@ export function AnimatedMascot({
           ? "cb-mascot-clap"
           : "cb-mascot-power";
 
-  const showCoins = variant === "home" || variant === "signup" || variant === "signup-success";
+  const showCoins =
+    variant === "home" ||
+    variant === "signup" ||
+    variant === "signup-success" ||
+    variant === "workspace";
 
   return (
     <div className={`relative inline-flex flex-col items-center select-none ${className}`}>
@@ -142,16 +146,12 @@ export function AnimatedMascot({
           className="cb-aura-pulse pointer-events-none absolute inset-2 rounded-full bg-radial from-red-500/45 via-red-600/15 to-transparent blur-2xl"
         />
 
-        {/* Unlimited falling & rolling red coins */}
+        {/* Unlimited falling & rolling coins matching the exact new Coyn Booster logo */}
         {showCoins && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-visible">
             {COINS.map((coin) => (
-              <img
+              <span
                 key={coin.id}
-                src={`${import.meta.env.BASE_URL}coyn-booster-face-coin.png`}
-                alt=""
-                width={coin.size}
-                height={coin.size}
                 style={{
                   position: "absolute",
                   left: coin.left,
@@ -164,8 +164,14 @@ export function AnimatedMascot({
                   animationTimingFunction: "cubic-bezier(0.22, 0.61, 0.36, 1)",
                   animationIterationCount: "infinite",
                 }}
-                className="object-contain drop-shadow-[0_4px_10px_rgba(239,68,68,0.75)]"
-              />
+                className="inline-flex items-center justify-center rounded-full border border-red-400/75 bg-gradient-to-br from-red-950 via-black to-red-900 p-0.5 shadow-[0_4px_12px_rgba(239,68,68,0.85)]"
+              >
+                <img
+                  src={`${import.meta.env.BASE_URL}coyn-booster-mascot.png`}
+                  alt=""
+                  className="h-full w-full rounded-full object-contain"
+                />
+              </span>
             ))}
           </div>
         )}
@@ -175,6 +181,46 @@ export function AnimatedMascot({
           alt="Coyn Booster Mascot"
           className={`relative z-10 object-contain ${mascotSize} ${animClass}`}
         />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Big rolling metallic Coyn Booster coin wheel rendered softly behind the Bot section background.
+ */
+export function RollingCoinBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-2xl"
+    >
+      <style>{`
+        @keyframes cbBigCoinWheel {
+          0% { transform: translate(-50%, -50%) rotate(0deg); }
+          100% { transform: translate(-50%, -50%) rotate(360deg); }
+        }
+        @keyframes cbBigCoinWheelReverse {
+          0% { transform: translate(-50%, -50%) rotate(360deg); }
+          100% { transform: translate(-50%, -50%) rotate(0deg); }
+        }
+        .cb-big-coin-wheel { animation: cbBigCoinWheel 28s linear infinite; }
+        .cb-big-coin-ring { animation: cbBigCoinWheelReverse 42s linear infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .cb-big-coin-wheel, .cb-big-coin-ring { animation: none !important; }
+        }
+      `}</style>
+      {/* Outer notched metallic ring rolling slowly */}
+      <div className="cb-big-coin-ring absolute left-1/2 top-1/2 h-[390px] w-[390px] rounded-full border-[3px] border-dashed border-red-500/20 opacity-70" />
+      {/* Big rolling Coyn Booster coin wheel */}
+      <div className="cb-big-coin-wheel absolute left-1/2 top-1/2 flex h-[320px] w-[320px] items-center justify-center rounded-full border-2 border-red-500/25 bg-radial from-red-900/20 via-red-950/10 to-transparent shadow-[inset_0_0_60px_rgba(239,68,68,0.16)]">
+        <div className="flex h-[250px] w-[250px] items-center justify-center rounded-full border border-red-400/20 bg-black/25">
+          <img
+            src={`${import.meta.env.BASE_URL}coyn-booster-mascot.png`}
+            alt=""
+            className="h-44 w-44 object-contain opacity-[0.14] drop-shadow-[0_0_30px_rgba(239,68,68,0.4)]"
+          />
+        </div>
       </div>
     </div>
   );

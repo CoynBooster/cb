@@ -374,12 +374,29 @@ export async function runTickwireWorkerCycle(
     const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
     const spreadPoints = Math.round(spreadPrice / spec.point);
 
-    // 4. Two-Stage Trailing Protection (1.0R Breakeven + 1.4R ATR Trail — never chokes winners for $0.12)
+    // 4. Two-Stage Trailing Protection + Anti-Giveback "Market Misbehaving" Smart SL Tightening
+    const latestBarForTrail = candles[candles.length - 1];
+    const prevBarForTrail = candles[candles.length - 2];
+    const volSpike = atr / Math.max(baselineAtr, 1e-9) > 1.8;
+    const latestBody = Math.abs(latestBarForTrail.close - latestBarForTrail.open);
+    const upperWick = latestBarForTrail.high - Math.max(latestBarForTrail.open, latestBarForTrail.close);
+    const lowerWick = Math.min(latestBarForTrail.open, latestBarForTrail.close) - latestBarForTrail.low;
+
     for (const pos of reconciled.positions) {
       if (pos.symbol !== sym || pos.stopLoss === null) continue;
       const side = pos.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL";
       const initialRiskPrice = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.6);
-      const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 15000)}`;
+      const profitMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
+      const marketMisbehaving =
+        volSpike ||
+        (side === "BUY"
+          ? (latestBarForTrail.close < latestBarForTrail.open && upperWick > latestBody) ||
+            latestBarForTrail.close < prevBarForTrail.low
+          : (latestBarForTrail.close > latestBarForTrail.open && lowerWick > latestBody) ||
+            latestBarForTrail.close > prevBarForTrail.high);
+
+      const protectNow = marketMisbehaving && pos.profit > 0 && profitMove >= initialRiskPrice * 0.6;
+      const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 10000)}`;
       const trailRes = await modifyDemoPositionStopLoss(
         env,
         pos.id,
@@ -391,18 +408,21 @@ export async function runTickwireWorkerCycle(
           currentStopLoss: pos.stopLoss,
           spreadPrice,
           atrPrice: atr,
-          breakevenBufferPrice: initialRiskPrice,
+          breakevenBufferPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice,
           breakevenLockOffsetPrice: Math.max(atr * 0.15, spec.point * 15),
-          trailActivationPrice: initialRiskPrice * 1.4,
-          atrTrailMultiplier: 0.85,
-          minTrailDistancePrice: Math.max(atr * 0.5, spec.point * Math.max(spec.stopsLevel + 20, 40)),
+          trailActivationPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice * 1.4,
+          atrTrailMultiplier: protectNow ? 0.35 : 0.85,
+          minTrailDistancePrice: protectNow
+            ? Math.max(atr * 0.3, spec.point * Math.max(spec.stopsLevel + 15, 25))
+            : Math.max(atr * 0.5, spec.point * Math.max(spec.stopsLevel + 20, 40)),
         },
         pos.takeProfit,
         fetcher,
         true,
       );
       if (trailRes.modified) {
-        await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${trailRes.message}`, undefined, env);
+        const tag = protectNow ? "Market misbehaving — tightened SL closer to protect win" : trailRes.message;
+        await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${tag}`, undefined, env);
       }
     }
 
@@ -499,11 +519,16 @@ export async function runTickwireWorkerCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // 7. Compute hard SL + real 2.2R Take Profit from live bid/ask + broker-spec volume, reserve intent BEFORE sending
-  const { symbol: chosenSymbol, spec, atr, spreadPrice, regime, signal } = best;
+  // 7. Automatic dynamic R:R (1:2, 1:3, 1:4) based on live trend strength (ADX) & A+ setup score
+  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal } = best;
   const latestBar = best.candles[best.candles.length - 1];
   const slDist = Math.max(spreadPrice * 5, atr * 1.8, spec.point * Math.max(spec.stopsLevel + 200, 500));
-  const rewardMultiple = executionMode === "hft_tick" ? 2.0 : 2.2;
+  const rewardMultiple =
+    chosenAdx >= 35 && signal.score >= 88
+      ? 4.0
+      : chosenAdx >= 25 || signal.score >= 84
+        ? 3.0
+        : 2.0;
   const tpDist = slDist * rewardMultiple;
   const entryPrice = best.priceOk
     ? signal.side === "BUY"
@@ -566,7 +591,7 @@ export async function runTickwireWorkerCycle(
   );
 
   await finalizeTickwireIntent(pool, idempotencyKey, outcome.status, outcome.brokerOrderId ?? null, env);
-  const summary = `${chosenSymbol} ${signal.reason} (TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
+  const summary = `${chosenSymbol} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
 
   await updateTickwireSession(
     pool,

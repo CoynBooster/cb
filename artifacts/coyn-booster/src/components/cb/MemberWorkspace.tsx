@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { CBMark } from "./shared";
-import { AnimatedMascot } from "./AnimatedMascot";
+import { AnimatedMascot, RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
 import { CBSupportQuickActions } from "./SocialLinks";
 import { memberFetch } from "./SiteAuth";
@@ -1222,16 +1222,17 @@ export function MemberWorkspace({
                 <div
                   className={`mt-4 rounded-2xl border p-4 transition ${
                     botRunning
-                      ? "border-red-500/65 bg-red-950/25 shadow-[0_0_30px_-12px_rgba(239,68,68,0.55)]"
-                      : "border-red-500/35 bg-black/65"
+                      ? "relative overflow-hidden border-emerald-500/45 bg-emerald-950/15 shadow-[0_0_30px_-12px_rgba(16,185,129,0.45)]"
+                      : "relative overflow-hidden border-red-500/35 bg-black/65"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <RollingCoinBackdrop />
+                  <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="relative flex h-4 w-4 shrink-0" aria-hidden="true">
                         <span
                           className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                            botRunning ? "bg-red-400" : "bg-zinc-600"
+                            botRunning ? "bg-emerald-400" : "bg-red-500/50"
                           }`}
                         />
                         <span
