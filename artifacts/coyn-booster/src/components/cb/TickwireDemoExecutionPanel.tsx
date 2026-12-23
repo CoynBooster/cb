@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
 import { memberFetch } from "./SiteAuth";
-import {
-  BABYPIPS_DISPLAY_SESSIONS,
-  formatBabyPipsSessionHours,
-  HOME_TIMEZONES,
-  type BabyPipsSessionId,
-} from "../../lib/babypips-timezones";
+import type { BabyPipsSessionId } from "../../lib/babypips-timezones";
 
 type EngineConfig = {
   readOnlyKeyConfigured: boolean;
@@ -282,176 +277,21 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         </div>
       )}
 
-      <div className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Symbol</span>
-          <select
-            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
-            value={symbol}
-            disabled={busy || session?.running}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSymbol(v);
-              void savePreferences({ symbol: v });
-            }}
-          >
-            {symbols.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Risk Profile</span>
-          <select
-            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
-            value={riskMode}
-            disabled={busy || session?.running}
-            onChange={(e) => {
-              const v = e.target.value as "LOW_RISK" | "HIGH_RISK_BASKET";
-              setRiskMode(v);
-              void savePreferences({ riskMode: v });
-            }}
-          >
-            <option value="LOW_RISK">Low Risk (no stacking)</option>
-            <option value="HIGH_RISK_BASKET">High Risk Basket</option>
-          </select>
-        </label>
-        <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Lot Size (min 0.01)</span>
-          <input
-            type="number"
-            min="0.01"
-            step="0.01"
-            value={maxLotSize}
-            disabled={busy || session?.running}
-            onChange={(e) => setMaxLotSize(e.target.value)}
-            onBlur={() => {
-              const n = Number(maxLotSize);
-              if (Number.isFinite(n) && n >= 0.01) {
-                const clean = Math.round(n * 100) / 100;
-                setMaxLotSize(String(clean));
-                void savePreferences({ maxLotSize: clean });
-              }
-            }}
-            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
-          />
-        </label>
-        <label className="space-y-1 text-xs text-zinc-300">
-          <span className="font-semibold text-white">Profit Target ($, 0 = off)</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={profitTargetUsd}
-            disabled={busy}
-            onChange={(e) => setProfitTargetUsd(e.target.value)}
-            onBlur={() => {
-              const n = Number(profitTargetUsd);
-              if (Number.isFinite(n) && n >= 0) {
-                const clean = Math.round(n * 100) / 100;
-                setProfitTargetUsd(String(clean));
-                void savePreferences({ profitTargetUsd: clean });
-              }
-            }}
-            className="h-10 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-xs font-semibold text-white"
-          />
-        </label>
-      </div>
-
-      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-bold text-white">Trading Hours (BabyPips.com Sessions)</p>
-            <p className="text-[11px] text-zinc-400">
-              Select your home timezone, turn on 24 Hours to trade anytime, or toggle individual sessions ON/OFF.
-            </p>
+      {/* Compact read-only summary — personal trading settings are edited on /home */}
+      {session && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-zinc-300">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span><strong className="text-white">Symbol:</strong> {session.symbol}</span>
+            <span><strong className="text-white">Risk:</strong> {session.riskMode === "HIGH_RISK_BASKET" ? "High Risk" : "Low Risk"}</span>
+            <span><strong className="text-white">Lot:</strong> {session.maxLotSize}</span>
+            <span><strong className="text-white">Target:</strong> {session.profitTargetUsd > 0 ? `$${session.profitTargetUsd}` : "Off"}</span>
+            <span><strong className="text-white">Hours:</strong> {session.trade24Hours ? "24 Hours" : session.enabledSessions.join(", ") || "None"}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Home Timezone"
-              value={timezone}
-              disabled={busy}
-              onChange={(e) => {
-                const nextTz = e.target.value;
-                setTimezone(nextTz);
-                void savePreferences({ timezone: nextTz });
-              }}
-              className="h-8 rounded-full border border-white/15 bg-zinc-950 px-3 text-[11px] font-semibold text-zinc-200"
-            >
-              {HOME_TIMEZONES.map((tz) => (
-                <option key={tz.id} value={tz.id}>
-                  {tz.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const next = !trade24Hours;
-                setTrade24Hours(next);
-                void savePreferences({ trade24Hours: next });
-              }}
-              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
-                trade24Hours
-                  ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
-                  : "border-white/15 bg-zinc-900 text-zinc-300 hover:border-white/30"
-              }`}
-            >
-              24 Hours: {trade24Hours ? "ON" : "OFF"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const all: BabyPipsSessionId[] = ["SYDNEY", "TOKYO", "LONDON", "NEW_YORK"];
-                setTrade24Hours(false);
-                setEnabledSessions(all);
-                void savePreferences({ trade24Hours: false, enabledSessions: all });
-              }}
-              className="rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-white/30"
-            >
-              All 4 On
-            </button>
-          </div>
+          <a href="/home" className="font-bold text-red-400 hover:text-red-300">
+            Edit on /home →
+          </a>
         </div>
-
-        <div className={`grid gap-2 sm:grid-cols-4 ${trade24Hours ? "opacity-55" : ""}`}>
-          {BABYPIPS_DISPLAY_SESSIONS.map((s) => {
-            const on = enabledSessions.includes(s.id);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const next = on
-                    ? enabledSessions.filter((id) => id !== s.id)
-                    : [...enabledSessions, s.id];
-                  setTrade24Hours(false);
-                  setEnabledSessions(next);
-                  void savePreferences({ trade24Hours: false, enabledSessions: next });
-                }}
-                className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                  on && !trade24Hours
-                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
-                    : "border-white/10 bg-zinc-950/70 text-zinc-400 hover:border-white/25"
-                }`}
-              >
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span>{s.label}</span>
-                  <span>{trade24Hours ? "24H" : on ? "ON" : "OFF"}</span>
-                </div>
-                <p className="mt-0.5 text-[10px] text-zinc-400">
-                  {formatBabyPipsSessionHours(s, timezone)}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-200">
         <input

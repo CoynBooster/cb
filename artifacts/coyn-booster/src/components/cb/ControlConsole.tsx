@@ -278,24 +278,12 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
 
           <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
             <div>
-              <h3 className="text-base font-bold text-white">Trade Defaults &amp; Currency Profit Targets</h3>
+              <h3 className="text-base font-bold text-white">Admin Risk &amp; Execution Guardrails</h3>
               <p className="mt-1 text-xs text-zinc-400">
-                Set the starting lot size, max simultaneous orders, high-lot risk pop-up threshold, and target profit per account currency (e.g. USD $5.80, ZAR R105, INR ₹490, NGN ₦9,200). Saved values stay active until you edit and save again.
+                Global admin limits only. Each trader sets their own Symbol, Lot Size, Profit Target (in their own account currency), Home Timezone, and Trading Hours on their /home Bot dashboard.
               </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
-                <span>Default Starting Lot</span>
-                <input
-                  type="number"
-                  min="0.01"
-                  max="5"
-                  step="0.01"
-                  value={policy.defaultLotSize}
-                  onChange={(e) => setPolicy((p) => ({ ...p, defaultLotSize: Number(e.target.value) || 0.01 }))}
-                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
-                />
-              </label>
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-semibold text-zinc-300">
                 <span>Max Simultaneous Orders (1–6)</span>
                 <input
@@ -313,7 +301,6 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 <input
                   type="number"
                   min="0.01"
-                  max="2"
                   step="0.01"
                   value={policy.highLotWarningThreshold}
                   onChange={(e) => setPolicy((p) => ({ ...p, highLotWarningThreshold: Number(e.target.value) || 0.05 }))}
@@ -321,32 +308,6 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 />
               </label>
             </div>
-            <div>
-              <p className="mb-2 text-xs font-semibold text-zinc-300">Target Profit by Account Currency (auto-converts unlisted currencies from USD)</p>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                {POLICY_CURRENCIES.map((code) => (
-                  <label key={code} className="grid gap-1 text-[11px] font-bold text-zinc-300">
-                    <span>{code}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      value={policy.currencyTargets[code] ?? 0}
-                      onChange={(e) =>
-                        setPolicy((p) => ({
-                          ...p,
-                          currencyTargets: { ...p.currencyTargets, [code]: Math.max(0, Number(e.target.value) || 0) },
-                        }))
-                      }
-                      className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
-                    />
-                  </label>
-                ))}
-              </div>
-            </div>
-            <p className="text-[11px] text-zinc-400">
-              Max Simultaneous Orders (1–6 active basket cap) and Execution Mode are sent to the updated Windows worker while keeping SL/TP, margin, and journal safety checks enforced.
-            </p>
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -354,9 +315,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 onClick={() => void saveTradePolicy()}
                 className="cw-primary"
               >
-                {policyBusy ? "Saving..." : "Save Trade Settings"}
+                {policyBusy ? "Saving..." : "Save Admin Guardrails"}
               </button>
-              <Link to="/home" className="cw-secondary">Open Robot Dashboard · Start / Stop</Link>
+              <Link to="/home" className="cw-secondary">Open /home Bot Controls →</Link>
             </div>
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
