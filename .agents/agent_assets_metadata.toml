@@ -56,3 +56,17 @@ mtime_ms = 1797967541911
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/f3ff2ad3-3ba8-4c41-8b37-c98e8a043180/37e3d655-ec9c-4688-b1c7-f964738c790a"
 storage_version_token = "1797967582308135"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "_T1RUokqllsSO7bT-vIFI"
+uri = "file://research/notes.md"
+type = "text"
+title = "HFT Review Notes"
+description = "Working research notes for the submitted trading videos, strategy PDFs, and staged demo plan."
+logical_id = "e3714af2-148a-46df-b6ad-0a5eb00c46e8"
+content_hash = "sha256:08f1259c41e506a7c4df9aa8130565a0bb8c925e6105894d72af90e46e11acb5"
+size = 3575
+mtime_ms = 1798063737283
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:9cfe35ba-d049-4c79-b221-f464abdd75fa/e3714af2-148a-46df-b6ad-0a5eb00c46e8/70e95677-66e6-4b1b-a51f-0474a6a7bcc5"
+storage_version_token = "1798063741356500"
+content_type = "text/markdown"
