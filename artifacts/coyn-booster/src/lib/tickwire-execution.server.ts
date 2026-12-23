@@ -114,10 +114,19 @@ export interface FlattenDemoResult {
   message: string;
 }
 
+export interface TickwirePendingOrder {
+  id: string;
+  symbol: string;
+  type: string;
+  openPrice: number;
+  timeMs: number;
+}
+
 export interface ReconcileDemoResult {
   ok: boolean;
   account: TickwireAccountSnapshot | null;
   positions: TickwirePosition[];
+  pendingOrders?: TickwirePendingOrder[];
   pendingOrderCount: number;
   message: string;
   errorCode?: string;
@@ -435,12 +444,35 @@ export async function reconcileDemoAccount(
     };
   });
 
+  const pendingOrders: TickwirePendingOrder[] = ordRes.body
+    .filter((raw): raw is Record<string, unknown> => Boolean(raw && typeof raw === "object"))
+    .map((item) => {
+      const rawTime = item.time ?? item.brokerTime ?? item.openTime;
+      const parsedMs =
+        typeof rawTime === "number"
+          ? rawTime > 1e12
+            ? rawTime
+            : rawTime * 1000
+          : typeof rawTime === "string"
+            ? Date.parse(rawTime)
+            : NaN;
+      return {
+        id: String(item.id ?? ""),
+        symbol: String(item.symbol ?? ""),
+        type: String(item.type ?? ""),
+        openPrice: Number(item.openPrice ?? 0),
+        timeMs: Number.isFinite(parsedMs) ? parsedMs : 0,
+      };
+    })
+    .filter((o) => o.id.length > 0 && o.symbol.length > 0);
+
   const pendingOrderCount = ordRes.body.length;
 
   return {
     ok: true,
     account: verified.account,
     positions,
+    pendingOrders,
     pendingOrderCount,
     message: `Reconciled Exness demo account: ${positions.length} open position(s), ${pendingOrderCount} pending order(s).`,
   };
@@ -848,7 +880,7 @@ export async function submitDemoOrder(
     ...(isStopOrder ? { openPrice: req.openPrice } : {}),
     stopLoss: req.stopLoss,
     ...(req.takeProfit ? { takeProfit: req.takeProfit } : {}),
-    comment: (req.comment || "COYN BOOSTER DEMO").slice(0, 31),
+    comment: (req.comment || "COYN BOOSTER 1.0").slice(0, 31),
   };
   const requestHash = hashTradeIntent(payload);
 
@@ -1031,6 +1063,38 @@ export async function modifyDemoPositionStopLoss(
     nextStopLoss: trail.nextStopLoss,
     stage: trail.stage,
     message: `${trail.reason} Updated SL to ${trail.nextStopLoss}.`,
+  };
+}
+
+export async function cancelPendingDemoOrder(
+  env: Env,
+  orderId: string,
+  idempotencyKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: boolean; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        actionType: "ORDER_CANCEL",
+        orderId,
+      }),
+    },
+    fetcher,
+  );
+  const disposition = classifyTickwireHttp(res.status, res.body);
+  return {
+    ok: res.ok && disposition === "ACKNOWLEDGED",
+    message: disposition === "ACKNOWLEDGED" ? `Cancelled pending order #${orderId}.` : `Cancel returned ${disposition}.`,
   };
 }
 

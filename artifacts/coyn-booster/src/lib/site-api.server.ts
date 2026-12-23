@@ -31,6 +31,7 @@ import {
   listTickwireEvents,
   listTickwireIntents,
   recordTickwireEvent,
+  resetTickwireStats,
   TICKWIRE_LEDGER_DDL,
   updateTickwireSession,
 } from "./tickwire-ledger.server";
@@ -209,11 +210,12 @@ export async function siteApi(request: Request): Promise<Response> {
         if (session.running && config.autonomousExecutionReady) {
           ensureTickwireWorkerLoop(database(), process.env);
         }
-        // Build Trading Logs summary (buys, sells, wins, losses) & Strategy Leaderboard from recorded events
+        // Honest trade summary: count unique executed trades, unique protected tickets, and target hits (never count repeated SL ticks as fake wins)
         let buys = 0;
         let sells = 0;
         let wins = 0;
         let losses = 0;
+        const trailedTickets = new Set<string>();
         const strategyCounts = new Map<string, number>();
         for (const ev of events) {
           const msg = String(ev.message || "");
@@ -229,8 +231,14 @@ export async function siteApi(request: Request): Promise<Response> {
                 }
               }
             }
-          } else if (ev.eventType === "TRAIL_SL_UPDATED" || ev.eventType === "TARGET_HIT") {
+          } else if (ev.eventType === "TARGET_HIT") {
             wins += 1;
+          } else if (ev.eventType === "TRAIL_SL_UPDATED") {
+            const ticket = msg.match(/#(\d+)/)?.[1];
+            if (ticket && !trailedTickets.has(ticket)) {
+              trailedTickets.add(ticket);
+              wins += 1;
+            }
           } else if (ev.eventType === "AUTO_GUARD_PROTECT" || ev.eventType === "PROFIT_VAULT_TRIGGER") {
             losses += 1;
           }
@@ -412,6 +420,18 @@ export async function siteApi(request: Request): Promise<Response> {
           trade24Hours,
           enabledSessions,
           windowsWorkerStoppedAck,
+        }));
+        return json({ ok: true, session: saved });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/reset-stats" && request.method === "POST") {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        await resetTickwireStats(database());
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          startingBalance: 0,
+          highWaterMark: 0,
+          protectedProfitFloor: 0,
+          lastSignalSummary: "Stats reset. Ready for a fresh session.",
+          lastReason: "Bot stats and trading logs cleared.",
         }));
         return json({ ok: true, session: saved });
       }
