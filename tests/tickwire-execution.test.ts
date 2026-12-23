@@ -86,7 +86,7 @@ test("Durable intent reservation blocks duplicates, conflicts, and unresolved un
   assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashA, true), "REPLAY");
   assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashB, false), "CONFLICT");
 
-  for (const table of ["cb_tickwire_sessions", "cb_tickwire_intents", "cb_tickwire_events"]) {
+  for (const table of ["cb_tickwire_account_sessions", "cb_tickwire_account_intents", "cb_tickwire_account_events"]) {
     assert.ok(TICKWIRE_LEDGER_DDL.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`));
     assert.ok(TICKWIRE_LEDGER_DDL.includes(`REVOKE ALL ON public.${table} FROM anon, authenticated`));
   }
