@@ -55,6 +55,7 @@ import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as ApiTestimonialReactionsRouteImport } from './routes/api/testimonial-reactions'
 import { Route as ApiTestimonialsRouteImport } from './routes/api/testimonials'
 import { Route as ApiTickwireStatusRouteImport } from './routes/api/tickwire-status'
+import { Route as ApiTickwireWebhookRouteImport } from './routes/api/tickwire-webhook'
 import { Route as ApiTrialStatusRouteImport } from './routes/api/trial-status'
 import { Route as LegalDisclaimerRouteImport } from './routes/legal/disclaimer'
 import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
@@ -296,6 +297,11 @@ const ApiTickwireStatusRoute = ApiTickwireStatusRouteImport.update({
   path: '/api/tickwire-status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTickwireWebhookRoute = ApiTickwireWebhookRouteImport.update({
+  id: '/api/tickwire-webhook',
+  path: '/api/tickwire-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTrialStatusRoute = ApiTrialStatusRouteImport.update({
   id: '/api/trial-status',
   path: '/api/trial-status',
@@ -393,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
   '/api/tickwire-status': typeof ApiTickwireStatusRoute
+  '/api/tickwire-webhook': typeof ApiTickwireWebhookRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -448,6 +455,7 @@ export interface FileRoutesByTo {
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
   '/api/tickwire-status': typeof ApiTickwireStatusRoute
+  '/api/tickwire-webhook': typeof ApiTickwireWebhookRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -507,6 +515,7 @@ export interface FileRoutesById {
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
   '/api/testimonials': typeof ApiTestimonialsRoute
   '/api/tickwire-status': typeof ApiTickwireStatusRoute
+  '/api/tickwire-webhook': typeof ApiTickwireWebhookRoute
   '/api/trial-status': typeof ApiTrialStatusRoute
   '/legal/disclaimer': typeof LegalDisclaimerRoute
   '/legal/privacy': typeof LegalPrivacyRoute
@@ -566,6 +575,7 @@ export interface FileRouteTypes {
     | '/api/testimonial-reactions'
     | '/api/testimonials'
     | '/api/tickwire-status'
+    | '/api/tickwire-webhook'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -621,6 +631,7 @@ export interface FileRouteTypes {
     | '/api/testimonial-reactions'
     | '/api/testimonials'
     | '/api/tickwire-status'
+    | '/api/tickwire-webhook'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -679,6 +690,7 @@ export interface FileRouteTypes {
     | '/api/testimonial-reactions'
     | '/api/testimonials'
     | '/api/tickwire-status'
+    | '/api/tickwire-webhook'
     | '/api/trial-status'
     | '/legal/disclaimer'
     | '/legal/privacy'
@@ -733,6 +745,7 @@ export interface RootRouteChildren {
   ApiTestimonialReactionsRoute: typeof ApiTestimonialReactionsRoute
   ApiTestimonialsRoute: typeof ApiTestimonialsRoute
   ApiTickwireStatusRoute: typeof ApiTickwireStatusRoute
+  ApiTickwireWebhookRoute: typeof ApiTickwireWebhookRoute
   ApiTrialStatusRoute: typeof ApiTrialStatusRoute
   LegalDisclaimerRoute: typeof LegalDisclaimerRoute
   LegalPrivacyRoute: typeof LegalPrivacyRoute
@@ -1065,6 +1078,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTickwireStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tickwire-webhook': {
+      id: '/api/tickwire-webhook'
+      path: '/api/tickwire-webhook'
+      fullPath: '/api/tickwire-webhook'
+      preLoaderRoute: typeof ApiTickwireWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/trial-status': {
       id: '/api/trial-status'
       path: '/api/trial-status'
@@ -1225,6 +1245,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTestimonialReactionsRoute: ApiTestimonialReactionsRoute,
   ApiTestimonialsRoute: ApiTestimonialsRoute,
   ApiTickwireStatusRoute: ApiTickwireStatusRoute,
+  ApiTickwireWebhookRoute: ApiTickwireWebhookRoute,
   ApiTrialStatusRoute: ApiTrialStatusRoute,
   LegalDisclaimerRoute: LegalDisclaimerRoute,
   LegalPrivacyRoute: LegalPrivacyRoute,

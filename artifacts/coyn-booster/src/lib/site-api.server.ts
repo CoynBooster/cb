@@ -17,6 +17,15 @@ import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
+import { getTickwireExecutionConfigStatus, reconcileDemoAccount } from "./tickwire-execution.server";
+import {
+  getTickwireSession,
+  listTickwireEvents,
+  listTickwireIntents,
+  recordTickwireEvent,
+  TICKWIRE_LEDGER_DDL,
+  updateTickwireSession,
+} from "./tickwire-ledger.server";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
 import { isVerifiedSiteOwner } from "./site-owners";
 import { supabaseProductionCa } from "./supabase-ca.server";
@@ -167,6 +176,61 @@ export async function siteApi(request: Request): Promise<Response> {
       if (path === "/api/cb/owner/tickwire-status" && request.method === "GET") {
         const status = await checkTickwireReadOnly(process.env);
         return json(status, status.state === "blocked" ? 502 : 200);
+      }
+      if (path === "/api/cb/owner/tickwire-engine" && request.method === "GET") {
+        const config = getTickwireExecutionConfigStatus(process.env);
+        if (!config.accountBindingConfigured) return json({ config, session: null, intents: [], events: [] });
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const [session, intents, events] = await Promise.all([
+          getTickwireSession(database(), owner),
+          listTickwireIntents(database(), owner, 15),
+          listTickwireEvents(database(), owner, 20),
+        ]);
+        return json({ config, session, intents, events });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/start" && request.method === "POST") {
+        return json({
+          error: "The persistent Tickwire execution worker is not implemented and accepted yet. Start remains disabled; adding a trading key does not enable it.",
+          errorCode: "EXECUTOR_NOT_ACCEPTED",
+        }, 409);
+      }
+      if (path === "/api/cb/owner/tickwire-engine/stop" && request.method === "POST") {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          running: false, killSwitchActive: true,
+          lastReason: "Local Tickwire entry block recorded. No broker close or Windows worker stop was sent.",
+        }));
+        await recordTickwireEvent(database(), owner, "owner", "LOCAL_STOP", saved.lastReason!);
+        return json({ session: saved });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/flatten" && request.method === "POST") {
+        await database().query(TICKWIRE_LEDGER_DDL);
+        // Disarm BEFORE any remote work. This unfinished release never sends
+        // a close and never reports a local latch as broker confirmation.
+        const message = "Tickwire entries are blocked locally. Remote Flatten All is not ready. No broker positions were closed; manage existing positions in MT5.";
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          running: false, killSwitchActive: true, lastReason: message,
+        }));
+        await recordTickwireEvent(database(), owner, "owner", "FLATTEN_UNAVAILABLE", message);
+        return json({ error: message, errorCode: "REMOTE_FLATTEN_UNAVAILABLE", session: saved }, 409);
+      }
+      if (path === "/api/cb/owner/tickwire-engine/reconcile" && request.method === "POST") {
+        const reconciled = await reconcileDemoAccount(process.env);
+        if (!reconciled.ok || !reconciled.account) {
+          return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
+        }
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          // A snapshot is evidence of current exposure only. It cannot resolve
+          // an uncertain historic order or establish realized-profit baselines.
+          lastReconciledAt: new Date().toISOString(),
+          lastReason: reconciled.message,
+        }));
+        await recordTickwireEvent(database(), owner, "owner", "RECONCILE", reconciled.message);
+        return json({ session: saved, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/reset-kill-switch" && request.method === "POST") {
+        return json({ error: "Manual unlocking is disabled until intent-level history reconciliation and daily-lock enforcement are accepted.", errorCode: "EXECUTOR_NOT_ACCEPTED" }, 409);
       }
       if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner, permanentOwner);
       if (path === "/api/cb/owner/monitor") {
