@@ -1,4 +1,4 @@
-# Latest owner acceptance specification — deterministic XAUUSD/BTCUSD scalper
+# Latest owner acceptance specification — deterministic multi-asset scalper
 
 This is a **requirements record**, not implemented strategy/prop features. The owner requested results and explicit OK after EACH stage, in this order:
 
@@ -12,7 +12,7 @@ This is a **requirements record**, not implemented strategy/prop features. The o
 
 ## Instruments/timeframes and library
 
-Gold XAUUSD and Bitcoin BTCUSD; exact broker symbols/contracts discovered separately. M1 entry / M5 context. Up to200 exact strategies (not200 correlated indicator copies); documented entries/exits, indicator formulas/initialization, candle completion, sessions/timezone, symbol/cost constraints, invalidation, version/source and parameters. Candidate groups:
+Gold XAUUSD, NASDAQ CFDs, and Bitcoin BTCUSD; exact broker symbols/contracts discovered separately. The research pipeline accepts canonical labels `XAUUSD`, `NASDAQ`, and `BTCUSD`; this does not validate broker aliases such as USTEC/NAS100/US100. M1 entry / M5 context. Up to200 exact strategies (not200 correlated indicator copies); documented entries/exits, indicator formulas/initialization, candle completion, sessions/timezone, symbol/cost constraints, invalidation, version/source and parameters. Candidate groups:
 
 1. Trend — EMA9/21, EMA20/50 pullback, EMA200, VWAP slope, Supertrend, ADX, Parabolic SAR, Hull MA, Ichimoku.
 2. Momentum — RSI, MACD, Stochastic, CCI, rate of change, impulse candles.
@@ -38,7 +38,7 @@ Every order has broker-valid swing/ATR SL. Risk <=0.5% equity per entry; aggrega
 
 ## Proof and holdouts
 
-Actual lawful bid/ask ticks: gold2015+, Bitcoin2017+. Broker settings + spread/slippage/delay/swap/commission; no fabricated ticks or borrowing gold contract/commission for Bitcoin. Build/develop through2021, validate2022–23, then freeze and run2024–26 once. Current year2026 incomplete as of request; label partial data, never claim complete final test early.
+Actual lawful bid/ask ticks: gold2015+, Bitcoin2017+, and NASDAQ coverage established from a lawful source before testing. Broker settings + spread/slippage/delay/swap/commission; no fabricated ticks or borrowing gold contract/commission for Bitcoin or NASDAQ. Build/develop through2021, validate2022–23, then freeze and run2024–26 once. Current year2026 incomplete as of request; label partial data, never claim complete final test early.
 
 Requested gates: profit factor>=1.2; mark-to-market max drawdown<15%; at least300 trades; positive net after costs and still positive with double slippage. Report win rate, net profit, DD, streak, average win/loss, fees and data coverage. If fail, say FAIL; no selection of only convenient years/assets. Per-symbol, per-mode and combined-portfolio results must be distinguished. Stage1 only has single-symbol simulation, not correlation-aware combined portfolio acceptance. Freeze final data/parameters; no repeated tuning on held-out2024–26. Synthetic unit tests do not establish any gate. Forward-demo broker calibration required before considering live funds.
 

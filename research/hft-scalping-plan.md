@@ -1,7 +1,7 @@
 # Advanced Multi-Asset Scalping — Evidence Review and Build Plan
 
-**Reviewed:** 2026-12-24  
-**Status:** Preliminary plan; no trading code or live settings changed  
+**Reviewed:** 2026-12-24
+**Status:** Preliminary plan; offline research-data support updated, but no trading code or live settings changed
 **Evidence boundary:** 12 submitted clips were reviewed at roughly 10-second intervals. The attached Gemini summary and local PDFs were cross-checked against visible examples and current project evidence. External web searches/fetches returned HTTP 402, so this version does not claim current web-source verification.
 
 ## 1. Video & Mechanics Audit Summary
@@ -63,7 +63,7 @@ No hidden self-stop: show the reason when the system blocks new exposure, keep e
 
 ## 5. Phased Implementation Checklist + Sandbox/Replay Simulator Test Plan
 
-The project’s existing mandatory order is **Stage 1 data/backtester → Stage 2 exact strategies → Stage 3 independent confluence → Stage 4 demo bot → Stage 5 prop section**, with an owner approval gate after each stage. The current Stage 1 evidence is incomplete, so later stages must not be represented as complete or activated.
+The project’s existing mandatory order is **Stage 1 data/backtester → Stage 2 exact strategies → Stage 3 independent confluence → Stage 4 demo bot → Stage 5 prop section**, with an owner approval gate after each stage. The current Stage 1 evidence is incomplete, so later stages must not be represented as complete or activated. The offline reader, simulator, and read-only MT5 exporter now accept `NASDAQ` as a canonical research label; this does not validate an exact broker alias or supply NASDAQ data.
 
 1. **Stage 1 — data and simulator:** add only datasets with lawful provenance and verified bid/ask timestamps. Review asset-specific symbol specs, commission, spread, slippage, financing, and calendar coverage. Extend the scenario model to XAUUSD, NASDAQ, and BTC only when each dataset/spec is available. Replay $5, $10, and $500 balances, including insufficient-minimum-lot, adverse spread/slippage, gaps, margin pressure, partial/unknown fills, and target-reaching cases. Preserve zero-trade and losing cases.
 2. **Stage 2 — exact rules:** turn a small candidate set into precise, versioned rules with source/page evidence and no discretionary terms. Compare break/retest, liquidity-sweep/structure-shift, and impulse/continuation candidates separately. Treat ICT/SMC labels as overlapping concepts, not independent votes. A spread/volatility/data-freshness gate is a safety filter, not a fourth proven edge. Reject or revise strategies that fail held-out, cost-aware tests.
@@ -73,8 +73,8 @@ The project’s existing mandatory order is **Stage 1 data/backtester → Stage 
 
 ### Current gate and evidence
 
-The checked-in Stage 1 report says the existing recorded-gold January 2023 sample produced no affordable trade at $10 and a loss at $500. It also says multi-year Gold/BTC work is incomplete; NASDAQ is not an established backtest. The simulator’s numeric threshold cannot substitute for real broker fills or independent strategy validation. No code or broker settings were changed during this review, and no order was placed.
+The checked-in Stage 1 report says the existing recorded-gold January 2023 sample produced no affordable trade at $10 and a loss at $500. It also says multi-year Gold/BTC work is incomplete; NASDAQ is not an established backtest. The simulator’s numeric threshold cannot substitute for real broker fills or independent strategy validation. I added only canonical NASDAQ support to the offline research-data path; the trading runtime, UI, credentials, and broker settings were not changed, and no order was placed.
 
 External research was attempted across cadence, broker specifications, and risk sources, but every web search/fetch returned HTTP 402. This report therefore uses local repository evidence and the supplied PDFs only; current Tickwire/Exness/NASDAQ/BTC documentation must be verified before code or settings are selected.
 
-**Project evidence consulted:** `FINISH-COYN-BOOSTER.md` (staging, recorded results, missing execution); `research/scalping/README.md` and `docs/SCALPING-STAGE1-REPORT.md` (data and simulator gates); `HFT-STRATEGY-REQUIREMENTS.md` and `docs/research/hft/README.md` (execution and PDF limits); website PDFs `Candle Range Theory PDF Download.pdf`, `FSTRADERS.pdf`, `Structure First.pdf`, `PRICE_ORDER_DELIVERY_-_by_Fuad.pdf`, and `OnePatternOneMillion.pdf`.
+**Project evidence consulted:** `FINISH-COYN-BOOSTER.md` (staging, recorded results, missing execution); `research/scalping/README.md` and `docs/SCALPING-STAGE1-REPORT.md` (data and simulator gates); `HFT-STRATEGY-REQUIREMENTS.md` and `docs/research/hft/README.md` (execution and PDF limits); website PDFs `Candle Range Theory PDF Download.pdf`, `FSTRADERS.pdf`, `Structure First.pdf`, `PRICE_ORDER_DELIVERY_-_by_Fuad.pdf`, and `OnePatternOneMillion.pdf`. A synthetic NASDAQ test now checks the research-label path; it is not a market backtest.

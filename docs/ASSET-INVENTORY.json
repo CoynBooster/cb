@@ -1,8 +1,33 @@
 [
   {
+    "path": "artifacts/coyn-booster/public/apple-touch-icon-v2.png",
+    "bytes": 34123,
+    "sha256": "b0dbc68e1d17936a82c8bb94cfa0e801a2e4d2353c3a95f55c70ec98dfec9be0"
+  },
+  {
     "path": "artifacts/coyn-booster/public/apple-touch-icon.png",
     "bytes": 20619,
     "sha256": "b4c09f124d24255fc111c635743452d0dfbf935cded5b74170ee7cc5b311b5fd"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-coin-3d.png",
+    "bytes": 1874286,
+    "sha256": "39809959805b521606e4cb8540523f943805d001a4f54c44db5af18b6b59b689"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-dino-coin.png",
+    "bytes": 624476,
+    "sha256": "aa1918ca3dfeabc3f5a8ed168446ba59715ec6b3c1e79631b19ad59aef46e9a5"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-face-coin.png",
+    "bytes": 2468943,
+    "sha256": "15d7c68632fb68fb11ac24a0947fe130fc2d029d450d64bb6cf45366a32876a9"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-mark-red.svg",
+    "bytes": 3511,
+    "sha256": "75954e5852c09bd43720e827c2003f5f9922bb47e26dda6f7ef5c5bafb996ba7"
   },
   {
     "path": "artifacts/coyn-booster/public/coyn-booster-mark.svg",
@@ -10,14 +35,34 @@
     "sha256": "f24b96278b6a3d2502c2b9ad9eeed4378a9ee094b51885368baac116a3f44a02"
   },
   {
+    "path": "artifacts/coyn-booster/public/coyn-booster-mascot.png",
+    "bytes": 1789729,
+    "sha256": "5af95d46ee48ccef7a11f22d8cc9531586ff4336e14510aec50c24215872c094"
+  },
+  {
     "path": "artifacts/coyn-booster/public/coyn-booster-social-v1.png",
-    "bytes": 84789,
-    "sha256": "233048addd4669e290566c0a865b9593e09f5a39f2bd26e1c85ab484ed4d912f"
+    "bytes": 653351,
+    "sha256": "f5192a37c622b899125a276c361088343d0469c6ffcaa8179e97e2df9236e765"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/favicon-v2.ico",
+    "bytes": 15086,
+    "sha256": "9e8846b1a79281311abeea1adccb8eeb16c221c2bced61bcae5672ee77decbb5"
   },
   {
     "path": "artifacts/coyn-booster/public/favicon.ico",
     "bytes": 12817,
     "sha256": "d5c6d01023b5e86ebe2c0732c8ef44ac95586a7ce04ec67ff99b2d23c5424cee"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/icon-192.png",
+    "bytes": 38328,
+    "sha256": "1153e3c2995f6a08333ef3374e9c5036132631b41bac6f6338bca9fc39013a5b"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/icon-512.png",
+    "bytes": 233290,
+    "sha256": "57389dffe7a1a5cbc02970ff92d901fe1015ece830e817894f9dced6777ebab1"
   },
   {
     "path": "artifacts/coyn-booster/public/paystack.webp",

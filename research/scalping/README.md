@@ -1,6 +1,6 @@
 # Stage 1 — offline tick data and backtester
 
-**Status: engineering foundation implemented; a real recorded-gold January2023 sample now completed ([results](../../docs/research/recorded-gold-sample/REPORT.md)). Multi-year/BTC performance incomplete. No strategy selected. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
+**Status: engineering foundation implemented; a real recorded-gold January2023 sample now completed ([results](../../docs/research/recorded-gold-sample/REPORT.md)). Multi-year Gold, NASDAQ, and BTC performance incomplete. No strategy selected. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
 
 Owner's latest requested stage order supersedes earlier AI decision requirements:
 1. Data and backtester → show results, wait for OK.
@@ -19,16 +19,16 @@ Canonical per-symbol manifest in `examples/manifest.template.json`; one or more 
 time_ms,bid,ask
 ```
 
-Optional fourth column `tick_volume` is provider activity only, NOT consolidated gold/Bitcoin exchange volume, aggressor direction or a true volume profile. UTC integer milliseconds; positive finite bid/ask; ask >= bid; no sorting/deduplication/interpolation. Nondecreasing times support different quotes at the same millisecond. Exact duplicate rows/out-of-order shards cause errors. Empty data fails, not an empty profitable report. Provenance requires actual source/link/retrieval UTC date/usage rights and an explicit synthetic flag. Source labels/human reviews are attestations, not independently authenticated provenance.
+Optional fourth column `tick_volume` is provider activity only, NOT consolidated gold/NASDAQ/Bitcoin exchange volume, aggressor direction or a true volume profile. UTC integer milliseconds; positive finite bid/ask; ask >= bid; no sorting/deduplication/interpolation. Nondecreasing times support different quotes at the same millisecond. Exact duplicate rows/out-of-order shards cause errors. Empty data fails, not an empty profitable report. Provenance requires actual source/link/retrieval UTC date/usage rights and an explicit synthetic flag. Source labels/human reviews are attestations, not independently authenticated provenance.
 
 Auditor streams input, checks hashes, reports ticks per year, average/max spread, gaps >60s and max gap. Gaps can be market closures OR missing history; output does not falsely call these corrupt or complete. Calendar/session quality review is still required. Data import does not guarantee all required years or suitable liquidity.
 
 Provider routes investigated (not downloaded):
-- Dukascopy official historical export exposes bid, ask, volume: https://www.dukascopy.com/api/data/get/historical-data-export . Verify instrument availability, coverage, rights and non-FX price scaling before conversion. Do not reuse guessed XAUUSD/BTC scaling. Different broker feed is not Exness execution history.
+- Dukascopy official historical export exposes bid, ask, volume: https://www.dukascopy.com/api/data/get/historical-data-export . Verify instrument availability, coverage, rights and non-FX price scaling before conversion. Do not reuse guessed XAUUSD/NASDAQ/BTC scaling. Different broker feed is not Exness execution history.
 - Official MT5 `copy_ticks_range`: https://www.mql5.com/en/docs/python_metatrader5/mt5copyticksrange_py . UTC datetimes required. Availability is limited by actual broker/terminal history, NOT guaranteed back to 2015/2017.
 - Dukascopy's separate S3 route is Requester Pays; no AWS account/cost approval was supplied. No paid downloads or external registration performed: https://wiki.dukascopy.com/en/development/data-export . Never silently charge owner or treat unavailable archives as zero ticks for profitability.
 
-No historical XAUUSD/BTC tick files were found in the source repository. Raw data/results are intentionally excluded from Git via `/research-data/` and `/research-results/`; do not commit private MT5 exports/credentials. No fake market data checked in. Inline tests are named SYNTHETIC.
+No historical XAUUSD/NASDAQ/BTC tick files were found in the source repository. The reader/exporter accepts NASDAQ as a canonical research label and preserves the exact terminal symbol separately; this does not validate a `USTEC`, `NAS100`, or `US100` alias. Raw data/results are intentionally excluded from Git via `/research-data/` and `/research-results/`; do not commit private MT5 exports/credentials. No fake market data checked in. Inline tests are named SYNTHETIC.
 
 ## Optional existing-Windows data exporter (not run on owner's VPS)
 
@@ -38,7 +38,7 @@ A developer/operator can run from repository root using the existing installed M
 python -m research.scalping.export_mt5 --config "$env:LOCALAPPDATA\CoynBoosterOutbound\config.json" --symbol XAUUSD --canonical XAUUSD --from-utc 2015-01-01T00:00:00Z --until-utc 2022-01-01T00:00:00Z --out research-data\gold-development
 ```
 
-This is a developer command, not another required beginner installation step. Use worker virtualenv's Python where MetaTrader5 is installed. Do not tell owner to paste this until providing an appropriate GUI launcher/export package if requested. Exporting many years can be slow; first validate an explicit small DEVELOPMENT sample, never use final holdout to tune import/strategy thresholds. Output directory must be NEW to prevent data overwrite. Daily chunks, half-open ranges avoid inclusive end duplicates. Failed request or empty/invalid export yields no accepted manifest; preserve partial directory for diagnosis. Broker returning empty dates is recorded without inventing prices; there is no retry that fabricates ticks. A manifest with current contract reference does not establish historical margin/fees. Exact BTC broker symbol and USD specs must be inspected separately; no Exness API/AI key used.
+For NASDAQ research, pass `--canonical NASDAQ` and the exact symbol already visible in the logged-in terminal; this label does not guess whether the broker calls it USTEC, NAS100, or US100. This is a developer command, not another required beginner installation step. Use worker virtualenv's Python where MetaTrader5 is installed. Exporting many years can be slow; first validate an explicit small DEVELOPMENT sample, never use final holdout to tune import/strategy thresholds. Output directory must be NEW to prevent data overwrite. Daily chunks, half-open ranges avoid inclusive end duplicates. Failed request or empty/invalid export yields no accepted manifest; preserve partial directory for diagnosis. Broker returning empty dates is recorded without inventing prices; there is no retry that fabricates ticks. A manifest with current contract reference does not establish historical margin/fees. Exact symbol and USD specs for Gold, NASDAQ, and BTC must be inspected separately; no Exness API/AI key used.
 
 Audit exported ticks (no broker access):
 
@@ -46,7 +46,7 @@ Audit exported ticks (no broker access):
 python -m research.scalping research-data/gold-development/manifest.json --out research-results/gold-audit.json
 ```
 
-Create the results folder first. No network/terminal operations in this command. `examples/cost-scenario.template.json` has intentional unknowns: null costs/specs reject evaluation. Owner-reported present gold commission $7 round trip / lot is recorded as a present-account input, not asserted for historic years or BTC. Account snapshots contain no measured historic slippage, swap or contract/margin schedule; those remain blockers.
+Create the results folder first. No network/terminal operations in this command. `examples/cost-scenario.template.json` has intentional unknowns: null costs/specs reject evaluation. Owner-reported present gold commission $7 round trip / lot is recorded as a present-account input, not asserted for historic years, NASDAQ, or BTC. Account snapshots contain no measured historic slippage, swap or contract/margin schedule; those remain blockers.
 
 ## Execution model and deliberate limitations
 
@@ -63,6 +63,7 @@ Create the results folder first. No network/terminal operations in this command.
 `study.run_study` is Stage2's library interface. Provide fresh strategy factory, explicit code SHA256, manifest/cost scenario, study ID and local ledger. Dataset/config/strategy fingerprints accompany results. Strategies are reviewed local code, not uploaded executable expressions. No parameter optimizer ships here.
 
 - Development: 2015–2021 gold; 2017–2021 Bitcoin.
+- NASDAQ: use split dates only after lawful source coverage is inspected; no history range is presumed.
 - Validation: 2022–2023.
 - Final: 2024–2026, end exclusive 2027-01-01 UTC. **2026 is not yet complete at the request date; no full-period pass can be claimed.** Any to-date run must be labelled partial and should not consume the once-only final test casually.
 - Evaluation streams warmup from earlier data without trading before split. Starts flat, no carried training position into holdout. Audit metrics restricted to selected split, not future periods. Source-file hashes may be checked without strategy evaluation across all shards.

@@ -48,7 +48,7 @@ _[@key] markers reference sources in research/sources.json; they become numbered
 
 ### Execution cadence, broker data, and safeguards
 
-- Current project scope requires data/backtester → exact strategies → independent confluence → demo bot → prop settings, with owner approval after each stage. Stage 1 has a small January 2023 recorded-gold sample only; it reports zero trades at $10 and a loss at $500. Multi-year Gold/BTC evidence is incomplete; there is no established NASDAQ historical study.
+- Current project scope requires data/backtester → exact strategies → independent confluence → demo bot → prop settings, with owner approval after each stage. Stage 1 has a small January 2023 recorded-gold sample only; it reports zero trades at $10 and a loss at $500. Multi-year Gold/BTC evidence is incomplete; there is no established NASDAQ historical study. The offline pipeline now accepts canonical NASDAQ as a research label, but no NASDAQ quotes or broker alias have been verified.
 - External web research attempts returned HTTP 402 for all search and fetch calls. No external claims or source pages were saved; current web evidence remains unavailable rather than inferred.
 
 ## Conflicts & Open Questions

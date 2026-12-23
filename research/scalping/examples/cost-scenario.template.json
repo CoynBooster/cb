@@ -1,5 +1,5 @@
 {
-  "notice": "TEMPLATE ONLY. Null fields must be confirmed; no guessed BTC or historic gold specifications.",
+  "notice": "TEMPLATE ONLY. Null fields must be confirmed; do not guess BTC, NASDAQ, or historical Gold specifications.",
   "contract": {
     "symbol": "XAUUSD",
     "currency": "USD",
