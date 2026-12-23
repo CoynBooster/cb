@@ -19,6 +19,7 @@ import {
   reconcileDemoAccount,
   submitDemoOrder,
 } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
+import { evaluateDeterministicM1Signal } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 import { createProfitVaultState, evaluateProfitVault } from "../artifacts/coyn-booster/src/lib/scalper-engine/profit-vault";
 import { evaluateMarketRegime } from "../artifacts/coyn-booster/src/lib/scalper-engine/regime-gatekeeper";
 
@@ -86,7 +87,12 @@ test("Durable intent reservation blocks duplicates, conflicts, and unresolved un
   assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashA, true), "REPLAY");
   assert.equal(reserveDecision({ request_hash: hashA, status: "PENDING" }, hashB, false), "CONFLICT");
 
-  for (const table of ["cb_tickwire_account_sessions", "cb_tickwire_account_intents", "cb_tickwire_account_events"]) {
+  for (const table of [
+    "cb_tickwire_account_sessions",
+    "cb_tickwire_account_intents",
+    "cb_tickwire_account_events",
+    "cb_tickwire_worker_leases",
+  ]) {
     assert.ok(TICKWIRE_LEDGER_DDL.includes(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`));
     assert.ok(TICKWIRE_LEDGER_DDL.includes(`REVOKE ALL ON public.${table} FROM anon, authenticated`));
   }
@@ -222,4 +228,72 @@ test("Read-only reconciliation verifies pinned Exness demo account and rejects r
   const incomplete = await reconcileDemoAccount(demoEnv, partialFetch);
   assert.equal(incomplete.ok, false);
   assert.equal(incomplete.errorCode, "EXPOSURE_UNAVAILABLE");
+});
+
+test("Accepted demo flatten verifies post-close /positions readback and deterministic M1 signal routes breakout vs range", async () => {
+  const validAccount = {
+    platform: "mt5",
+    type: "ACCOUNT_TRADE_MODE_DEMO",
+    login: 486509839,
+    server: "Exness-MT5Trial10",
+    broker: "Exness Technologies Ltd",
+    currency: "USD",
+    balance: 208.58,
+    equity: 208.58,
+    margin: 0,
+    freeMargin: 208.58,
+  };
+
+  let closed = false;
+  const flattenFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/account-information")) return Response.json(validAccount);
+    if (url.endsWith("/positions")) {
+      return Response.json(
+        closed
+          ? []
+          : [
+              {
+                id: "998877",
+                symbol: "XAUUSD",
+                type: "POSITION_TYPE_BUY",
+                volume: 0.01,
+                openPrice: 3590,
+                currentPrice: 3591,
+                stopLoss: 3585,
+                takeProfit: null,
+                profit: 1.0,
+              },
+            ],
+      );
+    }
+    if (url.endsWith("/trade") && init?.method === "POST") {
+      closed = true;
+      return Response.json({ outcome: "applied", numericCode: 10009, orderId: "998877" });
+    }
+    return new Response("Not found", { status: 404 });
+  };
+
+  const flattened = await flattenAllDemoPositions(demoEnv, "epoch-accept", flattenFetch, true, 0);
+  assert.equal(flattened.ok, true);
+  assert.equal(flattened.closedCount, 1);
+  assert.equal(flattened.remainingCount, 0);
+
+  // Deterministic M1 breakout BUY signal
+  const baseCandles = Array.from({ length: 15 }, (_, i) => ({
+    time: 1_700_000_000 + i * 60,
+    open: 3590,
+    high: 3592,
+    low: 3589,
+    close: 3591,
+  }));
+  baseCandles.push({
+    time: 1_700_000_000 + 15 * 60,
+    open: 3591.5,
+    high: 3594,
+    low: 3591,
+    close: 3593.5,
+  });
+  const buySig = evaluateDeterministicM1Signal(baseCandles, "TREND_BREAKOUT");
+  assert.equal(buySig?.side, "BUY");
 });

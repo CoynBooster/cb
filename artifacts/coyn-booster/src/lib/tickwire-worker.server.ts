@@ -150,16 +150,20 @@ export async function runTickwireWorkerCycle(
 
   const vaultState: ProfitVaultState = {
     startingBalance,
-    highWaterMark: Math.max(startingBalance, session.highWaterMark || startingBalance),
+    closedBalance: acct.balance,
+    highWaterMarkBalance: Math.max(startingBalance, session.highWaterMark || startingBalance),
     protectedProfitFloor: session.protectedProfitFloor || 0,
+    dailyLossFloor: Math.max(0, startingBalance * (1 - session.dailyMaxDrawdownPct)),
+    dailyLockedUntilUtcDay: session.dailyLockedUntilUtcDay,
+    vaultTriggeredReason: null,
+  };
+  const vaultEval = evaluateProfitVault(vaultState, acct.balance, floatingPnl, nowMs, {
     profitLockRatio: session.profitLockRatio,
     dailyMaxDrawdownPct: session.dailyMaxDrawdownPct,
-    dailyLockedUntilUtcDay: session.dailyLockedUntilUtcDay,
-  };
-  const vaultEval = evaluateProfitVault(vaultState, acct.balance, floatingPnl, nowMs);
+  });
 
   // 2. Profit Vault & Daily Drawdown Kill-Switch enforcement
-  if (vaultEval.shouldFlattenAll || vaultEval.dailyLockTriggered) {
+  if (vaultEval.action !== "CONTINUE") {
     const flatten = await flattenAllDemoPositions(env, `vault-${Math.floor(nowMs / 1000)}`, fetcher, true);
     const reason = `Profit Vault triggered (${vaultEval.reason}). ${flatten.message}`;
     await updateTickwireSession(
@@ -170,9 +174,9 @@ export async function runTickwireWorkerCycle(
         killSwitchActive: true,
         unknownReconcileRequired: !flatten.ok,
         startingBalance,
-        highWaterMark: vaultEval.nextState.highWaterMark,
-        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
-        dailyLockedUntilUtcDay: vaultEval.nextState.dailyLockedUntilUtcDay,
+        highWaterMark: vaultEval.state.highWaterMarkBalance,
+        protectedProfitFloor: vaultEval.state.protectedProfitFloor,
+        dailyLockedUntilUtcDay: vaultEval.state.dailyLockedUntilUtcDay,
         lastCycleAt: new Date(nowMs).toISOString(),
         lastSignalSummary: reason,
         lastReason: reason,
@@ -244,15 +248,15 @@ export async function runTickwireWorkerCycle(
     enforceSessionWindow: true,
   });
 
-  if (regime.mode === "REGIME_PAUSE") {
+  if (!regime.allowNewEntries) {
     const summary = `Regime Gatekeeper paused (${regime.reason}). Equity ${acct.currency} ${acct.equity.toFixed(2)}, realized ${realizedPnl >= 0 ? "+" : ""}${realizedPnl.toFixed(2)}.`;
     await updateTickwireSession(
       pool,
       "worker",
       () => ({
         startingBalance,
-        highWaterMark: vaultEval.nextState.highWaterMark,
-        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+        highWaterMark: vaultEval.state.highWaterMarkBalance,
+        protectedProfitFloor: vaultEval.state.protectedProfitFloor,
         lastCycleAt: new Date(nowMs).toISOString(),
         lastSignalSummary: summary,
       }),
@@ -263,18 +267,20 @@ export async function runTickwireWorkerCycle(
   }
 
   // 6. Deterministic M1 signal on latest closed bar
-  const signal = evaluateDeterministicM1Signal(candles, regime.mode);
+  const signalMode =
+    regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
+  const signal = evaluateDeterministicM1Signal(candles, signalMode);
   const latestBar = candles[candles.length - 1];
 
   if (!signal) {
-    const summary = `Scanned ${session.symbol} (${regime.mode}, ADX~${adx.toFixed(0)}, ATR ${atr.toFixed(spec.digits)}): no entry trigger on closed bar.`;
+    const summary = `Scanned ${session.symbol} (${regime.regime}, ADX~${adx.toFixed(0)}, ATR ${atr.toFixed(spec.digits)}): no entry trigger on closed bar.`;
     await updateTickwireSession(
       pool,
       "worker",
       () => ({
         startingBalance,
-        highWaterMark: vaultEval.nextState.highWaterMark,
-        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+        highWaterMark: vaultEval.state.highWaterMarkBalance,
+        protectedProfitFloor: vaultEval.state.protectedProfitFloor,
         lastCycleAt: new Date(nowMs).toISOString(),
         lastSignalSummary: summary,
       }),
@@ -342,8 +348,8 @@ export async function runTickwireWorkerCycle(
     "worker",
     () => ({
       startingBalance,
-      highWaterMark: vaultEval.nextState.highWaterMark,
-      protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+      highWaterMark: vaultEval.state.highWaterMarkBalance,
+      protectedProfitFloor: vaultEval.state.protectedProfitFloor,
       unknownReconcileRequired: outcome.unknownReconcileRequired ? true : undefined,
       running: outcome.unknownReconcileRequired ? false : true,
       lastCycleAt: new Date(nowMs).toISOString(),
