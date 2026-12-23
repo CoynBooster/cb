@@ -60,6 +60,13 @@ export interface TickwireSymbolSpec {
   stopsLevel: number;
 }
 
+export interface TickwireCurrentPrice {
+  symbol: string;
+  bid: number;
+  ask: number;
+  spreadPrice: number;
+}
+
 export interface TickwireExecutionConfigStatus {
   readOnlyKeyConfigured: boolean;
   tradingKeyConfigured: boolean;
@@ -505,6 +512,48 @@ export async function fetchDemoCandles(
   return { ok: true, candles };
 }
 
+export async function fetchDemoCurrentPrice(
+  env: Env,
+  symbol: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; price: TickwireCurrentPrice } | { ok: false; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/symbols/${encodeURIComponent(symbol)}/current-price`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!res.ok || !res.body || typeof res.body !== "object") {
+    return { ok: false, message: `Could not read live bid/ask price for ${symbol}.` };
+  }
+  const p = res.body as Record<string, unknown>;
+  const bid = Number(p.bid);
+  const ask = Number(p.ask);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) {
+    return { ok: false, message: `Live price quote for ${symbol} is invalid.` };
+  }
+  return {
+    ok: true,
+    price: { symbol, bid, ask, spreadPrice: Math.max(0, ask - bid) },
+  };
+}
+
+function formatBrokerReason(body: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (typeof body.numericCode === "number" && Number.isFinite(body.numericCode)) {
+    parts.push(`code ${body.numericCode}`);
+  }
+  if (typeof body.stringCode === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(body.stringCode)) {
+    parts.push(body.stringCode);
+  }
+  if (typeof body.message === "string" && body.message.trim()) {
+    const clean = body.message.replace(/[^A-Za-z0-9 _.,:/()-]/g, "").trim().slice(0, 100);
+    if (clean) parts.push(clean);
+  }
+  return parts.length > 0 ? ` [${parts.join(" · ")}]` : "";
+}
+
 function roundToDigits(value: number, digits: number): number {
   const factor = Math.pow(10, digits);
   return Math.round(value * factor) / factor;
@@ -553,9 +602,10 @@ export async function runBrokerDemoAcceptanceTest(
     };
   }
 
-  const [specRes, candleRes] = await Promise.all([
+  const [specRes, candleRes, priceRes] = await Promise.all([
     fetchDemoSymbolSpec(env, symbol, fetcher),
     fetchDemoCandles(env, symbol, "1m", 20, fetcher),
+    fetchDemoCurrentPrice(env, symbol, fetcher),
   ]);
   if (!specRes.ok) return { ok: false, steps, errorCode: "SPEC_UNAVAILABLE", message: specRes.message };
   if (!candleRes.ok || candleRes.candles.length < 3) {
@@ -564,11 +614,17 @@ export async function runBrokerDemoAcceptanceTest(
 
   const spec = specRes.spec;
   const lastCandle = candleRes.candles[candleRes.candles.length - 1];
+  const liveBid = priceRes.ok ? priceRes.price.bid : lastCandle.close;
+  const liveSpread = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 80;
   const avgRange =
-    candleRes.candles.slice(-10).reduce((acc, c) => acc + Math.max(c.high - c.low, spec.point * 10), 0) /
+    candleRes.candles.slice(-10).reduce((acc, c) => acc + Math.max(c.high - c.low, spec.point * 20), 0) /
     Math.min(10, candleRes.candles.length);
-  const minStopDist = Math.max(avgRange * 2.5, spec.point * Math.max(spec.stopsLevel + 80, 150));
-  const initialSl = roundToDigits(lastCandle.close - minStopDist, spec.digits);
+  const minStopDist = Math.max(
+    liveSpread * 6,
+    avgRange * 2.5,
+    spec.point * Math.max(spec.stopsLevel + 300, 600),
+  );
+  const initialSl = roundToDigits(liveBid - minStopDist, spec.digits);
   const volume = spec.minVolume;
   const epoch = randomUUID().slice(0, 12);
 
@@ -614,14 +670,15 @@ export async function runBrokerDemoAcceptanceTest(
   await finalizeTickwireIntent(pool, openKey, openDisp, rawOrderId ?? null, env);
 
   if (!openRes.ok || openDisp !== "ACKNOWLEDGED") {
+    const brokerDetail = formatBrokerReason(openBody);
     if (openDisp === "UNKNOWN" || openDisp === "PARTIAL") {
-      await updateTickwireSession(pool, actor, () => ({ unknownReconcileRequired: true, lastReason: "Acceptance open returned UNKNOWN." }), env);
+      await updateTickwireSession(pool, actor, () => ({ unknownReconcileRequired: true, lastReason: `Acceptance open returned UNKNOWN${brokerDetail}.` }), env);
     }
     return {
       ok: false,
       steps,
       errorCode: `ACCEPT_OPEN_${openDisp}`,
-      message: `Demo acceptance open did not confirm (${openDisp}, HTTP ${openRes.status || "network"}).`,
+      message: `Demo acceptance open did not confirm (${openDisp}, HTTP ${openRes.status || "network"})${brokerDetail}.`,
     };
   }
   steps.push(`Submitted ${volume} lot ${symbol} BUY with hard SL ${initialSl}.`);
