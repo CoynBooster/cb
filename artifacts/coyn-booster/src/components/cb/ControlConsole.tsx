@@ -5,6 +5,7 @@ import { AccountActions } from "./AccountActions";
 import { MonitorOverview } from "./MonitorOverview";
 import { AdminMonitorSetup } from "./AdminMonitorSetup";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
+import { SandboxEnginePanel } from "./SandboxEnginePanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CreditCard, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
@@ -234,7 +235,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </div>
           </details>
         </div>}
-        {tab === "robot" && <section className="cw-panel space-y-4 cb-fade-in">
+        {tab === "robot" && <div className="space-y-5 cb-fade-in">
+          <section className="cw-panel space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="cw-tag">ADMIN / MENTOR ONLY</span>
             <span className="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-300">Deterministic · $0 AI API Credits</span>
@@ -357,7 +359,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </div>
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
-        </section>}
+        </section>
+        <SandboxEnginePanel />
+        </div>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>
       </main>
     </div>
