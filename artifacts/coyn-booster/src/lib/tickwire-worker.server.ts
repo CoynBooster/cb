@@ -81,9 +81,19 @@ function roundToDigits(value: number, digits: number): number {
   return Math.round(value * factor) / factor;
 }
 
+function computeEma(values: number[], period: number): number {
+  if (values.length === 0) return 0;
+  const k = 2 / (period + 1);
+  let ema = values[0];
+  for (let i = 1; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
 export interface SignalDecision {
   side: "BUY" | "SELL";
-  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "HFT_MICRO_BREAKOUT";
+  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "HFT_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
   score: number;
   reason: string;
 }
@@ -217,6 +227,44 @@ export function evaluateDeterministicM1Signal(
         score,
         reason: `${tag}: HFT A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
       };
+    }
+  }
+
+  // 4. Deterministic EMA(5/13) Momentum Continuation for initial entries (re-entries stay strict S/R or Reversal)
+  if (!options.isReEntry) {
+    const closes = candles.map((c) => c.close);
+    const emaFast = computeEma(closes.slice(-20), 5);
+    const emaSlow = computeEma(closes.slice(-20), 13);
+    const emaSpreadAtr = Math.abs(emaFast - emaSlow) / Math.max(atr, 1e-9);
+    if (emaSpreadAtr >= 0.12 && bodyRatio >= 0.45) {
+      const bullishContinuation =
+        emaFast > emaSlow &&
+        bullishClose &&
+        last.close > emaFast &&
+        (last.close > prev.high || prev.close > prev.open);
+      if (bullishContinuation) {
+        const score = Math.min(92, 76 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
+        return {
+          side: "BUY",
+          setupType: "MOMENTUM_CONTINUATION",
+          score,
+          reason: `${tag}: EMA(5/13) bullish momentum continuation (score ${score}/100).`,
+        };
+      }
+      const bearishContinuation =
+        emaFast < emaSlow &&
+        bearishClose &&
+        last.close < emaFast &&
+        (last.close < prev.low || prev.close < prev.open);
+      if (bearishContinuation) {
+        const score = Math.min(92, 76 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
+        return {
+          side: "SELL",
+          setupType: "MOMENTUM_CONTINUATION",
+          score,
+          reason: `${tag}: EMA(5/13) bearish momentum continuation (score ${score}/100).`,
+        };
+      }
     }
   }
 
@@ -553,6 +601,13 @@ export async function runTickwireWorkerCycle(
     comment: "COYN BOOSTER DEMO",
   };
 
+  // Re-verify operator did not press Stop while market data was loading
+  const preSendSession = await getTickwireSession(pool, "worker", env);
+  if (!preSendSession.running) {
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "IDLE", summary: "Stopped by operator before order dispatch." };
+  }
+
   const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
   if (decision !== "RESERVED") {
     const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${chosenSymbol}.`;
@@ -601,7 +656,7 @@ export async function runTickwireWorkerCycle(
       highWaterMark: vaultEval.state.highWaterMarkBalance,
       protectedProfitFloor: vaultEval.state.protectedProfitFloor,
       unknownReconcileRequired: outcome.unknownReconcileRequired ? true : undefined,
-      running: outcome.unknownReconcileRequired ? false : true,
+      ...(outcome.unknownReconcileRequired ? { running: false } : {}),
       lastCycleAt: new Date(nowMs).toISOString(),
       lastSignalSummary: summary,
       lastReason: outcome.unknownReconcileRequired ? summary : undefined,
