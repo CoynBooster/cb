@@ -477,13 +477,13 @@ export async function fetchDemoSymbolSpec(
 export async function fetchDemoCandles(
   env: Env,
   symbol: string,
-  timeframe: "1m" | "5m" = "1m",
+  timeframe: "1m" | "5m" | "15m" = "1m",
   limit = 60,
   fetcher: typeof fetch = fetch,
 ): Promise<{ ok: true; candles: TickwireCandle[] } | { ok: false; message: string }> {
   const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return { ok: false, message: verified.message };
-  const tfSec = timeframe === "5m" ? 300 : 60;
+  const tfSec = timeframe === "15m" ? 900 : timeframe === "5m" ? 300 : 60;
   const res = await fetchJsonStrict(
     `${verified.baseUrl}/historical-market-data/symbols/${encodeURIComponent(symbol)}/timeframes/${timeframe}/candles?limit=${Math.max(10, Math.min(300, limit))}`,
     { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
@@ -1020,6 +1020,38 @@ export async function modifyDemoPositionStopLoss(
     nextStopLoss: trail.nextStopLoss,
     stage: trail.stage,
     message: `${trail.reason} Updated SL to ${trail.nextStopLoss}.`,
+  };
+}
+
+export async function closeSingleDemoPosition(
+  env: Env,
+  positionId: string,
+  idempotencyKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: boolean; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        actionType: "POSITION_CLOSE_ID",
+        positionId,
+      }),
+    },
+    fetcher,
+  );
+  const disposition = classifyTickwireHttp(res.status, res.body);
+  return {
+    ok: res.ok && disposition === "ACKNOWLEDGED",
+    message: disposition === "ACKNOWLEDGED" ? `Closed #${positionId}.` : `Close returned ${disposition}.`,
   };
 }
 

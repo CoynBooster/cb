@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
+  closeSingleDemoPosition,
   fetchDemoCandles,
   fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
@@ -27,6 +28,7 @@ import {
   type ProfitVaultState,
 } from "./scalper-engine/profit-vault";
 import { evaluateMarketRegime } from "./scalper-engine/regime-gatekeeper";
+import { evaluatePlaybookMtfSetup } from "./scalper-engine/playbook-strategies";
 
 export interface WorkerCycleResult {
   status:
@@ -330,6 +332,34 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
+  // 1c. Auto-Guard Margin Protection: if margin gets tight (<20% free margin or <150% margin level), close worst losing ticket
+  const marginLevelPct = acct.margin > 0 ? (acct.equity / acct.margin) * 100 : Infinity;
+  if (
+    reconciled.positions.length > 0 &&
+    acct.margin > 0 &&
+    (acct.freeMargin < acct.equity * 0.2 || marginLevelPct < 150)
+  ) {
+    const worstPos = [...reconciled.positions].sort((a, b) => a.profit - b.profit)[0];
+    if (worstPos && worstPos.profit < 0) {
+      const closed = await closeSingleDemoPosition(
+        env,
+        worstPos.id,
+        `autoguard-${worstPos.id}-${Math.floor(nowMs / 10000)}`,
+        fetcher,
+      );
+      const agMsg = `Auto-Guard protected margin (${marginLevelPct.toFixed(0)}% level): closed #${worstPos.id} (${worstPos.symbol}, ${worstPos.profit.toFixed(2)}). ${closed.message}`;
+      await recordTickwireEvent(pool, null, "worker", "AUTO_GUARD_PROTECT", agMsg, undefined, env);
+      await updateTickwireSession(
+        pool,
+        "worker",
+        () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: agMsg }),
+        env,
+      );
+      await acquireOrRenewTickwireLease(pool, workerId, 45_000, agMsg, env).catch(() => {});
+      return { status: "NO_SIGNAL", summary: agMsg };
+    }
+  }
+
   const vaultState: ProfitVaultState = {
     startingBalance,
     closedBalance: acct.balance,
@@ -370,15 +400,21 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and scan ALL symbols in [primary, ...watchlist]
+  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and maxOrders (1-6) from Postgres
   let executionMode: "standard_scalping" | "hft_tick" = "standard_scalping";
+  let adminMaxOrders = 1;
   try {
-    const modeRow = await pool.query(
-      "SELECT value->>'mode' AS mode FROM public.cb_site_settings WHERE key='execution_mode' LIMIT 1",
+    const settingsRows = await pool.query(
+      "SELECT key, value FROM public.cb_site_settings WHERE key IN ('execution_mode', 'trade_policy')",
     );
-    if (modeRow.rows[0]?.mode === "hft_tick") executionMode = "hft_tick";
+    for (const row of settingsRows.rows) {
+      if (row.key === "execution_mode" && row.value?.mode === "hft_tick") executionMode = "hft_tick";
+      if (row.key === "trade_policy" && Number.isFinite(Number(row.value?.maxOrders))) {
+        adminMaxOrders = Math.max(1, Math.min(6, Math.round(Number(row.value.maxOrders))));
+      }
+    }
   } catch {
-    // Default safely to standard_scalping when table is absent in unit tests
+    // Default safely when table is absent in unit tests
   }
 
   const scanSymbols = Array.from(
@@ -403,12 +439,15 @@ export async function runTickwireWorkerCycle(
     ask: number;
     regime: ReturnType<typeof evaluateMarketRegime>;
     signal: SignalDecision | null;
+    zoneInvalidationPrice: number | null;
   };
 
   const scanned: CandidateScan[] = [];
   for (const sym of scanSymbols) {
-    const [candleRes, specRes, priceRes] = await Promise.all([
+    const [candleRes, m5Res, m15Res, specRes, priceRes] = await Promise.all([
       fetchDemoCandles(env, sym, "1m", 50, fetcher),
+      fetchDemoCandles(env, sym, "5m", 50, fetcher),
+      fetchDemoCandles(env, sym, "15m", 40, fetcher),
       fetchDemoSymbolSpec(env, sym, fetcher),
       fetchDemoCurrentPrice(env, sym, fetcher),
     ]);
@@ -491,11 +530,29 @@ export async function runTickwireWorkerCycle(
     });
 
     let signal: SignalDecision | null = null;
+    let zoneInvalidationPrice: number | null = null;
     if (regime.allowNewEntries) {
-      const signalMode =
-        regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
       const isReEntry = reconciled.positions.some((p) => p.symbol === sym);
-      signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr, executionMode });
+      // Primary: EazyXPro Multi-Timeframe Playbook (M15 Bias + M5 Supply/Demand/Eagle/LSD + M1 Trigger)
+      const playbook = evaluatePlaybookMtfSetup({
+        m1Candles: candles,
+        m5Candles: m5Res.ok ? m5Res.candles : [],
+        m15Candles: m15Res.ok ? m15Res.candles : [],
+        isReEntry,
+      });
+      if (playbook) {
+        signal = {
+          side: playbook.side,
+          setupType: "SR_RETEST",
+          score: playbook.score,
+          reason: playbook.reason,
+        };
+        zoneInvalidationPrice = playbook.zoneInvalidationPrice;
+      } else {
+        const signalMode =
+          regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
+        signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr, executionMode });
+      }
     }
 
     scanned.push({
@@ -511,6 +568,7 @@ export async function runTickwireWorkerCycle(
       ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
       regime,
       signal,
+      zoneInvalidationPrice,
     });
   }
 
@@ -567,10 +625,26 @@ export async function runTickwireWorkerCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // 7. Automatic dynamic R:R (1:2, 1:3, 1:4) based on live trend strength (ADX) & A+ setup score
-  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal } = best;
+  // 7. Zone-Outside Stop Loss (never inside the zone!) + Automatic Dynamic R:R (1:2, 1:3, 1:4) + Multi-Order Basket (1–6)
+  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal, zoneInvalidationPrice } = best;
   const latestBar = best.candles[best.candles.length - 1];
-  const slDist = Math.max(spreadPrice * 5, atr * 1.8, spec.point * Math.max(spec.stopsLevel + 200, 500));
+  const entryPrice = best.priceOk
+    ? signal.side === "BUY"
+      ? best.ask
+      : best.bid
+    : latestBar.close;
+  const minSlDist = Math.max(spreadPrice * 5, atr * 2.0, spec.point * Math.max(spec.stopsLevel + 250, 550));
+  const zoneBuffer = Math.max(spreadPrice * 2, atr * 0.4, spec.point * 120);
+  let slDist = minSlDist;
+  if (zoneInvalidationPrice !== null && Number.isFinite(zoneInvalidationPrice)) {
+    const rawZoneDist =
+      signal.side === "BUY"
+        ? entryPrice - (zoneInvalidationPrice - zoneBuffer)
+        : zoneInvalidationPrice + zoneBuffer - entryPrice;
+    if (rawZoneDist > minSlDist && rawZoneDist < atr * 8) {
+      slDist = rawZoneDist;
+    }
+  }
   const rewardMultiple =
     chosenAdx >= 35 && signal.score >= 88
       ? 4.0
@@ -578,11 +652,6 @@ export async function runTickwireWorkerCycle(
         ? 3.0
         : 2.0;
   const tpDist = slDist * rewardMultiple;
-  const entryPrice = best.priceOk
-    ? signal.side === "BUY"
-      ? best.ask
-      : best.bid
-    : latestBar.close;
   const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? entryPrice + tpDist : entryPrice - tpDist, spec.digits);
   const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, session.maxLotSize || spec.minVolume));
@@ -591,15 +660,6 @@ export async function runTickwireWorkerCycle(
     Math.round(requestedLot / spec.volumeStep) * spec.volumeStep,
   );
   const roundedVolume = Math.round(volume * 100) / 100;
-  const idempotencyKey = `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`;
-  const orderPayload = {
-    actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
-    symbol: chosenSymbol,
-    volume: roundedVolume,
-    stopLoss,
-    takeProfit,
-    comment: "COYN BOOSTER DEMO",
-  };
 
   // Re-verify operator did not press Stop while market data was loading
   const preSendSession = await getTickwireSession(pool, "worker", env);
@@ -608,45 +668,86 @@ export async function runTickwireWorkerCycle(
     return { status: "IDLE", summary: "Stopped by operator before order dispatch." };
   }
 
-  const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
-  if (decision !== "RESERVED") {
-    const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${chosenSymbol}.`;
+  // Initial entry opens configured multi-order basket (1–6 orders at once in High Risk / HFT mode); re-entries open 1–2 max
+  const isReEntryNow = reconciled.positions.length > 0;
+  const allowBasket = session.riskMode === "HIGH_RISK_BASKET" || executionMode === "hft_tick";
+  const targetTickets = !allowBasket
+    ? 1
+    : isReEntryNow
+      ? Math.min(2, Math.max(1, adminMaxOrders - reconciled.positions.length))
+      : Math.min(6, adminMaxOrders);
+  if (isReEntryNow && reconciled.positions.length >= Math.max(2, adminMaxOrders + 2)) {
+    const summary = `Max active basket tickets (${reconciled.positions.length}) reached; managing open trades.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
 
   const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
-  const outcome = await submitDemoOrder(
-    env,
-    {
-      idempotencyKey,
+  let submittedCount = 0;
+  let lastOutcome: Awaited<ReturnType<typeof submitDemoOrder>> | null = null;
+
+  for (let ticketIdx = 1; ticketIdx <= targetTickets; ticketIdx++) {
+    const idempotencyKey =
+      ticketIdx === 1
+        ? `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`
+        : `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}-${ticketIdx}`;
+    const orderPayload = {
+      actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
       symbol: chosenSymbol,
-      side: signal.side,
       volume: roundedVolume,
       stopLoss,
       takeProfit,
       comment: "COYN BOOSTER DEMO",
-      accepted: true,
-      preTrade: {
-        riskMode: session.riskMode,
-        vault: vaultEval,
-        regime,
-        openPositionCount: reconciled.positions.length,
-        baseLotSize: roundedVolume,
-        requestedLotSize: roundedVolume,
-        proposedStopLossPrice: stopLoss,
-        entryPrice,
-        side: signal.side,
-        estimatedTradeRiskUsd: Math.max(0.01, acct.balance * 0.004),
-        currentBasketFloatingLossUsd: basketFloatingLossUsd,
-        killSwitchActive: session.killSwitchActive,
-      },
-    },
-    fetcher,
-  );
+    };
 
-  await finalizeTickwireIntent(pool, idempotencyKey, outcome.status, outcome.brokerOrderId ?? null, env);
-  const summary = `${chosenSymbol} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
+    const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
+    if (decision !== "RESERVED") {
+      if (ticketIdx === 1) {
+        const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${chosenSymbol}.`;
+        await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+        return { status: "ORDER_BLOCKED", summary };
+      }
+      break;
+    }
+
+    const outcome = await submitDemoOrder(
+      env,
+      {
+        idempotencyKey,
+        symbol: chosenSymbol,
+        side: signal.side,
+        volume: roundedVolume,
+        stopLoss,
+        takeProfit,
+        comment: "COYN BOOSTER DEMO",
+        accepted: true,
+        preTrade: {
+          riskMode: allowBasket ? "HIGH_RISK_BASKET" : session.riskMode,
+          vault: vaultEval,
+          regime,
+          openPositionCount: reconciled.positions.length + submittedCount,
+          baseLotSize: roundedVolume,
+          requestedLotSize: roundedVolume,
+          proposedStopLossPrice: stopLoss,
+          entryPrice,
+          side: signal.side,
+          estimatedTradeRiskUsd: Math.max(0.01, acct.balance * 0.004),
+          currentBasketFloatingLossUsd: basketFloatingLossUsd,
+          killSwitchActive: session.killSwitchActive,
+        },
+      },
+      fetcher,
+    );
+
+    await finalizeTickwireIntent(pool, idempotencyKey, outcome.status, outcome.brokerOrderId ?? null, env);
+    lastOutcome = outcome;
+    if (outcome.ok) submittedCount += 1;
+    if (!outcome.ok || outcome.unknownReconcileRequired) break;
+  }
+
+  const outcome = lastOutcome!;
+  const basketTag = submittedCount > 1 ? ` [${submittedCount}x basket]` : "";
+  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
 
   await updateTickwireSession(
     pool,

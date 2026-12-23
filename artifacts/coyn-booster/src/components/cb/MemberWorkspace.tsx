@@ -828,10 +828,6 @@ export function MemberWorkspace({
       return;
     }
     if (tickwireReady) {
-      if (tickwireEngine?.session?.killSwitchActive || tickwireEngine?.session?.unknownReconcileRequired) {
-        setWorkerNotice("Kill switch or reconciliation lock is active. Open Administration from the menu to reset it.");
-        return;
-      }
       void triggerBot("session");
       return;
     }
