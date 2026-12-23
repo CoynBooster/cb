@@ -375,6 +375,27 @@ export function evaluatePlaybookCouncil(input: {
   const m1TrigBear = m1Last.close < m1Last.open && m1Last.close < m1Prev.close && m5Last.close <= m5Last.open;
   addVote("M1_TRIGGER", "M1 Trigger", m1TrigBull ? 1 : m1TrigBear ? -1 : 0, 1.2);
 
+  // 17. Chart Pattern: Bull/Bear Flag & Falling/Rising Channel Breakout + Retest
+  let patternVote: -1 | 0 | 1 = 0;
+  if (m1Candles.length >= 16) {
+    const ch = m1Candles.slice(-14, -2);
+    const chFirstHalfHigh = Math.max(...ch.slice(0, 6).map((c) => c.high));
+    const chSecondHalfHigh = Math.max(...ch.slice(6).map((c) => c.high));
+    const chFirstHalfLow = Math.min(...ch.slice(0, 6).map((c) => c.low));
+    const chSecondHalfLow = Math.min(...ch.slice(6).map((c) => c.low));
+    // Bull Flag / Falling Channel breakout + retest: lower highs & lower lows channel broken decisively upside
+    const fallingChannel = chSecondHalfHigh < chFirstHalfHigh && chSecondHalfLow < chFirstHalfLow;
+    if (fallingChannel && m1Last.close > chSecondHalfHigh && m1Last.close > m1Last.open && m1Prev.low <= chSecondHalfHigh + m1Atr * 0.5) {
+      patternVote = 1;
+    }
+    // Bear Flag / Rising Channel breakdown + retest: higher highs & higher lows channel broken decisively downside
+    const risingChannel = chSecondHalfHigh > chFirstHalfHigh && chSecondHalfLow > chFirstHalfLow;
+    if (risingChannel && m1Last.close < chSecondHalfLow && m1Last.close < m1Last.open && m1Prev.high >= chSecondHalfLow - m1Atr * 0.5) {
+      patternVote = -1;
+    }
+  }
+  addVote("CHART_PATTERN", "Chart Pattern Breakout", patternVote, 1.8);
+
   const buyList = votes.filter((v) => v.vote === 1);
   const sellList = votes.filter((v) => v.vote === -1);
   const buyWeight = buyList.reduce((acc, v) => acc + v.weight, 0);

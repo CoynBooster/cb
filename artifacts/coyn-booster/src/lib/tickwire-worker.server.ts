@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
   attachSlTpToPosition,
+  cancelPendingDemoOrder,
   closeSingleDemoPosition,
   fetchDemoCandles,
   fetchDemoCurrentPrice,
@@ -377,6 +378,27 @@ export async function runTickwireWorkerCycle(
     }
   }
 
+  // 1d. Auto-Expire stale pending BUY STOP / SELL STOP orders (> 60s) & cancel any pending order opposing an open position
+  for (const pending of reconciled.pendingOrders || []) {
+    const isBuyPending = pending.type.includes("BUY");
+    const isSellPending = pending.type.includes("SELL");
+    const ageMs = pending.timeMs > 0 ? nowMs - pending.timeMs : 0;
+    const opposesOpen = reconciled.positions.some(
+      (pos) =>
+        pos.symbol === pending.symbol &&
+        ((pos.type === "POSITION_TYPE_BUY" && isSellPending) ||
+          (pos.type === "POSITION_TYPE_SELL" && isBuyPending)),
+    );
+    if (opposesOpen || ageMs >= 60_000) {
+      await cancelPendingDemoOrder(
+        env,
+        pending.id,
+        `cb-cancel-${pending.id}-${Math.floor(nowMs / 10000)}`,
+        fetcher,
+      ).catch(() => {});
+    }
+  }
+
   const vaultState: ProfitVaultState = {
     startingBalance,
     closedBalance: acct.balance,
@@ -523,13 +545,23 @@ export async function runTickwireWorkerCycle(
 
       // 4b. Account-Currency Money Trailing:
       // - Profit >= 1.50 currency: immediately lock Breakeven + buffer
-      // - Profit >= 3.00 currency: dynamically lock 60% of live currency profit (strictly monotonic)
+      // - Profit >= 3.00 currency: lock 60% of live profit
+      // - Profit >= 8.00 currency (impulse surge): lock 75% right behind Bid/Ask so spikes never give back!
       const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
       const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
       if (pos.profit >= 1.5 && favorableMove > minBrokerGap) {
         let targetSl: number | null = null;
         let trailLabel = "";
-        if (pos.profit >= 3.0) {
+        if (pos.profit >= 8.0) {
+          const lockMove = favorableMove * 0.75;
+          targetSl = roundToDigits(
+            side === "BUY"
+              ? Math.min(pos.currentPrice - minBrokerGap, pos.openPrice + lockMove)
+              : Math.max(pos.currentPrice + minBrokerGap, pos.openPrice - lockMove),
+            spec.digits,
+          );
+          trailLabel = `Impulse profit locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+        } else if (pos.profit >= 3.0) {
           const lockMove = favorableMove * 0.6;
           targetSl = roundToDigits(
             side === "BUY"
@@ -787,7 +819,7 @@ export async function runTickwireWorkerCycle(
       ...(useHftStopOrders ? { openPrice: orderOpenPrice } : {}),
       stopLoss,
       takeProfit,
-      comment: "COYN BOOSTER DEMO",
+      comment: "COYN BOOSTER 1.0",
     };
 
     const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
@@ -811,7 +843,7 @@ export async function runTickwireWorkerCycle(
         volume: roundedVolume,
         stopLoss,
         takeProfit,
-        comment: "COYN BOOSTER DEMO",
+        comment: "COYN BOOSTER 1.0",
         accepted: true,
         preTrade: {
           riskMode: allowBasket ? "HIGH_RISK_BASKET" : session.riskMode,

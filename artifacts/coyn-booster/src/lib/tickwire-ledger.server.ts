@@ -355,6 +355,15 @@ export async function listTargetCertificates(
   }));
 }
 
+export async function resetTickwireStats(
+  pool: Queryable,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  const ref = tickwireAccountRef(env);
+  await pool.query("DELETE FROM public.cb_tickwire_account_events WHERE account_ref=$1", [ref]);
+  await pool.query("DELETE FROM public.cb_tickwire_account_intents WHERE account_ref=$1", [ref]);
+}
+
 export async function listTickwireEvents(
   pool: Queryable,
   _actor: string,
