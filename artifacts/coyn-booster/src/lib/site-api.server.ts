@@ -39,6 +39,7 @@ import {
   runTickwireWorkerCycle,
   stopTickwireWorkerLoop,
 } from "./tickwire-worker.server";
+import { ALL_BABYPIPS_SESSION_IDS, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
 import { isVerifiedSiteOwner } from "./site-owners";
 import { supabaseProductionCa } from "./supabase-ca.server";
@@ -255,6 +256,13 @@ export async function siteApi(request: Request): Promise<Response> {
             : current.symbol || cfg.symbols[0] || "XAUUSD";
         const rawLot = Number(body.maxLotSize);
         const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.01 ? Math.round(rawLot * 100) / 100 : current.maxLotSize || 0.01;
+        const trade24Hours =
+          typeof body.trade24Hours === "boolean" ? body.trade24Hours : Boolean(current.trade24Hours);
+        const enabledSessions = Array.isArray(body.enabledSessions)
+          ? (body.enabledSessions.filter((s): s is BabyPipsSessionId =>
+              typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
+            ))
+          : current.enabledSessions;
         const reconciled = await reconcileDemoAccount(process.env);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
@@ -264,11 +272,13 @@ export async function siteApi(request: Request): Promise<Response> {
           riskMode,
           symbol,
           maxLotSize,
+          trade24Hours,
+          enabledSessions,
           windowsWorkerStoppedAck: true,
           startingBalance: cur.startingBalance > 0 ? cur.startingBalance : reconciled.account!.balance,
           highWaterMark: Math.max(cur.highWaterMark, reconciled.account!.balance),
           lastReconciledAt: new Date().toISOString(),
-          lastReason: `Started Tickwire demo worker (${riskMode}, ${symbol}, max ${maxLotSize} lot).`,
+          lastReason: `Started Tickwire demo worker (${riskMode}, ${symbol}, ${maxLotSize} lot, ${trade24Hours ? "24 Hours" : enabledSessions.join("+") || "No sessions"}).`,
         }));
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!);
         ensureTickwireWorkerLoop(database(), process.env);
@@ -301,10 +311,20 @@ export async function siteApi(request: Request): Promise<Response> {
           typeof body.windowsWorkerStoppedAck === "boolean"
             ? body.windowsWorkerStoppedAck
             : current.windowsWorkerStoppedAck;
+        const trade24Hours =
+          typeof body.trade24Hours === "boolean" ? body.trade24Hours : Boolean(current.trade24Hours);
+        const enabledSessions = Array.isArray(body.enabledSessions)
+          ? body.enabledSessions.filter(
+              (s): s is BabyPipsSessionId =>
+                typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
+            )
+          : current.enabledSessions;
         const saved = await updateTickwireSession(database(), owner, () => ({
           riskMode,
           symbol,
           maxLotSize,
+          trade24Hours,
+          enabledSessions,
           windowsWorkerStoppedAck,
         }));
         return json({ ok: true, session: saved });

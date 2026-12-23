@@ -12,6 +12,15 @@ type EngineConfig = {
   blockers: string[];
 };
 
+type BabyPipsSessionId = "SYDNEY" | "TOKYO" | "LONDON" | "NEW_YORK";
+
+const BABYPIPS_UI_SESSIONS: { id: BabyPipsSessionId; label: string; hours: string }[] = [
+  { id: "SYDNEY", label: "Sydney", hours: "00:00–09:00 SAST" },
+  { id: "TOKYO", label: "Tokyo (Asia)", hours: "02:00–11:00 SAST" },
+  { id: "LONDON", label: "London", hours: "10:00–19:00 SAST" },
+  { id: "NEW_YORK", label: "New York", hours: "15:00–00:00 SAST" },
+];
+
 type EngineSession = {
   running: boolean;
   killSwitchActive: boolean;
@@ -19,6 +28,8 @@ type EngineSession = {
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
   maxLotSize: number;
+  trade24Hours: boolean;
+  enabledSessions: BabyPipsSessionId[];
   profitLockRatio: number;
   dailyMaxDrawdownPct: number;
   startingBalance: number;
@@ -86,6 +97,8 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
   const [symbol, setSymbol] = useState("XAUUSD");
   const [riskMode, setRiskMode] = useState<"LOW_RISK" | "HIGH_RISK_BASKET">("LOW_RISK");
   const [maxLotSize, setMaxLotSize] = useState("0.01");
+  const [trade24Hours, setTrade24Hours] = useState(false);
+  const [enabledSessions, setEnabledSessions] = useState<BabyPipsSessionId[]>(["LONDON", "NEW_YORK"]);
   const [windowsStoppedAck, setWindowsStoppedAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
@@ -107,6 +120,8 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
       else if (data.config?.symbols?.[0]) setSymbol(data.config.symbols[0]);
       if (data.session?.riskMode) setRiskMode(data.session.riskMode);
       if (data.session?.maxLotSize) setMaxLotSize(String(data.session.maxLotSize));
+      if (typeof data.session?.trade24Hours === "boolean") setTrade24Hours(data.session.trade24Hours);
+      if (Array.isArray(data.session?.enabledSessions)) setEnabledSessions(data.session.enabledSessions);
       if (data.session?.windowsWorkerStoppedAck) setWindowsStoppedAck(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Tickwire demo engine state.");
@@ -130,6 +145,8 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     symbol?: string;
     riskMode?: "LOW_RISK" | "HIGH_RISK_BASKET";
     maxLotSize?: number;
+    trade24Hours?: boolean;
+    enabledSessions?: BabyPipsSessionId[];
     windowsWorkerStoppedAck?: boolean;
   }) {
     if (preview) return;
@@ -318,6 +335,80 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         </label>
       </div>
 
+      <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/35 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold text-white">Trading Hours (BabyPips.com Sessions)</p>
+            <p className="text-[11px] text-zinc-400">
+              Turn on 24 Hours to trade anytime (no session filter), or toggle individual sessions on/off. Saves automatically.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const next = !trade24Hours;
+                setTrade24Hours(next);
+                void savePreferences({ trade24Hours: next });
+              }}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                trade24Hours
+                  ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
+                  : "border-white/15 bg-zinc-900 text-zinc-300 hover:border-white/30"
+              }`}
+            >
+              24 Hours: {trade24Hours ? "ON" : "OFF"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const all: BabyPipsSessionId[] = ["SYDNEY", "TOKYO", "LONDON", "NEW_YORK"];
+                setTrade24Hours(false);
+                setEnabledSessions(all);
+                void savePreferences({ trade24Hours: false, enabledSessions: all });
+              }}
+              className="rounded-full border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-white/30"
+            >
+              All 4 On
+            </button>
+          </div>
+        </div>
+
+        <div className={`grid gap-2 sm:grid-cols-4 ${trade24Hours ? "opacity-55" : ""}`}>
+          {BABYPIPS_UI_SESSIONS.map((s) => {
+            const on = enabledSessions.includes(s.id);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const next = on
+                    ? enabledSessions.filter((id) => id !== s.id)
+                    : [...enabledSessions, s.id];
+                  setTrade24Hours(false);
+                  setEnabledSessions(next);
+                  void savePreferences({ trade24Hours: false, enabledSessions: next });
+                }}
+                className={`rounded-lg border px-2.5 py-2 text-left transition ${
+                  on && !trade24Hours
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
+                    : "border-white/10 bg-zinc-950/70 text-zinc-400 hover:border-white/25"
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span>{s.label}</span>
+                  <span>{trade24Hours ? "24H" : on ? "ON" : "OFF"}</span>
+                </div>
+                <p className="mt-0.5 text-[10px] text-zinc-400">{s.hours}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-200">
         <input
           type="checkbox"
@@ -380,6 +471,8 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
                   symbol,
                   riskMode,
                   maxLotSize: Number(maxLotSize) || 0.01,
+                  trade24Hours,
+                  enabledSessions,
                   windowsWorkerStoppedAck: windowsStoppedAck,
                 },
                 "Tickwire demo worker started.",

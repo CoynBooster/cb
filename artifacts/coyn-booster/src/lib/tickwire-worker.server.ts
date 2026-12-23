@@ -303,7 +303,7 @@ export async function runTickwireWorkerCycle(
     }
   }
 
-  // 5. Regime Gatekeeper (enforce SAST/UTC session window, live spread, ATR spike)
+  // 5. Regime Gatekeeper (enforce BabyPips sessions or 24h mode, live spread, ATR spike)
   const maxSpreadPoints = session.symbol.startsWith("BTC") ? 400 : 120;
   const regime = evaluateMarketRegime({
     spreadPoints,
@@ -313,6 +313,10 @@ export async function runTickwireWorkerCycle(
     adx,
     timestampUtcMs: nowMs,
     enforceSessionWindow: true,
+    trade24Hours: Boolean(session.trade24Hours),
+    enabledBabyPipsSessions: Array.isArray(session.enabledSessions)
+      ? session.enabledSessions
+      : ["LONDON", "NEW_YORK"],
   });
 
   if (!regime.allowNewEntries) {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
+import type { BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
 
 // Account-scoped, not one independent executor per administrator.
 // Additive only: no legacy journal, credential or user table is changed.
@@ -52,6 +53,8 @@ export type TickwireSessionRow = {
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
   maxLotSize: number;
+  trade24Hours: boolean;
+  enabledSessions: BabyPipsSessionId[];
   profitLockRatio: number;
   dailyMaxDrawdownPct: number;
   startingBalance: number;
@@ -82,6 +85,8 @@ const initialSession = (): TickwireSessionRow => ({
   riskMode: "LOW_RISK",
   symbol: "XAUUSD",
   maxLotSize: 0.01,
+  trade24Hours: false,
+  enabledSessions: ["LONDON", "NEW_YORK"],
   profitLockRatio: 0.6,
   dailyMaxDrawdownPct: 0.03,
   startingBalance: 0,
