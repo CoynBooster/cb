@@ -21,8 +21,20 @@ CREATE TABLE IF NOT EXISTS public.cb_site_trade_policy (
   max_orders integer NOT NULL DEFAULT 1 CHECK (max_orders BETWEEN 1 AND 10),
   high_lot_warning_threshold numeric(8, 2) NOT NULL DEFAULT 0.05 CHECK (high_lot_warning_threshold BETWEEN 0.01 AND 2.00),
   currency_targets jsonb NOT NULL DEFAULT '{"USD":5.8,"ZAR":105,"INR":490,"NGN":9200,"GBP":4.6,"EUR":5.35}'::jsonb,
+  order_limit_enabled boolean NOT NULL DEFAULT true,
+  risk_limit_enabled boolean NOT NULL DEFAULT true,
+  risk_limit_percent numeric(5, 2) NOT NULL DEFAULT 1.00 CHECK (risk_limit_percent BETWEEN 0.10 AND 2.00),
+  spread_filter_enabled boolean NOT NULL DEFAULT true,
+  max_spread_points integer NOT NULL DEFAULT 120 CHECK (max_spread_points BETWEEN 1 AND 10000),
+  max_crypto_spread_points integer NOT NULL DEFAULT 450 CHECK (max_crypto_spread_points BETWEEN 1 AND 10000),
   updated_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO public.cb_site_trade_policy(id) VALUES(1) ON CONFLICT DO NOTHING;
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS order_limit_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS risk_limit_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS risk_limit_percent numeric(5, 2) NOT NULL DEFAULT 1.00 CHECK (risk_limit_percent BETWEEN 0.10 AND 2.00);
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS spread_filter_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS max_spread_points integer NOT NULL DEFAULT 120 CHECK (max_spread_points BETWEEN 1 AND 10000);
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS max_crypto_spread_points integer NOT NULL DEFAULT 450 CHECK (max_crypto_spread_points BETWEEN 1 AND 10000);
 ALTER TABLE public.cb_site_trade_policy ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cb_site_trade_policy FROM anon, authenticated;`;
 
@@ -40,14 +52,40 @@ export interface TradePolicy {
   maxOrders: number;
   highLotWarningThreshold: number;
   currencyTargets: Record<string, number>;
+  orderLimitEnabled: boolean;
+  riskLimitEnabled: boolean;
+  riskLimitPercent: number;
+  spreadFilterEnabled: boolean;
+  maxSpreadPoints: number;
+  maxCryptoSpreadPoints: number;
   updatedAt: string | null;
 }
 
+export const DEFAULT_TRADE_POLICY: TradePolicy = {
+  defaultLotSize: 0.05,
+  maxOrders: 1,
+  highLotWarningThreshold: 0.05,
+  currencyTargets: { ...DEFAULT_CURRENCY_TARGETS },
+  orderLimitEnabled: true,
+  riskLimitEnabled: true,
+  riskLimitPercent: 1,
+  spreadFilterEnabled: true,
+  maxSpreadPoints: 120,
+  maxCryptoSpreadPoints: 450,
+  updatedAt: null,
+};
+
 export const tradePolicyPatchSchema = z.object({
   defaultLotSize: z.number().min(0.01).max(5).optional(),
-  maxOrders: z.number().int().min(1).max(10).optional(),
+  maxOrders: z.number().int().min(1).max(6).optional(),
   highLotWarningThreshold: z.number().min(0.01).max(2).optional(),
   currencyTargets: z.record(z.string().regex(/^[A-Z]{3,5}$/), z.number().min(0).max(10000000)).optional(),
+  orderLimitEnabled: z.boolean().optional(),
+  riskLimitEnabled: z.boolean().optional(),
+  riskLimitPercent: z.number().min(0.1).max(2).optional(),
+  spreadFilterEnabled: z.boolean().optional(),
+  maxSpreadPoints: z.number().int().min(1).max(10000).optional(),
+  maxCryptoSpreadPoints: z.number().int().min(1).max(10000).optional(),
 }).strict();
 
 function normalizeCurrencyTargets(raw: unknown): Record<string, number> {
@@ -66,15 +104,23 @@ function normalizeCurrencyTargets(raw: unknown): Record<string, number> {
 
 export async function getTradePolicy(pool: pg.Pool): Promise<TradePolicy> {
   const res = await pool.query(
-    `SELECT default_lot_size, max_orders, high_lot_warning_threshold, currency_targets, updated_at
+    `SELECT default_lot_size, max_orders, high_lot_warning_threshold, currency_targets,
+            order_limit_enabled, risk_limit_enabled, risk_limit_percent,
+            spread_filter_enabled, max_spread_points, max_crypto_spread_points, updated_at
      FROM public.cb_site_trade_policy WHERE id=1`,
   );
   const row = res.rows[0];
   return {
-    defaultLotSize: Number(row?.default_lot_size) || 0.05,
-    maxOrders: Number(row?.max_orders) || 1,
-    highLotWarningThreshold: Number(row?.high_lot_warning_threshold) || 0.05,
+    defaultLotSize: Number(row?.default_lot_size) || DEFAULT_TRADE_POLICY.defaultLotSize,
+    maxOrders: Math.max(1, Math.min(6, Number(row?.max_orders) || DEFAULT_TRADE_POLICY.maxOrders)),
+    highLotWarningThreshold: Number(row?.high_lot_warning_threshold) || DEFAULT_TRADE_POLICY.highLotWarningThreshold,
     currencyTargets: normalizeCurrencyTargets(row?.currency_targets),
+    orderLimitEnabled: row?.order_limit_enabled !== false,
+    riskLimitEnabled: row?.risk_limit_enabled !== false,
+    riskLimitPercent: Number(row?.risk_limit_percent) || DEFAULT_TRADE_POLICY.riskLimitPercent,
+    spreadFilterEnabled: row?.spread_filter_enabled !== false,
+    maxSpreadPoints: Number(row?.max_spread_points) || DEFAULT_TRADE_POLICY.maxSpreadPoints,
+    maxCryptoSpreadPoints: Number(row?.max_crypto_spread_points) || DEFAULT_TRADE_POLICY.maxCryptoSpreadPoints,
     updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
   };
 }
@@ -85,7 +131,7 @@ export async function updateTradePolicy(
 ): Promise<TradePolicy> {
   const cur = await getTradePolicy(pool);
   const nextLot = patch.defaultLotSize !== undefined ? Math.round(patch.defaultLotSize * 100) / 100 : cur.defaultLotSize;
-  const nextMaxOrders = patch.maxOrders !== undefined ? patch.maxOrders : cur.maxOrders;
+  const nextMaxOrders = patch.maxOrders !== undefined ? Math.min(6, patch.maxOrders) : cur.maxOrders;
   const nextThreshold =
     patch.highLotWarningThreshold !== undefined
       ? Math.round(patch.highLotWarningThreshold * 100) / 100
@@ -93,6 +139,14 @@ export async function updateTradePolicy(
   const nextTargets = patch.currencyTargets
     ? normalizeCurrencyTargets({ ...cur.currencyTargets, ...patch.currencyTargets })
     : cur.currencyTargets;
+  const orderLimitEnabled = patch.orderLimitEnabled ?? cur.orderLimitEnabled;
+  const riskLimitEnabled = patch.riskLimitEnabled ?? cur.riskLimitEnabled;
+  const riskLimitPercent = patch.riskLimitPercent !== undefined
+    ? Math.round(patch.riskLimitPercent * 100) / 100
+    : cur.riskLimitPercent;
+  const spreadFilterEnabled = patch.spreadFilterEnabled ?? cur.spreadFilterEnabled;
+  const maxSpreadPoints = patch.maxSpreadPoints ?? cur.maxSpreadPoints;
+  const maxCryptoSpreadPoints = patch.maxCryptoSpreadPoints ?? cur.maxCryptoSpreadPoints;
 
   const res = await pool.query(
     `UPDATE public.cb_site_trade_policy
@@ -100,19 +154,58 @@ export async function updateTradePolicy(
          max_orders=$2,
          high_lot_warning_threshold=$3,
          currency_targets=$4::jsonb,
+          order_limit_enabled=$5,
+          risk_limit_enabled=$6,
+          risk_limit_percent=$7,
+          spread_filter_enabled=$8,
+          max_spread_points=$9,
+          max_crypto_spread_points=$10,
          updated_at=now()
      WHERE id=1
-     RETURNING default_lot_size, max_orders, high_lot_warning_threshold, currency_targets, updated_at`,
-    [nextLot, nextMaxOrders, nextThreshold, JSON.stringify(nextTargets)],
+      RETURNING default_lot_size, max_orders, high_lot_warning_threshold, currency_targets,
+                order_limit_enabled, risk_limit_enabled, risk_limit_percent,
+                spread_filter_enabled, max_spread_points, max_crypto_spread_points, updated_at`,
+    [nextLot, nextMaxOrders, nextThreshold, JSON.stringify(nextTargets), orderLimitEnabled, riskLimitEnabled, riskLimitPercent, spreadFilterEnabled, maxSpreadPoints, maxCryptoSpreadPoints],
   );
   const row = res.rows[0];
   return {
     defaultLotSize: Number(row?.default_lot_size) || nextLot,
-    maxOrders: Number(row?.max_orders) || nextMaxOrders,
+    maxOrders: Math.max(1, Math.min(6, Number(row?.max_orders) || nextMaxOrders)),
     highLotWarningThreshold: Number(row?.high_lot_warning_threshold) || nextThreshold,
     currencyTargets: normalizeCurrencyTargets(row?.currency_targets),
+    orderLimitEnabled: row?.order_limit_enabled !== false,
+    riskLimitEnabled: row?.risk_limit_enabled !== false,
+    riskLimitPercent: Number(row?.risk_limit_percent) || riskLimitPercent,
+    spreadFilterEnabled: row?.spread_filter_enabled !== false,
+    maxSpreadPoints: Number(row?.max_spread_points) || maxSpreadPoints,
+    maxCryptoSpreadPoints: Number(row?.max_crypto_spread_points) || maxCryptoSpreadPoints,
     updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
   };
+}
+
+/** Keep a non-configurable ceiling even when the optional owner limit is off. */
+export function effectiveOrderLimit(policy: Pick<TradePolicy, "orderLimitEnabled" | "maxOrders">): number {
+  return policy.orderLimitEnabled
+    ? Math.max(1, Math.min(6, Math.round(policy.maxOrders)))
+    : 6;
+}
+
+export function effectiveRiskLimitAmount(
+  policy: Pick<TradePolicy, "riskLimitEnabled" | "riskLimitPercent">,
+  equity: number,
+): number | null {
+  if (!policy.riskLimitEnabled || !Number.isFinite(equity) || equity <= 0) return null;
+  return Math.max(1, equity) * (Math.max(0.1, Math.min(2, policy.riskLimitPercent)) / 100);
+}
+
+export function effectiveSpreadLimitPoints(
+  policy: Pick<TradePolicy, "spreadFilterEnabled" | "maxSpreadPoints" | "maxCryptoSpreadPoints">,
+  symbol: string,
+): number {
+  if (!policy.spreadFilterEnabled) return Number.MAX_SAFE_INTEGER;
+  return symbol.trim().toUpperCase().startsWith("BTC")
+    ? Math.max(1, Math.min(10000, policy.maxCryptoSpreadPoints))
+    : Math.max(1, Math.min(10000, policy.maxSpreadPoints));
 }
 
 export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {

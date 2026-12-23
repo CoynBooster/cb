@@ -2,10 +2,8 @@ import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
+import { normalizeBrokerMinimumLot } from "../../lib/normalize-broker-lot";
 import {
-  BABYPIPS_DISPLAY_SESSIONS,
-  formatBabyPipsSessionHours,
-  HOME_TIMEZONES,
   type BabyPipsSessionId,
 } from "../../lib/babypips-timezones";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -344,9 +342,6 @@ export function MemberWorkspace({
     currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
   });
   const [profitTargetInput, setProfitTargetInput] = useState<string>("5.80");
-  const [homeTimezone, setHomeTimezone] = useState<string>("Africa/Johannesburg");
-  const [trade24Hours, setTrade24Hours] = useState<boolean>(false);
-  const [enabledSessions, setEnabledSessions] = useState<BabyPipsSessionId[]>(["LONDON", "NEW_YORK"]);
   const [lotDraft, setLotDraft] = useState<string>(() =>
     String(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01),
   );
@@ -359,7 +354,7 @@ export function MemberWorkspace({
       const saved = window.localStorage.getItem(`cb-pair-lots-v1:${user.id}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           return parsed;
         }
       }
@@ -371,7 +366,7 @@ export function MemberWorkspace({
       const saved = window.localStorage.getItem(`cb-pair-cfg-v1:${user.id}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           return parsed;
         }
       }
@@ -380,16 +375,7 @@ export function MemberWorkspace({
   });
   const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
-  const [pairDraftLot, setPairDraftLot] = useState<string>("0.01");
-  const [pairDraftOrders, setPairDraftOrders] = useState<string>("1");
-  const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number; volumeStep: number; loading: boolean } | null>(null);
-  const [maxTotalOpenOrders, setMaxTotalOpenOrders] = useState<string>("6");
-  const [maxTotalRiskUsd, setMaxTotalRiskUsd] = useState<string>("15");
-  const [cooldownMinutes, setCooldownMinutes] = useState<string>("5");
-  const [dailyLossLimitUsd, setDailyLossLimitUsd] = useState<string>("30");
-  const [aiAutoManage, setAiAutoManage] = useState<boolean>(true);
-  const [trailTrigger1R, setTrailTrigger1R] = useState<string>("1.0");
-  const [trailTrigger2R, setTrailTrigger2R] = useState<string>("2.0");
+  const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number | null; volumeStep: number | null; loading: boolean; error?: string } | null>(null);
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
@@ -430,11 +416,7 @@ export function MemberWorkspace({
     } | null;
   } | null>(null);
   const tickwireHydrated = useRef(false);
-  const [riskProfile, setRiskProfile] = useState<"low" | "high">("low");
   const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
-  const [propFormat, setPropFormat] = useState<"instant" | "two_step">("two_step");
-  const [dailyDrawdownPct, setDailyDrawdownPct] = useState<string>("4");
-  const [maxDrawdownPct, setMaxDrawdownPct] = useState<string>("8");
   const [sessionStartEquity, setSessionStartEquity] = useState<number | null>(null);
   const [targetHitBanner, setTargetHitBanner] = useState<string>("");
   const [savedCerts, setSavedCerts] = useState<Array<{ id: string; profit: number; target: number; symbol: string; achievedAt: string }>>([]);
@@ -475,21 +457,10 @@ export function MemberWorkspace({
       const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
       const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
       const savedTarget = window.localStorage.getItem(`cb-target-v1:${user.id}`);
-      const savedRisk = window.localStorage.getItem(`cb-risk-v1:${user.id}`);
       const savedCertRaw = window.localStorage.getItem(`cb-certs-v1:${user.id}`);
-      if (savedRisk === "low" || savedRisk === "high") setRiskProfile(savedRisk);
       if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) {
         setLotSize(Number(savedLot));
         setLotDraft(String(Number(savedLot)));
-      }
-      const savedTz = window.localStorage.getItem(`cb-tz-v1:${user.id}`);
-      if (savedTz && HOME_TIMEZONES.some((t) => t.id === savedTz)) setHomeTimezone(savedTz);
-      const saved24h = window.localStorage.getItem(`cb-24h-v1:${user.id}`);
-      if (saved24h === "1" || saved24h === "0") setTrade24Hours(saved24h === "1");
-      const savedSess = window.localStorage.getItem(`cb-sessions-v1:${user.id}`);
-      if (savedSess) {
-        const parsed = JSON.parse(savedSess);
-        if (Array.isArray(parsed)) setEnabledSessions(parsed as BabyPipsSessionId[]);
       }
       const savedAcctType = window.localStorage.getItem(`cb-account-profile-picked-v1:${user.id}`);
       if (savedAcctType === "personal" || savedAcctType === "prop") {
@@ -672,18 +643,11 @@ export function MemberWorkspace({
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
-        if (data.session.pairConfig && typeof data.session.pairConfig === "object" && Object.keys(data.session.pairConfig).length > 0) {
+        if (data.session.pairConfig && typeof data.session.pairConfig === "object" && !Array.isArray(data.session.pairConfig)) {
           setPairConfig(data.session.pairConfig);
           try { window.localStorage.setItem(`cb-pair-cfg-v1:${user.id}`, JSON.stringify(data.session.pairConfig)); } catch {}
         }
-        if (typeof data.session.maxTotalOpenOrders === "number") setMaxTotalOpenOrders(String(data.session.maxTotalOpenOrders));
-        if (typeof data.session.maxTotalRiskUsd === "number" && data.session.maxTotalRiskUsd > 0) setMaxTotalRiskUsd(String(data.session.maxTotalRiskUsd));
-        if (typeof data.session.cooldownMinutes === "number") setCooldownMinutes(String(data.session.cooldownMinutes));
-        if (typeof data.session.dailyLossLimitUsd === "number" && data.session.dailyLossLimitUsd > 0) setDailyLossLimitUsd(String(data.session.dailyLossLimitUsd));
-        if (typeof data.session.aiAutoManage === "boolean") setAiAutoManage(data.session.aiAutoManage);
-        if (typeof data.session.trailTrigger1R === "number") setTrailTrigger1R(String(data.session.trailTrigger1R));
-        if (typeof data.session.trailTrigger2R === "number") setTrailTrigger2R(String(data.session.trailTrigger2R));
-        if (data.session.pairLots && typeof data.session.pairLots === "object" && Object.keys(data.session.pairLots).length > 0) {
+        if (data.session.pairLots && typeof data.session.pairLots === "object" && !Array.isArray(data.session.pairLots)) {
           setPairLots(data.session.pairLots);
           try { window.localStorage.setItem(`cb-pair-lots-v1:${user.id}`, JSON.stringify(data.session.pairLots)); } catch {}
         } else if (data.session.symbol) {
@@ -699,8 +663,6 @@ export function MemberWorkspace({
           setMultiSymbols(data.session.watchlist);
           setMultiSymbolMode(true);
         }
-        if (data.session.riskMode === "HIGH_RISK_BASKET") setRiskProfile("high");
-        else if (data.session.riskMode === "LOW_RISK") setRiskProfile("low");
         if (typeof data.session.maxLotSize === "number" && data.session.maxLotSize >= 0.001) {
           setLotSize(data.session.maxLotSize);
           setLotDraft(String(data.session.maxLotSize));
@@ -709,15 +671,6 @@ export function MemberWorkspace({
         if (typeof data.session.profitTargetUsd === "number") {
           setProfitTargetInput(String(data.session.profitTargetUsd));
           if (data.session.profitTargetUsd > 0) setTargetLocked(true);
-        }
-        if (typeof data.session.timezone === "string" && data.session.timezone) {
-          setHomeTimezone(data.session.timezone);
-        }
-        if (typeof data.session.trade24Hours === "boolean") {
-          setTrade24Hours(data.session.trade24Hours);
-        }
-        if (Array.isArray(data.session.enabledSessions)) {
-          setEnabledSessions(data.session.enabledSessions);
         }
       }
     } catch {
@@ -851,35 +804,57 @@ export function MemberWorkspace({
   }
 
   const detectBrokerMinLot = useCallback(
-    async (rawSym: string) => {
+    async (rawSym: string): Promise<{ minVolume: number; volumeStep: number } | null> => {
       const cleaned = rawSym.trim();
-      if (!cleaned || cleaned.length < 2 || preview || !ownerAccess) return;
-      setDetectedSpec({ symbol: cleaned, minVolume: 0.01, volumeStep: 0.01, loading: true });
+      if (!cleaned || cleaned.length < 2 || preview || !ownerAccess) return null;
+      setDetectedSpec({ symbol: cleaned, minVolume: null, volumeStep: null, loading: true });
       try {
         const r = await memberFetch(api(`/owner/tickwire-engine/symbol-spec?symbol=${encodeURIComponent(cleaned)}`));
-        if (!r.ok) {
-          setDetectedSpec(null);
-          return;
-        }
+        if (!r.ok) throw new Error("Broker symbol details are unavailable.");
         const data = await r.json();
-        const minVol = typeof data.minVolume === "number" && data.minVolume > 0 ? data.minVolume : 0.01;
-        const step = typeof data.volumeStep === "number" && data.volumeStep > 0 ? data.volumeStep : 0.01;
+        if (
+          data.ok !== true ||
+          typeof data.minVolume !== "number" ||
+          !Number.isFinite(data.minVolume) ||
+          data.minVolume <= 0 ||
+          typeof data.volumeStep !== "number" ||
+          !Number.isFinite(data.volumeStep) ||
+          data.volumeStep <= 0
+        ) {
+          throw new Error(typeof data.message === "string" ? data.message : "Could not confirm the broker minimum lot.");
+        }
+        const minVol = data.minVolume;
+        const step = data.volumeStep;
         const price = Number(data.ask || data.bid || 0);
-        const contractSize = Number(data.contractSize || 100);
-        const leverage = Number(data.leverage || 500);
-        const point = Number(data.point || 0.01);
+        const contractSize = Number(data.contractSize || 0);
+        const leverage = Number(data.leverage || 0);
+        const point = Number(data.point || 0);
         setPairSpecs((prev) => ({
           ...prev,
           [cleaned]: { minVolume: minVol, contractSize, price, leverage, point },
         }));
         setDetectedSpec({ symbol: cleaned, minVolume: minVol, volumeStep: step, loading: false });
-        setPairDraftLot(String(minVol));
+        return { minVolume: minVol, volumeStep: step };
       } catch {
-        setDetectedSpec(null);
+        setDetectedSpec({
+          symbol: cleaned,
+          minVolume: null,
+          volumeStep: null,
+          loading: false,
+          error: "Could not confirm this symbol's broker minimum lot. Try again after checking the account connection.",
+        });
+        return null;
       }
     },
     [preview, ownerAccess],
   );
+
+  useEffect(() => {
+    if (preview || !ownerAccess) return;
+    const symbols = Object.keys(pairConfig);
+    if (symbols.length === 0) return;
+    void Promise.all(symbols.map((sym) => detectBrokerMinLot(sym)));
+  }, [detectBrokerMinLot, ownerAccess, pairConfig, preview]);
 
   const persistPairConfig = useCallback(
     (nextCfg: Record<string, { lot: number; orders: number; enabled: boolean }>) => {
@@ -889,7 +864,6 @@ export function MemberWorkspace({
       setPairLots(nextLots);
       const keys = Object.keys(nextCfg);
       const enabledKeys = Object.entries(nextCfg).filter(([, v]) => v.enabled).map(([k]) => k);
-      if (enabledKeys.length > 1) setAiAutoManage(true);
       if (keys[0]) updateSymbol(keys[0]);
       setMultiSymbols(keys.slice(1));
       try {
@@ -901,11 +875,10 @@ export function MemberWorkspace({
         watchlist: enabledKeys.length > 0 ? enabledKeys : keys,
         pairLots: nextLots,
         pairConfig: nextCfg,
-        aiAutoManage: enabledKeys.length > 1 ? true : aiAutoManage,
         maxLotSize: keys[0] ? nextCfg[keys[0]].lot : lotSize,
       });
     },
-    [user.id, symbol, lotSize, aiAutoManage, saveTickwirePrefs],
+    [user.id, symbol, lotSize, saveTickwirePrefs],
   );
 
   const persistPairLots = useCallback(
@@ -927,49 +900,6 @@ export function MemberWorkspace({
     [user.id, symbol, lotSize, saveTickwirePrefs],
   );
 
-  const previewRows = useMemo(() => {
-    return Object.entries(pairConfig)
-      .filter(([, cfg]) => cfg.enabled)
-      .map(([sym, cfg]) => {
-        const sp = pairSpecs[sym];
-        const upper = sym.toUpperCase();
-        const contractSize =
-          sp?.contractSize ??
-          (upper.startsWith("XAU") ? 100 : upper.startsWith("BTC") || upper.startsWith("ETH") || upper.startsWith("US") || upper.startsWith("NAS") ? 1 : 100_000);
-        const price =
-          sp?.price && sp.price > 0
-            ? sp.price
-            : upper.startsWith("XAU")
-              ? 3600
-              : upper.startsWith("BTC")
-                ? 95000
-                : upper.startsWith("US") || upper.startsWith("NAS")
-                  ? 21000
-                  : 1.08;
-        const leverage = sp?.leverage && sp.leverage > 0 ? sp.leverage : 500;
-        const slDist = upper.startsWith("XAU") ? 3.0 : upper.startsWith("BTC") ? 150 : upper.startsWith("US") || upper.startsWith("NAS") ? 25 : 0.0012;
-        const tpDist = slDist * 2.5;
-        const margin = (cfg.orders * cfg.lot * contractSize * price) / leverage;
-        const estLoss = cfg.orders * cfg.lot * contractSize * slDist;
-        const estWin = cfg.orders * cfg.lot * contractSize * tpDist;
-        return { sym, lot: cfg.lot, orders: cfg.orders, margin, estLoss, estWin };
-      });
-  }, [pairConfig, pairSpecs]);
-
-  const previewTotals = useMemo(
-    () =>
-      previewRows.reduce(
-        (acc, r) => ({
-          totalOrders: acc.totalOrders + r.orders,
-          totalMargin: acc.totalMargin + r.margin,
-          totalLoss: acc.totalLoss + r.estLoss,
-          totalWin: acc.totalWin + r.estWin,
-        }),
-        { totalOrders: 0, totalMargin: 0, totalLoss: 0, totalWin: 0 },
-      ),
-    [previewRows],
-  );
-
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
       setWorkerNotice("Layout preview. No action was sent.");
@@ -981,28 +911,17 @@ export function MemberWorkspace({
       if (tickwireReady) {
         const endpoint = kind === "session" ? "/owner/tickwire-engine/start" : "/owner/tickwire-engine/stop";
         const enabledEntries = Object.entries(pairConfig).filter(([, v]) => v.enabled);
-        const activeConfig = enabledEntries.length > 0 ? pairConfig : { [symbol || "XAUUSD"]: { lot: Math.max(0.01, Number(lotDraft) || lotSize || 0.01), orders: 1, enabled: true } };
+        const activeConfig = Object.fromEntries(enabledEntries);
+        if (kind === "session" && enabledEntries.length === 0) {
+          setWorkerNotice("Add at least one pair before starting.");
+          return;
+        }
         const activePairs: Record<string, number> = {};
         for (const [k, v] of Object.entries(activeConfig)) activePairs[k] = v.lot;
         const pairKeys = Object.entries(activeConfig).filter(([, v]) => v.enabled).map(([k]) => k);
-        const parsedLot = activePairs[pairKeys[0]] ?? Math.max(0.01, Number(lotDraft) || lotSize || 0.01);
+        const parsedLot = activePairs[pairKeys[0]] ?? lotSize;
         const parsedTarget = Math.max(0, Number(profitTargetInput) || 0);
-        const parsedMaxRisk = Math.max(0, Number(maxTotalRiskUsd) || 0);
-        const parsedMaxOpen = Math.max(1, Math.min(20, Math.round(Number(maxTotalOpenOrders) || 6)));
-        const parsedCooldown = Math.max(1, Math.min(120, Math.round(Number(cooldownMinutes) || 5)));
-        const parsedDailyLimit = Math.max(0, Number(dailyLossLimitUsd) || 0);
-        const parsed1R = Math.max(0.4, Number(trailTrigger1R) || 1.0);
-        const parsed2R = Math.max(parsed1R + 0.5, Number(trailTrigger2R) || 2.0);
         if (kind === "session") {
-          const liveEquity = Number(displayedSnapshot?.equity ?? displayedSnapshot?.balance ?? 0);
-          if (liveEquity > 0 && previewTotals.totalMargin > liveEquity * 0.9) {
-            setWorkerNotice(`Blocked Start: estimated margin ($${previewTotals.totalMargin.toFixed(2)}) exceeds available equity ($${liveEquity.toFixed(2)}). Lower lot sizes or orders.`);
-            return;
-          }
-          if (parsedMaxRisk > 0 && previewTotals.totalLoss > parsedMaxRisk * 1.05) {
-            setWorkerNotice(`Blocked Start: estimated combined SL risk ($${previewTotals.totalLoss.toFixed(2)}) exceeds your Max Risk ($${parsedMaxRisk.toFixed(2)}).`);
-            return;
-          }
           if (parsedTarget > 0) setTargetLocked(true);
         }
         const r = await memberFetch(api(endpoint), {
@@ -1015,19 +934,11 @@ export function MemberWorkspace({
                   watchlist: pairKeys,
                   pairLots: activePairs,
                   pairConfig: activeConfig,
-                  maxTotalOpenOrders: parsedMaxOpen,
-                  maxTotalRiskUsd: parsedMaxRisk,
-                  cooldownMinutes: parsedCooldown,
-                  dailyLossLimitUsd: parsedDailyLimit,
-                  aiAutoManage,
-                  trailTrigger1R: parsed1R,
-                  trailTrigger2R: parsed2R,
-                  riskMode: riskProfile === "high" ? "HIGH_RISK_BASKET" : "LOW_RISK",
                   maxLotSize: parsedLot,
                   profitTargetUsd: parsedTarget,
-                  timezone: homeTimezone,
-                  trade24Hours,
-                  enabledSessions,
+                  timezone: "Africa/Johannesburg",
+                  trade24Hours: false,
+                  enabledSessions: ["LONDON", "NEW_YORK"],
                   windowsWorkerStoppedAck: true,
                 }
               : {},
@@ -1427,35 +1338,52 @@ export function MemberWorkspace({
                     />
                   </label>
 
-                  {/* Symbol & Lot Size side by side */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                      Symbol (type or search)
-                      <input
-                        list="cb-symbols-datalist"
-                        value={symbol}
-                        disabled={botRunning}
-                        onChange={(e) => updateSymbol(e.target.value)}
-                        placeholder="e.g. XAUUSD, FX Vol 20, EURUSD"
-                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
-                      />
-                    </label>
+                  <div className={`grid ${tickwireReady ? "grid-cols-1" : "grid-cols-2"} gap-3`}>
+                    {tickwireReady ? (
+                      <div className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        <span>Selected trading pair</span>
+                        <span className="flex h-11 items-center rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white">
+                          {symbol || "Choose a pair below"}
+                        </span>
+                      </div>
+                    ) : (
+                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        Symbol (type or search)
+                        <input
+                          list="cb-symbols-datalist"
+                          value={symbol}
+                          disabled={botRunning}
+                          onChange={(e) => updateSymbol(e.target.value)}
+                          placeholder="e.g. XAUUSD, FX Vol 20, EURUSD"
+                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        />
+                      </label>
+                    )}
 
-                    <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                      Lot Size
-                      <select
-                        value={String(lotSize)}
-                        disabled={botRunning}
-                        onChange={(e) => updateLot(Number(e.target.value))}
-                        className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
-                      >
-                        {LOT_SIZES.map((l) => (
-                          <option key={l} value={String(l)}>
-                            {l.toFixed(2)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {tickwireReady ? (
+                      <div className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        <span>Lot sizing</span>
+                        <span className="flex h-11 items-center rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-emerald-200">
+                          Automatic · broker minimum
+                        </span>
+                      </div>
+                    ) : (
+                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                        Lot Size
+                        <select
+                          value={String(lotSize)}
+                          disabled={botRunning}
+                          onChange={(e) => updateLot(Number(e.target.value))}
+                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-white outline-none focus:border-red-500 disabled:opacity-50"
+                        >
+                          {LOT_SIZES.map((l) => (
+                            <option key={l} value={String(l)}>
+                              {l.toFixed(2)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </div>
 
                   {/* Broker & Prop Firm Quick Selector (Personal Brokers + Free-Trial Prop Firms) */}
@@ -1577,14 +1505,12 @@ export function MemberWorkspace({
                         <p className="text-[11px] text-zinc-400">
                           {Object.keys(pairLots).length} pair{Object.keys(pairLots).length === 1 ? "" : "s"}
                           {" · "}
-                          {riskProfile === "high" ? "High Risk" : "Low Risk"}
-                          {" · "}
-                          {trade24Hours ? "24 Hours" : `${enabledSessions.length} session${enabledSessions.length === 1 ? "" : "s"}`}
+                          Automatic spread, risk and order controls
                         </p>
                       </div>
                     </div>
                     <span className="rounded-full border border-red-500/30 bg-red-950/40 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
-                      {tickwireEngine?.executionMode === "hft_tick" ? "HFT · Sniper" : "Scalping · Sniper"}
+                      {tickwireReady ? "DEMO ENGINE" : "WINDOWS WORKER"}
                     </span>
                   </div>
 
@@ -1597,7 +1523,7 @@ export function MemberWorkspace({
                       </span>
                     </div>
 
-                    {/* Search box + Lot + Orders + Add (NO pair chips row above) */}
+                    {/* Search-only pair entry; broker minimum lot is required before adding. */}
                     {!botRunning && (
                       <div className="space-y-2">
                         <input
@@ -1610,62 +1536,43 @@ export function MemberWorkspace({
                           placeholder="Search symbol to add (e.g., XAUUSD, BTCUSD, USTEC, EURUSD)"
                           className="h-10 w-full rounded-xl border border-white/10 bg-black/75 px-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
                         />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-                            <span>Lot:</span>
-                            <input
-                              type="number"
-                              min="0.001"
-                              step="0.01"
-                              value={pairDraftLot}
-                              onChange={(e) => setPairDraftLot(e.target.value)}
-                              className="h-9 w-20 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500"
-                            />
-                          </label>
-                          <label className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-                            <span>Orders:</span>
-                            <input
-                              type="number"
-                              min="1"
-                              max="6"
-                              step="1"
-                              value={pairDraftOrders}
-                              onChange={(e) => setPairDraftOrders(e.target.value)}
-                              className="h-9 w-16 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500"
-                            />
-                          </label>
-                          {detectedSpec && (
-                            <span className="text-[10px] text-emerald-300">
-                              {detectedSpec.loading
-                                ? `Checking ${detectedSpec.symbol}...`
-                                : `Min lot: ${detectedSpec.minVolume}`}
-                            </span>
-                          )}
-                        </div>
+                        {detectedSpec?.symbol === pairDraftSymbol.trim() && (
+                          <p className={`text-[10px] ${detectedSpec.error ? "text-red-300" : "text-emerald-300"}`} role="status">
+                            {detectedSpec.loading
+                              ? `Checking ${detectedSpec.symbol} with the connected broker…`
+                              : detectedSpec.error
+                                ? detectedSpec.error
+                                : `Broker minimum lot detected: ${detectedSpec.minVolume}`}
+                          </p>
+                        )}
                         <button
                           type="button"
-                          disabled={!pairDraftSymbol.trim()}
-                          onClick={() => {
+                          disabled={
+                            !pairDraftSymbol.trim() ||
+                            (detectedSpec?.symbol === pairDraftSymbol.trim() && detectedSpec.loading)
+                          }
+                          onClick={async () => {
                             const sym = pairDraftSymbol.trim();
                             if (!sym) return;
-                            const rawLot = Number(pairDraftLot);
-                            const minAllowed = detectedSpec && detectedSpec.symbol === sym ? detectedSpec.minVolume : 0.001;
-                            const finalLot = Number((Number.isFinite(rawLot) && rawLot >= minAllowed ? rawLot : Math.max(0.01, minAllowed)).toFixed(4));
-                            const finalOrders = Math.max(1, Math.min(6, Math.round(Number(pairDraftOrders) || 1)));
-                            persistPairConfig({ ...pairConfig, [sym]: { lot: finalLot, orders: finalOrders, enabled: true } });
-                            void detectBrokerMinLot(sym);
+                            const spec = await detectBrokerMinLot(sym);
+                            if (!spec) return;
+                            const automaticLot = normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
+                            if (automaticLot === null) {
+                              setWorkerNotice(`Could not calculate a valid broker lot step for ${sym}. Pair was not added.`);
+                              return;
+                            }
+                            persistPairConfig({ ...pairConfig, [sym]: { lot: automaticLot, orders: 1, enabled: true } });
                             setPairDraftSymbol("");
-                            setPairDraftOrders("1");
                             setDetectedSpec(null);
                           }}
                           className="h-9 w-full rounded-xl border border-white/15 bg-white/[0.06] text-xs font-bold text-white transition hover:border-red-500/60 hover:bg-red-600/20 disabled:opacity-40"
                         >
-                          Add Pair
+                          {detectedSpec?.loading ? "Checking broker minimum…" : "Add Pair"}
                         </button>
                       </div>
                     )}
 
-                    {/* Per-Pair Settings List: ON/OFF, Symbol, Lot, Orders, Remove */}
+                    {/* Selected pairs: automatic broker minimum lot, remove only. */}
                     <div className="space-y-1.5 pt-1">
                       {Object.entries(pairConfig).map(([pairName, cfg]) => (
                         <div
@@ -1675,53 +1582,18 @@ export function MemberWorkspace({
                           }`}
                         >
                           <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              disabled={botRunning}
-                              checked={cfg.enabled}
-                              onChange={(e) =>
-                                persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, enabled: e.target.checked } })
-                              }
-                              className="accent-red-500"
-                              aria-label={`Toggle ${pairName}`}
-                            />
+                            <span className={`h-2 w-2 rounded-full ${cfg.enabled ? "bg-emerald-400" : "bg-zinc-600"}`} aria-hidden="true" />
                             <span className="text-xs font-extrabold text-white">{pairName}</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-                              <span>Lot</span>
-                              <input
-                                type="number"
-                                min="0.001"
-                                step="0.01"
-                                disabled={botRunning}
-                                value={cfg.lot}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value);
-                                  if (Number.isFinite(v) && v >= 0.001) {
-                                    persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: Number(v.toFixed(4)) } });
-                                  }
-                                }}
-                                className="h-7 w-16 rounded-lg border border-white/15 bg-black px-1.5 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
-                              />
-                            </label>
-                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-                              <span>Ord</span>
-                              <input
-                                type="number"
-                                min="1"
-                                max="6"
-                                step="1"
-                                disabled={botRunning}
-                                value={cfg.orders}
-                                onChange={(e) => {
-                                  const v = Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1)));
-                                  persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, orders: v } });
-                                }}
-                                className="h-7 w-12 rounded-lg border border-white/15 bg-black px-1.5 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
-                              />
-                            </label>
-                            {!botRunning && Object.keys(pairConfig).length > 1 && (
+                            <span className="text-[10px] text-zinc-400">
+                              {!cfg.enabled
+                                ? "Paused · remove and re-add to enable"
+                                : pairSpecs[pairName]?.minVolume
+                                ? `Broker minimum: ${pairSpecs[pairName].minVolume} lot`
+                                : "Broker minimum checked at Start"}
+                            </span>
+                            {!botRunning && (
                               <button
                                 type="button"
                                 aria-label={`Remove ${pairName}`}
@@ -1740,148 +1612,9 @@ export function MemberWorkspace({
                       ))}
                     </div>
 
-                    {/* Global Risk & Cooldown Limits + AI Auto Manage + R-Trail Triggers */}
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Max Total Open Orders</span>
-                        <input
-                          type="number"
-                          min="1"
-                          max="20"
-                          disabled={botRunning}
-                          value={maxTotalOpenOrders}
-                          onChange={(e) => setMaxTotalOpenOrders(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ maxTotalOpenOrders: Math.max(1, Math.round(Number(maxTotalOpenOrders) || 6)) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Basket Cap Risk ({currencyBadge(displayedSnapshot?.currency)})</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          disabled={botRunning}
-                          value={maxTotalRiskUsd}
-                          onChange={(e) => setMaxTotalRiskUsd(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ maxTotalRiskUsd: Math.max(0, Number(maxTotalRiskUsd) || 0) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Loss Cooldown (min)</span>
-                        <input
-                          type="number"
-                          min="1"
-                          max="120"
-                          disabled={botRunning}
-                          value={cooldownMinutes}
-                          onChange={(e) => setCooldownMinutes(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ cooldownMinutes: Math.max(1, Math.round(Number(cooldownMinutes) || 5)) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Daily Loss Limit ({currencyBadge(displayedSnapshot?.currency)})</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          disabled={botRunning}
-                          value={dailyLossLimitUsd}
-                          onChange={(e) => setDailyLossLimitUsd(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ dailyLossLimitUsd: Math.max(0, Number(dailyLossLimitUsd) || 0) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                    </div>
-
-                    {/* AI Auto Manage ON/OFF + Editable +1R / +2R Trail Triggers */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/55 px-3 py-2">
-                      <div>
-                        <p className="text-[11px] font-bold text-white">AI Auto Manage</p>
-                        <p className="text-[10px] text-zinc-400">
-                          May skip/reduce on high spread; hard cap &amp; SL stay ON even if OFF.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={botRunning}
-                        onClick={() => {
-                          const next = !aiAutoManage;
-                          setAiAutoManage(next);
-                          void saveTickwirePrefs({ aiAutoManage: next });
-                        }}
-                        className={`rounded-full border px-3 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
-                          aiAutoManage
-                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
-                            : "border-white/15 bg-black/60 text-zinc-400"
-                        }`}
-                      >
-                        {aiAutoManage ? "ON" : "OFF"}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Trail Breakeven (+R)</span>
-                        <input
-                          type="number"
-                          min="0.5"
-                          max="3"
-                          step="0.1"
-                          disabled={botRunning}
-                          value={trailTrigger1R}
-                          onChange={(e) => setTrailTrigger1R(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ trailTrigger1R: Math.max(0.5, Number(trailTrigger1R) || 1.0) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                        <span>Trail Lock +1R (+R)</span>
-                        <input
-                          type="number"
-                          min="1.2"
-                          max="6"
-                          step="0.1"
-                          disabled={botRunning}
-                          value={trailTrigger2R}
-                          onChange={(e) => setTrailTrigger2R(e.target.value)}
-                          onBlur={() => void saveTickwirePrefs({ trailTrigger2R: Math.max(1.2, Number(trailTrigger2R) || 2.0) })}
-                          className="h-8 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
-                        />
-                      </label>
-                    </div>
-
-                    {/* Pre-Start Margin / Loss / Win Preview */}
-                    {previewRows.length > 0 && (
-                      <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/65 p-2.5 text-[11px]">
-                        <div className="flex items-center justify-between font-bold text-zinc-200">
-                          <span>Pre-Start Risk &amp; Margin Preview</span>
-                          <span className="font-mono text-[10px] text-zinc-400">{previewTotals.totalOrders} ord total</span>
-                        </div>
-                        {previewRows.map((r) => (
-                          <div key={r.sym} className="flex items-center justify-between font-mono text-[10px] text-zinc-300">
-                            <span>{r.sym} ({r.orders}×{r.lot})</span>
-                            <span>
-                              Mgn ${r.margin.toFixed(1)} · <span className="text-red-300">-${r.estLoss.toFixed(1)}</span> /{" "}
-                              <span className="text-emerald-300">+${r.estWin.toFixed(1)}</span>
-                            </span>
-                          </div>
-                        ))}
-                        <div className="flex items-center justify-between border-t border-white/10 pt-1 font-mono text-[11px] font-bold">
-                          <span className="text-white">Total</span>
-                          <span>
-                            Mgn ${previewTotals.totalMargin.toFixed(2)} ·{" "}
-                            <span className="text-red-300">-${previewTotals.totalLoss.toFixed(2)}</span> /{" "}
-                            <span className="text-emerald-300">+${previewTotals.totalWin.toFixed(2)}</span>
-                          </span>
-                        </div>
-                        <p className="text-[10px] text-zinc-500">
-                          Spread and slippage can make actual loss larger than estimated.
-                        </p>
-                      </div>
-                    )}
+                    <p className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-[10px] text-zinc-400">
+                      Lot size is detected from the connected broker. Admin policies set spread, risk, and order limits automatically.
+                    </p>
 
                     <datalist id="cb-symbols-datalist">
                       {["XAUUSD", "BTCUSD", "USTEC", "EURUSD", ...SEARCHABLE_SYMBOLS.map((s) => s.symbol)].map((s) => (
@@ -1890,7 +1623,7 @@ export function MemberWorkspace({
                     </datalist>
                   </div>
 
-                  {/* Account Mode & Risk Profile */}
+                  {/* Account Type */}
                   <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/60 p-1">
                     <button
                       type="button"
@@ -1911,102 +1644,6 @@ export function MemberWorkspace({
                       }`}
                     >
                       Prop Firm Mode
-                    </button>
-                  </div>
-
-                  {accountProfile === "prop" && (
-                    <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={botRunning}
-                          onClick={() => setPropFormat("instant")}
-                          className={`h-8 rounded-lg border text-[11px] font-semibold transition ${
-                            propFormat === "instant"
-                              ? "border-red-500/60 bg-red-500/15 text-white"
-                              : "border-white/10 bg-black/40 text-zinc-400 hover:text-white"
-                          }`}
-                        >
-                          Instant Funded
-                        </button>
-                        <button
-                          type="button"
-                          disabled={botRunning}
-                          onClick={() => setPropFormat("two_step")}
-                          className={`h-8 rounded-lg border text-[11px] font-semibold transition ${
-                            propFormat === "two_step"
-                              ? "border-red-500/60 bg-red-500/15 text-white"
-                              : "border-white/10 bg-black/40 text-zinc-400 hover:text-white"
-                          }`}
-                        >
-                          2-Step Evaluation
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                          Daily Drawdown (%)
-                          <input
-                            type="number"
-                            min="1"
-                            max="20"
-                            step="0.5"
-                            disabled={botRunning}
-                            value={dailyDrawdownPct}
-                            onChange={(e) => setDailyDrawdownPct(e.target.value)}
-                            className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
-                          />
-                        </label>
-                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-400">
-                          Max Drawdown (%)
-                          <input
-                            type="number"
-                            min="2"
-                            max="30"
-                            step="0.5"
-                            disabled={botRunning}
-                            value={maxDrawdownPct}
-                            onChange={(e) => setMaxDrawdownPct(e.target.value)}
-                            className="h-9 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="mt-3 grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={botRunning}
-                      onClick={() => {
-                        setRiskProfile("low");
-                        try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "low"); } catch {}
-                        void saveTickwirePrefs({ riskMode: "LOW_RISK" });
-                      }}
-                      className={`rounded-2xl border px-3.5 py-3 text-left transition ${
-                        riskProfile === "low"
-                          ? "border-red-500/80 bg-gradient-to-br from-red-600/20 to-red-950/30 text-white shadow-[0_0_20px_rgba(239,68,68,0.22)]"
-                          : "border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
-                      }`}
-                    >
-                      <span className="block text-xs font-bold">Low Risk</span>
-                      <span className="mt-0.5 block text-[10px] opacity-75">Steady · Capital protection</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={botRunning}
-                      onClick={() => {
-                        setRiskProfile("high");
-                        try { window.localStorage.setItem(`cb-risk-v1:${user.id}`, "high"); } catch {}
-                        void saveTickwirePrefs({ riskMode: "HIGH_RISK_BASKET" });
-                      }}
-                      className={`rounded-2xl border px-3.5 py-3 text-left transition ${
-                        riskProfile === "high"
-                          ? "border-red-500/80 bg-gradient-to-br from-red-600/20 to-red-950/30 text-white shadow-[0_0_20px_rgba(239,68,68,0.22)]"
-                          : "border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200"
-                      }`}
-                    >
-                      <span className="block text-xs font-bold">High Risk</span>
-                      <span className="mt-0.5 block text-[10px] opacity-75">Aggressive · Faster growth</span>
                     </button>
                   </div>
 
@@ -2068,85 +1705,9 @@ export function MemberWorkspace({
                     </p>
                   </div>
 
-                  {/* Trading Hours & Home Timezone (BabyPips Sessions) */}
-                  <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Trading Hours (BabyPips)
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !trade24Hours;
-                            setTrade24Hours(next);
-                            try { window.localStorage.setItem(`cb-24h-v1:${user.id}`, next ? "1" : "0"); } catch {}
-                            void saveTickwirePrefs({ trade24Hours: next });
-                          }}
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
-                            trade24Hours
-                              ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
-                              : "border-white/15 bg-black/50 text-zinc-300 hover:border-white/30"
-                          }`}
-                        >
-                          24 Hours: {trade24Hours ? "ON" : "OFF"}
-                        </button>
-                      </div>
-                    </div>
-                    <select
-                      aria-label="Home Timezone"
-                      value={homeTimezone}
-                      onChange={(e) => {
-                        const tz = e.target.value;
-                        setHomeTimezone(tz);
-                        try { window.localStorage.setItem(`cb-tz-v1:${user.id}`, tz); } catch {}
-                        void saveTickwirePrefs({ timezone: tz });
-                      }}
-                      className="h-9 w-full rounded-xl border border-white/10 bg-black/70 px-3 text-xs font-medium text-zinc-200 outline-none focus:border-red-500/70"
-                    >
-                      {HOME_TIMEZONES.map((tz) => (
-                        <option key={tz.id} value={tz.id}>
-                          Timezone: {tz.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className={`grid grid-cols-2 gap-2 ${trade24Hours ? "opacity-55" : ""}`}>
-                      {BABYPIPS_DISPLAY_SESSIONS.map((s) => {
-                        const on = enabledSessions.includes(s.id);
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => {
-                              const next = on
-                                ? enabledSessions.filter((id) => id !== s.id)
-                                : [...enabledSessions, s.id];
-                              setTrade24Hours(false);
-                              setEnabledSessions(next);
-                              try {
-                                window.localStorage.setItem(`cb-24h-v1:${user.id}`, "0");
-                                window.localStorage.setItem(`cb-sessions-v1:${user.id}`, JSON.stringify(next));
-                              } catch {}
-                              void saveTickwirePrefs({ trade24Hours: false, enabledSessions: next });
-                            }}
-                            className={`rounded-xl border px-2.5 py-2 text-left transition ${
-                              on && !trade24Hours
-                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-100"
-                                : "border-white/10 bg-black/50 text-zinc-400 hover:border-white/25"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-[11px] font-bold">
-                              <span>{s.label}</span>
-                              <span>{trade24Hours ? "24H" : on ? "ON" : "OFF"}</span>
-                            </div>
-                            <p className="mt-0.5 text-[10px] opacity-80">
-                              {formatBabyPipsSessionHours(s, homeTimezone)}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <p className="mt-3 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-[11px] text-zinc-400">
+                    Automatic schedule: Johannesburg timezone, London and New York sessions. Technical protections are applied by the demo engine.
+                  </p>
 
                   <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs" role="status">
                     <span className="font-semibold text-zinc-300">Trailing Protection</span>

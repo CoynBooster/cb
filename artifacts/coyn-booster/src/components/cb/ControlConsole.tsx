@@ -31,6 +31,12 @@ type TradePolicy = {
   maxOrders: number;
   highLotWarningThreshold: number;
   currencyTargets: Record<string, number>;
+  orderLimitEnabled: boolean;
+  riskLimitEnabled: boolean;
+  riskLimitPercent: number;
+  spreadFilterEnabled: boolean;
+  maxSpreadPoints: number;
+  maxCryptoSpreadPoints: number;
   updatedAt?: string | null;
 };
 const POLICY_CURRENCIES = ["USD", "ZAR", "INR", "NGN", "GBP", "EUR"] as const;
@@ -39,6 +45,12 @@ const DEFAULT_POLICY: TradePolicy = {
   maxOrders: 1,
   highLotWarningThreshold: 0.05,
   currencyTargets: { USD: 5.8, ZAR: 105, INR: 490, NGN: 9200, GBP: 4.6, EUR: 5.35 },
+  orderLimitEnabled: true,
+  riskLimitEnabled: true,
+  riskLimitPercent: 1,
+  spreadFilterEnabled: true,
+  maxSpreadPoints: 120,
+  maxCryptoSpreadPoints: 450,
 };
 export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const { user } = useSiteAuth();
@@ -50,6 +62,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const [execModeNote, setExecModeNote] = useState("");
   const [strategyLeaders, setStrategyLeaders] = useState<{ name: string; count: number }[]>([]);
   const [policy, setPolicy] = useState<TradePolicy>(DEFAULT_POLICY);
+  const [policyLoaded, setPolicyLoaded] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyNote, setPolicyNote] = useState("");
   async function loadExecutionMode() {
@@ -69,8 +82,15 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           maxOrders: pData.maxOrders,
           highLotWarningThreshold: pData.highLotWarningThreshold,
           currencyTargets: { ...DEFAULT_POLICY.currencyTargets, ...(pData.currencyTargets || {}) },
+          orderLimitEnabled: pData.orderLimitEnabled !== false,
+          riskLimitEnabled: pData.riskLimitEnabled !== false,
+          riskLimitPercent: Number(pData.riskLimitPercent) || DEFAULT_POLICY.riskLimitPercent,
+          spreadFilterEnabled: pData.spreadFilterEnabled !== false,
+          maxSpreadPoints: Number(pData.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
+          maxCryptoSpreadPoints: Number(pData.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
           updatedAt: pData.updatedAt ?? null,
         });
+        setPolicyLoaded(true);
       }
       if (twRes.ok) {
         const twData = await twRes.json().catch(() => null);
@@ -91,6 +111,12 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           maxOrders: policy.maxOrders,
           highLotWarningThreshold: policy.highLotWarningThreshold,
           currencyTargets: policy.currencyTargets,
+          orderLimitEnabled: policy.orderLimitEnabled,
+          riskLimitEnabled: policy.riskLimitEnabled,
+          riskLimitPercent: policy.riskLimitPercent,
+          spreadFilterEnabled: policy.spreadFilterEnabled,
+          maxSpreadPoints: policy.maxSpreadPoints,
+          maxCryptoSpreadPoints: policy.maxCryptoSpreadPoints,
         }),
       });
       const data = await response.json();
@@ -100,9 +126,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         maxOrders: data.maxOrders,
         highLotWarningThreshold: data.highLotWarningThreshold,
         currencyTargets: { ...DEFAULT_POLICY.currencyTargets, ...(data.currencyTargets || {}) },
+        orderLimitEnabled: data.orderLimitEnabled !== false,
+        riskLimitEnabled: data.riskLimitEnabled !== false,
+        riskLimitPercent: Number(data.riskLimitPercent) || DEFAULT_POLICY.riskLimitPercent,
+        spreadFilterEnabled: data.spreadFilterEnabled !== false,
+        maxSpreadPoints: Number(data.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
+        maxCryptoSpreadPoints: Number(data.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
         updatedAt: data.updatedAt ?? null,
       });
-      setPolicyNote("Saved trade defaults & currency targets. They stay active for all users until you edit and save again.");
+      setPolicyLoaded(true);
+      setPolicyNote("Saved global trade policies. The demo worker applies them on its next cycle.");
     } catch (err) {
       setPolicyNote(err instanceof Error ? err.message : "Could not save trade settings.");
     } finally {
@@ -284,47 +317,139 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
 
           <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
             <div>
-              <h3 className="text-base font-bold text-white">Admin Risk &amp; Execution Guardrails</h3>
+              <h3 className="text-base font-bold text-white">Global Trading Policies</h3>
               <p className="mt-1 text-xs text-zinc-400">
-                Global admin limits only. Each trader sets their own Symbol, Lot Size, Profit Target (in their own account currency), Home Timezone, and Trading Hours on their /home Bot dashboard.
+                These settings apply to the owner-bound Tickwire demo engine, not separate member broker terminals. The outbound Windows worker keeps its own one-position-at-a-time safety limit.
               </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
-                <span>Max Simultaneous Orders (1–6)</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="6"
-                  step="1"
-                  value={policy.maxOrders}
-                  onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1))) }))}
-                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-semibold text-zinc-300">
-                <span>High-Lot Risk Pop-up Above</span>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={policy.highLotWarningThreshold}
-                  onChange={(e) => setPolicy((p) => ({ ...p, highLotWarningThreshold: Number(e.target.value) || 0.05 }))}
-                  className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
-                />
-              </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-white">Spread filter</h4>
+                    <p className="text-[10px] text-zinc-400">Pause entries above these spread thresholds.</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={policy.spreadFilterEnabled}
+                    onClick={() => setPolicy((p) => ({ ...p, spreadFilterEnabled: !p.spreadFilterEnabled }))}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${policy.spreadFilterEnabled ? "bg-emerald-500/20 text-emerald-200" : "bg-white/10 text-zinc-300"}`}
+                  >
+                    {policy.spreadFilterEnabled ? "ON" : "OFF"}
+                  </button>
+                </div>
+                <p className="text-[10px] text-amber-200/80">OFF bypasses this spread threshold only. Invalid data, volatility spikes, and session rules still block entries.</p>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Gold, forex &amp; indices (points)
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    disabled={!policy.spreadFilterEnabled}
+                    value={policy.maxSpreadPoints}
+                    onChange={(e) => setPolicy((p) => ({ ...p, maxSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                  />
+                </label>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Crypto (points)
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                    disabled={!policy.spreadFilterEnabled}
+                    value={policy.maxCryptoSpreadPoints}
+                    onChange={(e) => setPolicy((p) => ({ ...p, maxCryptoSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                  />
+                </label>
+              </section>
+              <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-white">Order limit</h4>
+                    <p className="text-[10px] text-zinc-400">Shared maximum open demo orders.</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={policy.orderLimitEnabled}
+                    onClick={() => setPolicy((p) => ({ ...p, orderLimitEnabled: !p.orderLimitEnabled }))}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${policy.orderLimitEnabled ? "bg-emerald-500/20 text-emerald-200" : "bg-white/10 text-zinc-300"}`}
+                  >
+                    {policy.orderLimitEnabled ? "ON" : "OFF"}
+                  </button>
+                </div>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Configured limit (1–6)
+                  <input
+                    type="number"
+                    min="1"
+                    max="6"
+                    step="1"
+                    disabled={!policy.orderLimitEnabled}
+                    value={policy.maxOrders}
+                    onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1))) }))}
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                  />
+                </label>
+                <p className="text-[10px] text-amber-200/80">OFF bypasses this setting only; the demo engine still has a fixed six-order ceiling.</p>
+              </section>
+              <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-white">Risk limit</h4>
+                    <p className="text-[10px] text-zinc-400">Soft basket-loss cap as equity percentage.</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={policy.riskLimitEnabled}
+                    onClick={() => setPolicy((p) => ({ ...p, riskLimitEnabled: !p.riskLimitEnabled }))}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${policy.riskLimitEnabled ? "bg-emerald-500/20 text-emerald-200" : "bg-white/10 text-zinc-300"}`}
+                  >
+                    {policy.riskLimitEnabled ? "ON" : "OFF"}
+                  </button>
+                </div>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Maximum basket loss (% of equity; hard ceiling 2%)
+                  <input
+                    type="number"
+                    min="0.1"
+                    max="2"
+                    step="0.1"
+                    disabled={!policy.riskLimitEnabled}
+                    value={policy.riskLimitPercent}
+                    onChange={(e) => setPolicy((p) => ({ ...p, riskLimitPercent: Math.max(0.1, Math.min(2, Number(e.target.value) || 0.1)) }))}
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                  />
+                </label>
+                <p className="text-[10px] text-amber-200/80">OFF bypasses the Admin basket cap only. Per-trade risk, mandatory stops, margin, and the hard drawdown guard remain.</p>
+              </section>
             </div>
+            <label className="grid max-w-sm gap-1 text-xs font-semibold text-zinc-300">
+              <span>High-lot warning above</span>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={policy.highLotWarningThreshold}
+                onChange={(e) => setPolicy((p) => ({ ...p, highLotWarningThreshold: Number(e.target.value) || 0.05 }))}
+                className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
+              />
+            </label>
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={policyBusy || preview}
+                disabled={policyBusy || preview || !policyLoaded}
                 onClick={() => void saveTradePolicy()}
                 className="cw-primary"
               >
-                {policyBusy ? "Saving..." : "Save Admin Guardrails"}
+                {policyBusy ? "Saving..." : "Save Global Policies"}
               </button>
               <Link to="/home" className="cw-secondary">Open /home Bot Controls →</Link>
             </div>
+            {!policyLoaded && <p role="status" className="cw-notice">Saved global policies have not loaded. Saving is disabled to avoid overwriting the current settings.</p>}
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
 

@@ -32,6 +32,13 @@ import {
 } from "./scalper-engine/profit-vault";
 import { evaluateMarketRegime } from "./scalper-engine/regime-gatekeeper";
 import { evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
+import {
+  DEFAULT_TRADE_POLICY,
+  effectiveOrderLimit,
+  effectiveRiskLimitAmount,
+  effectiveSpreadLimitPoints,
+  getTradePolicy,
+} from "./execution-mode.server";
 
 export interface WorkerCycleResult {
   status:
@@ -309,6 +316,18 @@ export async function runTickwireWorkerCycle(
   }
 
   const acct = reconciled.account;
+  // Read shared owner policy every cycle so a saved Admin change reaches running sessions.
+  // If the policy table is temporarily unavailable, use strict defaults (gates ON, one order).
+  let tradePolicy = DEFAULT_TRADE_POLICY;
+  try {
+    tradePolicy = await getTradePolicy(pool);
+  } catch {
+    tradePolicy = DEFAULT_TRADE_POLICY;
+  }
+  const globalOrderLimit = effectiveOrderLimit(tradePolicy);
+  const riskBaseEquity = session.startingBalance > 0 ? session.startingBalance : acct.equity;
+  const configuredMaxRisk = effectiveRiskLimitAmount(tradePolicy, riskBaseEquity) ?? Number.POSITIVE_INFINITY;
+  const dailyLossLimitUsd = effectiveRiskLimitAmount(tradePolicy, riskBaseEquity) ?? 0;
   const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
   const floatingPnl = acct.equity - acct.balance;
   const realizedPnl = acct.balance - startingBalance;
@@ -406,16 +425,10 @@ export async function runTickwireWorkerCycle(
 
   // 1e. Daily Loss Limit & Basket Hard-Cap Auto-Close + Editable Cooldown (bot NEVER sits stuck rejecting orders)
   const utcDayNow = new Date(nowMs).toISOString().slice(0, 10);
-  const dailyLossLimitUsd = typeof session.dailyLossLimitUsd === "number" && session.dailyLossLimitUsd > 0 ? session.dailyLossLimitUsd : 0;
   const currentDayLossUsd = session.dailyLossUtcDay === utcDayNow ? Number(session.dailyRealizedLossUsd || 0) : 0;
   const basketLossNowUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
-  const policyCapPct = session.riskMode === "HIGH_RISK_BASKET" ? 0.02 : 0.01;
-  const configuredMaxRisk =
-    typeof session.maxTotalRiskUsd === "number" && session.maxTotalRiskUsd > 0
-      ? session.maxTotalRiskUsd
-      : Math.max(1, acct.equity) * policyCapPct;
 
-  if (dailyLossLimitUsd > 0 && currentDayLossUsd >= dailyLossLimitUsd) {
+  if (tradePolicy.riskLimitEnabled && dailyLossLimitUsd > 0 && currentDayLossUsd >= dailyLossLimitUsd) {
     const reason = `Daily loss limit reached (${acct.currency} ${currentDayLossUsd.toFixed(2)} / ${dailyLossLimitUsd.toFixed(2)}). Trading locked until next UTC day.`;
     await updateTickwireSession(
       pool,
@@ -434,7 +447,7 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  if (reconciled.positions.length > 0 && basketLossNowUsd >= configuredMaxRisk) {
+  if (tradePolicy.riskLimitEnabled && reconciled.positions.length > 0 && basketLossNowUsd >= configuredMaxRisk) {
     const flatten = await flattenAllDemoPositions(env, `capclose-${Math.floor(nowMs / 1000)}`, fetcher, true);
     const nextDayLoss = Number((currentDayLossUsd + basketLossNowUsd).toFixed(2));
     const cooldownMins = Math.max(1, Math.min(120, Number(session.cooldownMinutes || 5)));
@@ -525,14 +538,9 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and maxOrders (1-6) from the real Postgres tables
+  // 3. Read the owner-only execution preference; shared order limits are loaded above.
   let executionMode: "standard_scalping" | "hft_tick" = "standard_scalping";
-  let adminMaxOrders = 1;
   try {
-    const policyRes = await pool.query("SELECT max_orders FROM public.cb_site_trade_policy WHERE id=1 LIMIT 1");
-    if (policyRes.rows[0]?.max_orders != null && Number.isFinite(Number(policyRes.rows[0].max_orders))) {
-      adminMaxOrders = Math.max(1, Math.min(6, Math.round(Number(policyRes.rows[0].max_orders))));
-    }
     const modeRes = await pool.query("SELECT mode FROM public.cb_owner_execution_modes ORDER BY updated_at DESC LIMIT 1");
     if (modeRes.rows[0]?.mode === "hft_tick") executionMode = "hft_tick";
   } catch {
@@ -692,10 +700,9 @@ export async function runTickwireWorkerCycle(
     }
 
     // 5. Regime Gatekeeper (enforce BabyPips sessions or 24h mode, live spread, ATR spike)
-    const maxSpreadPoints = sym.startsWith("BTC") ? 450 : 120;
     const regime = evaluateMarketRegime({
       spreadPoints,
-      maxSpreadPoints,
+      maxSpreadPoints: effectiveSpreadLimitPoints(tradePolicy, sym),
       atr,
       baselineAtr,
       adx,
@@ -806,7 +813,7 @@ export async function runTickwireWorkerCycle(
         return `${s.symbol} (${voteTxt})`;
       })
       .join(" · ");
-    const summary = `Scanning ${listSummary} [${modeTag}, ${adminMaxOrders}x basket]: waiting for 4+ strategy consensus.`;
+    const summary = `Scanning ${listSummary} [${modeTag}, ${globalOrderLimit}x basket]: waiting for 4+ strategy consensus.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -865,12 +872,8 @@ export async function runTickwireWorkerCycle(
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
   // Per-pair lot & order config + AI Auto Manage (can reduce orders/lots on high spread/vol, NEVER exceeds user limits)
   const pairEntry = session.pairConfig?.[chosenSymbol];
-  const basePairLot =
-    pairEntry && pairEntry.lot > 0
-      ? pairEntry.lot
-      : session.pairLots && typeof session.pairLots[chosenSymbol] === "number" && session.pairLots[chosenSymbol] > 0
-        ? session.pairLots[chosenSymbol]
-        : session.maxLotSize || spec.minVolume;
+  // Member/session-supplied lots are not authoritative. Always size at the live broker minimum.
+  const basePairLot = spec.minVolume;
   const aiActive = session.aiAutoManage !== false;
   const elevatedVol = spreadPrice > atr * 0.35;
   const aiAdjustedLot = aiActive && elevatedVol ? Math.max(spec.minVolume, basePairLot * 0.75) : basePairLot;
@@ -892,22 +895,22 @@ export async function runTickwireWorkerCycle(
   // Respect per-pair order count (default 1) AND global maxTotalOpenOrders across all pairs
   const openOnChosen = reconciled.positions.filter((p) => p.symbol === chosenSymbol);
   const isReEntryNow = openOnChosen.length > 0;
-  const globalMaxOpen = Math.max(1, Math.min(20, Number(session.maxTotalOpenOrders || adminMaxOrders || 6)));
+  const globalMaxOpen = globalOrderLimit;
   const remainingGlobalSlots = Math.max(0, globalMaxOpen - reconciled.positions.length);
   if (remainingGlobalSlots <= 0) {
     const summary = `Skipped ${chosenSymbol}: total open orders (${reconciled.positions.length}/${globalMaxOpen}) reached global limit.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
-  const pairConfiguredOrders = pairEntry && pairEntry.orders >= 1 ? Math.min(6, Math.round(pairEntry.orders)) : 1;
-  const allowBasket = session.riskMode === "HIGH_RISK_BASKET" || executionMode === "hft_tick";
+  const pairConfiguredOrders = globalOrderLimit;
+  const allowBasket = globalOrderLimit > 1 || executionMode === "hft_tick";
   const rawTickets = pairEntry
     ? pairConfiguredOrders
     : !allowBasket
       ? 1
       : isReEntryNow
-        ? Math.min(3, Math.max(1, adminMaxOrders - openOnChosen.length))
-        : Math.min(6, adminMaxOrders);
+        ? Math.min(3, Math.max(1, globalOrderLimit - openOnChosen.length))
+        : Math.min(globalOrderLimit, 6);
   const aiCappedTickets = aiActive && elevatedVol ? 1 : rawTickets;
   const targetTickets = Math.max(1, Math.min(remainingGlobalSlots, aiCappedTickets));
   if (isReEntryNow && openOnChosen.length >= Math.max(pairConfiguredOrders, allowBasket ? 2 : 1)) {
