@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
   fetchDemoCandles,
+  fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
   flattenAllDemoPositions,
   getTickwireExecutionConfigStatus,
@@ -251,12 +252,13 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Fetch closed M1 candles & symbol specification for trailing + regime + signal
-  const [candleRes, specRes] = await Promise.all([
+  // 3. Fetch closed M1 candles, symbol specification, and live bid/ask price
+  const [candleRes, specRes, priceRes] = await Promise.all([
     fetchDemoCandles(env, session.symbol, "1m", 50, fetcher),
     fetchDemoSymbolSpec(env, session.symbol, fetcher),
+    fetchDemoCurrentPrice(env, session.symbol, fetcher),
   ]);
-  if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 15) {
+  if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) {
     const summary = `Market data unavailable for ${session.symbol}; holding without new orders.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
@@ -267,7 +269,8 @@ export async function runTickwireWorkerCycle(
   const atr = Math.max(computeAtr(candles, 14), spec.point * 20);
   const baselineAtr = Math.max(computeAtr(candles.slice(0, -5), 14) || atr, spec.point * 10);
   const adx = computeTrendStrengthAdxProxy(candles, 14);
-  const spreadPrice = spec.point * 25;
+  const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
+  const spreadPoints = Math.round(spreadPrice / spec.point);
 
   // 4. Two-Stage Trailing Protection on any open position for session.symbol
   for (const pos of reconciled.positions) {
@@ -300,10 +303,11 @@ export async function runTickwireWorkerCycle(
     }
   }
 
-  // 5. Regime Gatekeeper (enforce SAST/UTC session window, spread, ATR spike)
+  // 5. Regime Gatekeeper (enforce SAST/UTC session window, live spread, ATR spike)
+  const maxSpreadPoints = session.symbol.startsWith("BTC") ? 400 : 120;
   const regime = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 50,
+    spreadPoints,
+    maxSpreadPoints,
     atr,
     baselineAtr,
     adx,
@@ -354,9 +358,13 @@ export async function runTickwireWorkerCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // 7. Compute hard SL + bounded demo volume, reserve idempotent intent BEFORE sending
-  const slDist = Math.max(atr * 1.8, spec.point * Math.max(spec.stopsLevel + 40, 100));
-  const entryPrice = latestBar.close;
+  // 7. Compute hard SL from live bid/ask + bounded demo volume, reserve idempotent intent BEFORE sending
+  const slDist = Math.max(spreadPrice * 5, atr * 1.8, spec.point * Math.max(spec.stopsLevel + 200, 500));
+  const entryPrice = priceRes.ok
+    ? signal.side === "BUY"
+      ? priceRes.price.ask
+      : priceRes.price.bid
+    : latestBar.close;
   const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
   const volume = Math.min(Math.max(spec.minVolume, session.maxLotSize), 0.05);
   const idempotencyKey = `cb-entry-${session.symbol}-${latestBar.time}-${signal.side}`;
