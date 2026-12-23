@@ -18,6 +18,7 @@ import { tradingAiStatus, validateContext, analyzeTradingContext } from "./tradi
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
 import {
+  fetchDemoSymbolSpec,
   flattenAllDemoPositions,
   getTickwireExecutionConfigStatus,
   reconcileDemoAccount,
@@ -257,7 +258,29 @@ export async function siteApi(request: Request): Promise<Response> {
           .map(([name, count]) => ({ name, count }))
           .sort((a, b) => b.count - a.count)
           .slice(0, 8);
-        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard, certificates });
+        const modeRes = await database()
+          .query(`SELECT mode FROM public.cb_owner_execution_modes ORDER BY updated_at DESC LIMIT 1`)
+          .catch(() => ({ rows: [] as { mode?: string }[] }));
+        const executionMode = modeRes.rows[0]?.mode === "hft_tick" ? "hft_tick" : "standard";
+        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard, certificates, executionMode });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/symbol-spec" && request.method === "GET") {
+        const sym = new URL(request.url).searchParams.get("symbol")?.trim() || "";
+        if (!sym || !/^[A-Za-z0-9._\-\s]{2,32}$/.test(sym)) {
+          return json({ ok: false, error: "Invalid symbol" }, 400);
+        }
+        const specRes = await fetchDemoSymbolSpec(process.env, sym);
+        if (!specRes.ok) {
+          return json({ ok: false, symbol: sym, minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, message: specRes.message });
+        }
+        return json({
+          ok: true,
+          symbol: sym,
+          minVolume: specRes.spec.minVolume,
+          maxVolume: specRes.spec.maxVolume,
+          volumeStep: specRes.spec.volumeStep,
+          digits: specRes.spec.digits,
+        });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -303,23 +326,37 @@ export async function siteApi(request: Request): Promise<Response> {
             return json({ error: cleared.message, errorCode: "KILL_SWITCH_ACTIVE" }, 409);
           }
         }
-        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim());
+        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
+        const sanitizePairLots = (raw: unknown): Record<string, number> | undefined => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          const out: Record<string, number> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            const n = Number(v);
+            if (validSym(sym) && Number.isFinite(n) && n >= 0.001 && n <= 500) {
+              out[sym] = Number(n.toFixed(4));
+            }
+          }
+          return Object.keys(out).length > 0 ? out : undefined;
+        };
+        const pairLots = sanitizePairLots(body.pairLots) ?? current.pairLots ?? { [current.symbol || "XAUUSD"]: current.maxLotSize || 0.01 };
         const riskMode = body.riskMode === "HIGH_RISK_BASKET" ? "HIGH_RISK_BASKET" : "LOW_RISK";
+        const pairKeys = Object.keys(pairLots);
         const symbol =
           validSym(body.symbol)
             ? body.symbol.trim()
-            : current.symbol || cfg.symbols[0] || "XAUUSD";
+            : pairKeys[0] || current.symbol || cfg.symbols[0] || "XAUUSD";
         const watchlist = Array.isArray(body.watchlist)
           ? Array.from(
               new Set(
-                body.watchlist
+                [...pairKeys, ...body.watchlist]
                   .filter(validSym)
                   .map((s) => s.trim()),
               ),
             )
-          : current.watchlist || [];
+          : Array.from(new Set([...pairKeys, ...(current.watchlist || [])]));
         const rawLot = Number(body.maxLotSize);
-        const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.01 ? Math.round(rawLot * 100) / 100 : current.maxLotSize || 0.01;
+        const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.001 ? Number(rawLot.toFixed(4)) : current.maxLotSize || 0.01;
         const rawTarget = Number(body.profitTargetUsd);
         const profitTargetUsd = Number.isFinite(rawTarget) && rawTarget >= 0 ? Math.round(rawTarget * 100) / 100 : current.profitTargetUsd || 0;
         const timezone =
@@ -341,16 +378,19 @@ export async function siteApi(request: Request): Promise<Response> {
           riskMode,
           symbol,
           watchlist,
+          pairLots,
           maxLotSize,
           profitTargetUsd,
           timezone,
           trade24Hours,
           enabledSessions,
           windowsWorkerStoppedAck: true,
-          startingBalance: cur.startingBalance > 0 ? cur.startingBalance : reconciled.account!.balance,
-          highWaterMark: Math.max(cur.highWaterMark, reconciled.account!.balance),
+          // Always snapshot fresh starting balance for this new session so old profits never trigger fake target certificates
+          startingBalance: reconciled.account!.balance,
+          highWaterMark: reconciled.account!.balance,
+          protectedProfitFloor: 0,
           lastReconciledAt: new Date().toISOString(),
-          lastReason: `Started Tickwire demo worker (${riskMode}, ${symbol}, ${maxLotSize} lot, ${trade24Hours ? "24 Hours" : enabledSessions.join("+") || "No sessions"}).`,
+          lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
         }));
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!);
         ensureTickwireWorkerLoop(database(), process.env);
@@ -366,7 +406,20 @@ export async function siteApi(request: Request): Promise<Response> {
         const current = await getTickwireSession(database(), owner);
         const cfg = getTickwireExecutionConfigStatus(process.env, current);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim());
+        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
+        const pairLots = (() => {
+          const raw = body.pairLots;
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return current.pairLots;
+          const out: Record<string, number> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            const n = Number(v);
+            if (validSym(sym) && Number.isFinite(n) && n >= 0.001 && n <= 500) {
+              out[sym] = Number(n.toFixed(4));
+            }
+          }
+          return Object.keys(out).length > 0 ? out : current.pairLots;
+        })();
         const riskMode =
           body.riskMode === "HIGH_RISK_BASKET" || body.riskMode === "LOW_RISK"
             ? body.riskMode
@@ -386,12 +439,13 @@ export async function siteApi(request: Request): Promise<Response> {
           : current.watchlist || [];
         const rawLot = Number(body.maxLotSize);
         const maxLotSize =
-          Number.isFinite(rawLot) && rawLot >= 0.01
-            ? Math.round(rawLot * 100) / 100
+          Number.isFinite(rawLot) && rawLot >= 0.001
+            ? Number(rawLot.toFixed(4))
             : current.maxLotSize;
         const rawTarget = Number(body.profitTargetUsd);
+        // Lock Profit Target while bot is actively running — cannot change mid-session
         const profitTargetUsd =
-          Number.isFinite(rawTarget) && rawTarget >= 0
+          !current.running && Number.isFinite(rawTarget) && rawTarget >= 0
             ? Math.round(rawTarget * 100) / 100
             : current.profitTargetUsd || 0;
         const timezone =
@@ -414,6 +468,7 @@ export async function siteApi(request: Request): Promise<Response> {
           riskMode,
           symbol,
           watchlist,
+          pairLots,
           maxLotSize,
           profitTargetUsd,
           timezone,

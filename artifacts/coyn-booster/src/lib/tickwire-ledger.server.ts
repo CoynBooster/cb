@@ -71,6 +71,7 @@ export type TickwireSessionRow = {
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
   watchlist: string[];
+  pairLots?: Record<string, number>;
   maxLotSize: number;
   profitTargetUsd: number;
   timezone: string;
@@ -106,6 +107,7 @@ const initialSession = (): TickwireSessionRow => ({
   riskMode: "LOW_RISK",
   symbol: "XAUUSD",
   watchlist: [],
+  pairLots: { XAUUSD: 0.01 },
   maxLotSize: 0.01,
   profitTargetUsd: 0,
   timezone: "Africa/Johannesburg",
@@ -362,6 +364,14 @@ export async function resetTickwireStats(
   const ref = tickwireAccountRef(env);
   await pool.query("DELETE FROM public.cb_tickwire_account_events WHERE account_ref=$1", [ref]);
   await pool.query("DELETE FROM public.cb_tickwire_account_intents WHERE account_ref=$1", [ref]);
+  await pool.query("DELETE FROM public.cb_target_certificates WHERE account_ref=$1", [ref]);
+  await pool.query(
+    `UPDATE public.cb_tickwire_account_sessions
+     SET state = state || '{"startingBalance":0,"highWaterMark":0,"protectedProfitFloor":0,"lastSignalSummary":"Stats reset. Ready for a fresh session.","lastReason":"Bot stats and trading logs cleared."}'::jsonb,
+         updated_at = now()
+     WHERE account_ref=$1`,
+    [ref],
+  );
 }
 
 export async function listTickwireEvents(

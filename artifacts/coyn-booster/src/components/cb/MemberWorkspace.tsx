@@ -354,6 +354,22 @@ export function MemberWorkspace({
   const [selectedBrokerId, setSelectedBrokerId] = useState<string>("exness");
   const [symbolSearchQuery, setSymbolSearchQuery] = useState<string>("");
   const [showSymbolPicker, setShowSymbolPicker] = useState<boolean>(false);
+  const [pairLots, setPairLots] = useState<Record<string, number>>(() => {
+    try {
+      const saved = window.localStorage.getItem(`cb-pair-lots-v1:${user.id}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return { XAUUSD: 0.01 };
+  });
+  const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
+  const [pairDraftLot, setPairDraftLot] = useState<string>("0.01");
+  const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number; volumeStep: number; loading: boolean } | null>(null);
+  const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
   const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
   const [showCertGallery, setShowCertGallery] = useState<boolean>(false);
@@ -362,6 +378,7 @@ export function MemberWorkspace({
     config: { autonomousExecutionReady: boolean; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
     tradeSummary?: { totalTrades: number; buys: number; sells: number; wins: number; losses: number; winRatePct: number };
+    executionMode?: "hft_tick" | "standard";
     certificates?: {
       id: number;
       traderName: string;
@@ -626,25 +643,39 @@ export function MemberWorkspace({
         session: data.session ?? null,
         events: Array.isArray(data.events) ? data.events : [],
         tradeSummary: data.tradeSummary,
+        executionMode: data.executionMode === "hft_tick" ? "hft_tick" : "standard",
         certificates: Array.isArray(data.certificates) ? data.certificates : [],
       });
       setScanCountdown(10);
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
+        if (data.session.pairLots && typeof data.session.pairLots === "object" && Object.keys(data.session.pairLots).length > 0) {
+          setPairLots(data.session.pairLots);
+          try { window.localStorage.setItem(`cb-pair-lots-v1:${user.id}`, JSON.stringify(data.session.pairLots)); } catch {}
+        } else if (data.session.symbol) {
+          const initialLots: Record<string, number> = { [data.session.symbol]: Number(data.session.maxLotSize) || 0.01 };
+          for (const s of Array.isArray(data.session.watchlist) ? data.session.watchlist : []) {
+            if (typeof s === "string" && s.trim() && !initialLots[s.trim()]) {
+              initialLots[s.trim()] = Number(data.session.maxLotSize) || 0.01;
+            }
+          }
+          setPairLots(initialLots);
+        }
         if (Array.isArray(data.session.watchlist) && data.session.watchlist.length > 0) {
           setMultiSymbols(data.session.watchlist);
           setMultiSymbolMode(true);
         }
         if (data.session.riskMode === "HIGH_RISK_BASKET") setRiskProfile("high");
         else if (data.session.riskMode === "LOW_RISK") setRiskProfile("low");
-        if (typeof data.session.maxLotSize === "number" && data.session.maxLotSize >= 0.01) {
+        if (typeof data.session.maxLotSize === "number" && data.session.maxLotSize >= 0.001) {
           setLotSize(data.session.maxLotSize);
           setLotDraft(String(data.session.maxLotSize));
           setAutomaticSizing(false);
         }
         if (typeof data.session.profitTargetUsd === "number") {
           setProfitTargetInput(String(data.session.profitTargetUsd));
+          if (data.session.profitTargetUsd > 0) setTargetLocked(true);
         }
         if (typeof data.session.timezone === "string" && data.session.timezone) {
           setHomeTimezone(data.session.timezone);
@@ -786,6 +817,48 @@ export function MemberWorkspace({
     finally { setPassword(""); setConnectBusy(false); }
   }
 
+  const detectBrokerMinLot = useCallback(
+    async (rawSym: string) => {
+      const cleaned = rawSym.trim();
+      if (!cleaned || cleaned.length < 2 || preview || !ownerAccess) return;
+      setDetectedSpec({ symbol: cleaned, minVolume: 0.01, volumeStep: 0.01, loading: true });
+      try {
+        const r = await memberFetch(api(`/owner/tickwire-engine/symbol-spec?symbol=${encodeURIComponent(cleaned)}`));
+        if (!r.ok) {
+          setDetectedSpec(null);
+          return;
+        }
+        const data = await r.json();
+        const minVol = typeof data.minVolume === "number" && data.minVolume > 0 ? data.minVolume : 0.01;
+        const step = typeof data.volumeStep === "number" && data.volumeStep > 0 ? data.volumeStep : 0.01;
+        setDetectedSpec({ symbol: cleaned, minVolume: minVol, volumeStep: step, loading: false });
+        setPairDraftLot(String(minVol));
+      } catch {
+        setDetectedSpec(null);
+      }
+    },
+    [preview, ownerAccess],
+  );
+
+  const persistPairLots = useCallback(
+    (next: Record<string, number>) => {
+      setPairLots(next);
+      const keys = Object.keys(next);
+      if (keys[0]) updateSymbol(keys[0]);
+      setMultiSymbols(keys.slice(1));
+      try {
+        window.localStorage.setItem(`cb-pair-lots-v1:${user.id}`, JSON.stringify(next));
+      } catch {}
+      void saveTickwirePrefs({
+        symbol: keys[0] || symbol,
+        watchlist: keys,
+        pairLots: next,
+        maxLotSize: keys[0] ? next[keys[0]] : lotSize,
+      });
+    },
+    [user.id, symbol, lotSize, saveTickwirePrefs],
+  );
+
   async function triggerBot(kind: "session" | "stop") {
     if (preview) {
       setWorkerNotice("Layout preview. No action was sent.");
@@ -796,16 +869,20 @@ export function MemberWorkspace({
     try {
       if (tickwireReady) {
         const endpoint = kind === "session" ? "/owner/tickwire-engine/start" : "/owner/tickwire-engine/stop";
-        const parsedLot = Math.max(0.01, Number(lotDraft) || lotSize || 0.01);
+        const activePairs = Object.keys(pairLots).length > 0 ? pairLots : { [symbol || "XAUUSD"]: Math.max(0.01, Number(lotDraft) || lotSize || 0.01) };
+        const pairKeys = Object.keys(activePairs);
+        const parsedLot = activePairs[pairKeys[0]] ?? Math.max(0.01, Number(lotDraft) || lotSize || 0.01);
         const parsedTarget = Math.max(0, Number(profitTargetInput) || 0);
+        if (kind === "session" && parsedTarget > 0) setTargetLocked(true);
         const r = await memberFetch(api(endpoint), {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(
             kind === "session"
               ? {
-                  symbol,
-                  watchlist: multiSymbolMode ? multiSymbols : [],
+                  symbol: pairKeys[0] || symbol,
+                  watchlist: pairKeys,
+                  pairLots: activePairs,
                   riskMode: riskProfile === "high" ? "HIGH_RISK_BASKET" : "LOW_RISK",
                   maxLotSize: parsedLot,
                   profitTargetUsd: parsedTarget,
@@ -1359,160 +1436,147 @@ export function MemberWorkspace({
                           )}
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          {report?.fixedLots
-                            ? `${report.fixedLots.toFixed(2)} lot`
-                            : automaticSizing
-                              ? "Auto risk sizing"
-                              : `${lotSize.toFixed(2)} lot`}
+                          {Object.keys(pairLots).length} pair{Object.keys(pairLots).length === 1 ? "" : "s"}
+                          {" · "}
+                          {riskProfile === "high" ? "High Risk" : "Low Risk"}
                           {" · "}
                           {trade24Hours ? "24 Hours" : `${enabledSessions.length} session${enabledSessions.length === 1 ? "" : "s"}`}
                         </p>
                       </div>
                     </div>
                     <span className="rounded-full border border-red-500/30 bg-red-950/40 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
-                      Multi-Confluence
+                      {tickwireEngine?.executionMode === "hft_tick" ? "HFT · Sniper" : "Scalping · Sniper"}
                     </span>
                   </div>
 
-                  {/* Symbol & Optional Watchlist */}
-                  <div className="mt-4 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                  {/* Trading Pairs with Per-Pair Lot Size + Automatic Broker Minimum Lot Detection */}
+                  <div className="mt-4 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Symbol / Pair
+                      <span className="text-xs font-bold text-white">Trading Pairs</span>
+                      <span className="text-[10px] text-zinc-400">
+                        {botRunning ? "Locked while running" : "Auto-detects broker min lot"}
                       </span>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400 hover:text-zinc-200">
-                        <input
-                          type="checkbox"
-                          checked={multiSymbolMode}
-                          disabled={botRunning}
-                          onChange={(e) => {
-                            const on = e.target.checked;
-                            setMultiSymbolMode(on);
-                            try { window.localStorage.setItem(`cb-multi-sym-on-v1:${user.id}`, on ? "1" : "0"); } catch {}
-                            void saveTickwirePrefs({ watchlist: on ? multiSymbols : [] });
-                          }}
-                          className="accent-red-500"
-                        />
-                        <span>Watchlist</span>
-                      </label>
                     </div>
-                    <div className="flex gap-1.5">
-                      <input
-                        list="cb-symbols-datalist"
-                        value={symbol}
-                        disabled={botRunning}
-                        onChange={(e) => updateSymbol(e.target.value)}
-                        onBlur={() => void saveTickwirePrefs({ symbol })}
-                        placeholder="XAUUSD, BTCUSD, EURUSD, US30..."
-                        className="h-11 flex-1 rounded-xl border border-white/10 bg-black/70 px-3.5 text-sm font-semibold text-white outline-none transition focus:border-red-500/70 disabled:opacity-50"
-                      />
-                      <button
-                        type="button"
-                        disabled={botRunning}
-                        onClick={() => setShowSymbolPicker((v) => !v)}
-                        className="h-11 rounded-xl border border-white/15 bg-black/70 px-3 text-xs font-bold text-zinc-200 hover:border-red-500/50 disabled:opacity-50"
-                      >
-                        {showSymbolPicker ? "Close" : "Search"}
-                      </button>
-                    </div>
-                    {showSymbolPicker && !botRunning && (
-                      <div className="space-y-2 rounded-xl border border-white/10 bg-black/80 p-2.5">
-                        <input
-                          value={symbolSearchQuery}
-                          onChange={(e) => setSymbolSearchQuery(e.target.value)}
-                          placeholder="Search Gold, BTC, Forex, Indices, Synthetics..."
-                          className="h-8 w-full rounded-lg border border-white/15 bg-black px-2.5 text-xs text-white outline-none focus:border-red-500"
-                        />
-                        <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-                          {SEARCHABLE_SYMBOLS.filter((item) => {
-                            const q = symbolSearchQuery.trim().toLowerCase();
-                            if (!q) return true;
-                            return (
-                              item.symbol.toLowerCase().includes(q) ||
-                              item.label.toLowerCase().includes(q) ||
-                              item.group.toLowerCase().includes(q)
-                            );
-                          }).map((item) => (
-                            <button
-                              key={item.symbol}
-                              type="button"
-                              onClick={() => {
-                                updateSymbol(item.symbol);
-                                void saveTickwirePrefs({ symbol: item.symbol });
-                                setShowSymbolPicker(false);
-                              }}
-                              className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                                symbol === item.symbol
-                                  ? "border-red-500 bg-red-600/25 text-white"
-                                  : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
-                              }`}
-                            >
-                              {item.symbol} <span className="text-[9px] text-zinc-500">· {item.group}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {multiSymbolMode && (
-                      <div className="space-y-2 pt-1">
-                        <div className="flex gap-1.5">
-                          <input
-                            list="cb-symbols-datalist"
-                            value={multiSymbolDraft}
-                            disabled={botRunning}
-                            onChange={(e) => setMultiSymbolDraft(e.target.value)}
-                            placeholder="Add symbol to watchlist..."
-                            className="h-9 flex-1 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs text-white outline-none focus:border-red-500"
-                          />
+
+                    {/* Quick-pick chips for the exact requested pairs (XAUUSD, BTCUSD, USTEC, EURUSD) */}
+                    {!botRunning && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {["XAUUSD", "BTCUSD", "USTEC", "EURUSD"].map((quickSym) => (
                           <button
+                            key={quickSym}
                             type="button"
-                            disabled={botRunning || !multiSymbolDraft.trim()}
                             onClick={() => {
-                              const cleaned = multiSymbolDraft.trim();
-                              if (!cleaned) return;
-                              setMultiSymbols((prev) => {
-                                const next = prev.includes(cleaned) ? prev : [...prev, cleaned].slice(0, 12);
-                                try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
-                                void saveTickwirePrefs({ watchlist: next });
-                                return next;
-                              });
-                              setMultiSymbolDraft("");
+                              setPairDraftSymbol(quickSym);
+                              void detectBrokerMinLot(quickSym);
                             }}
-                            className="rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-40"
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                              pairDraftSymbol === quickSym
+                                ? "border-red-500 bg-red-600/25 text-white"
+                                : "border-white/10 bg-black/60 text-zinc-300 hover:border-white/25"
+                            }`}
                           >
-                            Add
+                            {quickSym}
                           </button>
-                        </div>
-                        {multiSymbols.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {multiSymbols.map((item) => (
-                              <span key={item} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">
-                                {item}
-                                {!botRunning && (
-                                  <button
-                                    type="button"
-                                    aria-label={`Remove ${item}`}
-                                    onClick={() => {
-                                      setMultiSymbols((prev) => {
-                                        const next = prev.filter((x) => x !== item);
-                                        try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
-                                        void saveTickwirePrefs({ watchlist: next });
-                                        return next;
-                                      });
-                                    }}
-                                    className="text-zinc-400 hover:text-red-400"
-                                  >
-                                    ×
-                                  </button>
-                                )}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        ))}
                       </div>
                     )}
+
+                    {/* Enter symbol + Lot Size + Add */}
+                    {!botRunning && (
+                      <div className="space-y-2">
+                        <input
+                          list="cb-symbols-datalist"
+                          value={pairDraftSymbol}
+                          onChange={(e) => setPairDraftSymbol(e.target.value)}
+                          onBlur={() => {
+                            if (pairDraftSymbol.trim().length >= 2) void detectBrokerMinLot(pairDraftSymbol);
+                          }}
+                          placeholder="Enter symbol (e.g., XAUUSD, BTCUSD, USTEC, EURUSD)"
+                          className="h-10 w-full rounded-xl border border-white/10 bg-black/75 px-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
+                        />
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-zinc-300">Lot Size:</span>
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="0.01"
+                            value={pairDraftLot}
+                            onChange={(e) => setPairDraftLot(e.target.value)}
+                            className="h-9 w-24 rounded-lg border border-white/15 bg-black/80 px-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
+                          />
+                          {detectedSpec && (
+                            <span className="text-[10px] text-emerald-300">
+                              {detectedSpec.loading
+                                ? `Checking ${detectedSpec.symbol} min lot...`
+                                : `Broker min: ${detectedSpec.minVolume}`}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!pairDraftSymbol.trim()}
+                          onClick={() => {
+                            const sym = pairDraftSymbol.trim();
+                            if (!sym) return;
+                            const rawLot = Number(pairDraftLot);
+                            const minAllowed = detectedSpec && detectedSpec.symbol === sym ? detectedSpec.minVolume : 0.001;
+                            const finalLot = Number((Number.isFinite(rawLot) && rawLot >= minAllowed ? rawLot : Math.max(0.01, minAllowed)).toFixed(4));
+                            persistPairLots({ ...pairLots, [sym]: finalLot });
+                            setPairDraftSymbol("");
+                            setDetectedSpec(null);
+                          }}
+                          className="h-9 w-full rounded-xl border border-white/15 bg-white/[0.06] text-xs font-bold text-white transition hover:border-red-500/60 hover:bg-red-600/20 disabled:opacity-40"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Locked Active Trading Pairs List (each pair with its own Lot Size + Remove) */}
+                    <div className="space-y-1.5 pt-1">
+                      {Object.entries(pairLots).map(([pairName, pairLot]) => (
+                        <div
+                          key={pairName}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/70 px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-xs font-extrabold text-white">{pairName}</span>
+                            <span className="text-[11px] text-zinc-400">Lot:</span>
+                            <input
+                              type="number"
+                              min="0.001"
+                              step="0.01"
+                              disabled={botRunning}
+                              value={pairLot}
+                              onChange={(e) => {
+                                const v = Number(e.target.value);
+                                if (Number.isFinite(v) && v >= 0.001) {
+                                  persistPairLots({ ...pairLots, [pairName]: Number(v.toFixed(4)) });
+                                }
+                              }}
+                              className="h-7 w-20 rounded-lg border border-white/15 bg-black px-2 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-60"
+                            />
+                          </div>
+                          {!botRunning && Object.keys(pairLots).length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${pairName}`}
+                              onClick={() => {
+                                const next = { ...pairLots };
+                                delete next[pairName];
+                                persistPairLots(next);
+                              }}
+                              className="px-1.5 text-sm font-bold text-red-400 hover:text-red-300"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
                     <datalist id="cb-symbols-datalist">
-                      {SYMBOLS.map((s) => (
+                      {["XAUUSD", "BTCUSD", "USTEC", "EURUSD", ...SEARCHABLE_SYMBOLS.map((s) => s.symbol)].map((s) => (
                         <option key={s} value={s} />
                       ))}
                     </datalist>
@@ -1638,76 +1702,62 @@ export function MemberWorkspace({
                     </button>
                   </div>
 
-                  {/* Lot Size & Profit Target — clean 2-column premium card */}
+                  {/* Profit Target — locks once set or while bot is running */}
                   <div className="mt-3 space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                        <span>Lot Size (min 0.01)</span>
-                        <input
-                          type="number"
-                          min="0.01"
-                          step="0.01"
-                          disabled={botRunning || Boolean(report?.fixedLots) || (!tickwireReady && automaticSizing)}
-                          value={report?.fixedLots ? report.fixedLots.toFixed(2) : lotDraft}
-                          onChange={(e) => {
-                            setLotDraft(e.target.value);
-                            const parsed = Number(e.target.value);
-                            if (Number.isFinite(parsed) && parsed >= 0.01) {
-                              updateLot(Math.round(parsed * 100) / 100);
-                            }
-                          }}
-                          onBlur={() => {
-                            const parsed = Number(lotDraft);
-                            if (Number.isFinite(parsed) && parsed >= 0.01) {
-                              void saveTickwirePrefs({ maxLotSize: Math.round(parsed * 100) / 100 });
-                            }
-                          }}
-                          placeholder="0.01, 1.0, 5.0"
-                          className="h-10 rounded-xl border border-white/10 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                        <span>Your Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
+                    <div className="flex items-end gap-2.5">
+                      <label className="grid flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
+                        <span className="flex items-center justify-between gap-2">
+                          <span>Your Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
+                          {(botRunning || targetLocked) && Number(profitTargetInput) > 0 && (
+                            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
+                              LOCKED
+                            </span>
+                          )}
+                        </span>
                         <input
                           type="number"
                           min="0"
-                          step="0.1"
-                          disabled={botRunning && !tickwireReady}
+                          step="1"
+                          disabled={botRunning || targetLocked}
                           value={profitTargetInput}
                           onChange={(e) => {
                             setProfitTargetInput(e.target.value);
                             try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
                           }}
-                          onBlur={() => {
-                            const parsed = Number(profitTargetInput);
-                            if (Number.isFinite(parsed) && parsed >= 0) {
-                              void saveTickwirePrefs({ profitTargetUsd: Math.round(parsed * 100) / 100 });
-                            }
-                          }}
                           placeholder="Set your goal (0 = off)"
-                          className="h-10 rounded-xl border border-white/10 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-50"
+                          className="h-10 rounded-xl border border-white/10 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-55"
                         />
                       </label>
+                      {!botRunning && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (targetLocked) {
+                              setTargetLocked(false);
+                            } else {
+                              const parsed = Math.max(0, Number(profitTargetInput) || 0);
+                              const rounded = Math.round(parsed * 100) / 100;
+                              setProfitTargetInput(String(rounded));
+                              try { window.localStorage.setItem(`cb-target-v1:${user.id}`, String(rounded)); } catch {}
+                              void saveTickwirePrefs({ profitTargetUsd: rounded });
+                              setTargetLocked(true);
+                            }
+                          }}
+                          className={`h-10 shrink-0 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                            targetLocked
+                              ? "border-white/15 bg-white/[0.04] text-zinc-200 hover:border-red-500/50"
+                              : "border-red-500/60 bg-red-600 text-white hover:bg-red-500"
+                          }`}
+                        >
+                          {targetLocked ? "Edit" : "Set & Lock"}
+                        </button>
+                      )}
                     </div>
-                    {!report?.fixedLots && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-zinc-400">
-                        {!tickwireReady && (
-                          <label className="flex cursor-pointer items-center gap-2 text-zinc-300">
-                            <input
-                              type="checkbox"
-                              className="accent-red-500"
-                              checked={automaticSizing}
-                              disabled={botRunning}
-                              onChange={(e) => setAutomaticSizing(e.target.checked)}
-                            />
-                            <span>Auto risk-based sizing</span>
-                          </label>
-                        )}
-                        <span>
-                          Your account currency · Auto-stops when target hit · Per-trade TP &amp; trailing are automatic
-                        </span>
-                      </div>
-                    )}
+                    <p className="text-[11px] text-zinc-400">
+                      {botRunning
+                        ? "Target is locked for this session. Auto-flattens, stops, and issues a verified certificate only when reached."
+                        : "Set your profit target and tap Set & Lock. Once the bot starts, the target stays locked until you stop."}
+                    </p>
                   </div>
 
                   {/* Trading Hours & Home Timezone (BabyPips Sessions) */}
@@ -1985,19 +2035,25 @@ export function MemberWorkspace({
                             if (preview) return;
                             setResetBusy(true);
                             try {
-                              await memberFetch(`${import.meta.env.BASE_URL}api/cb/owner/tickwire-engine/reset-stats`, {
+                              const r = await memberFetch(api("/owner/tickwire-engine/reset-stats"), {
                                 method: "POST",
                               });
-                              setTickwireEngine((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      events: [],
-                                      tradeSummary: { totalTrades: 0, buys: 0, sells: 0, wins: 0, losses: 0, winRatePct: 0 },
-                                    }
-                                  : prev,
-                              );
-                              setWorkerNotice("Stats and trading logs reset to zero.");
+                              if (r.ok) {
+                                setTickwireEngine((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        events: [],
+                                        certificates: [],
+                                        tradeSummary: { totalTrades: 0, buys: 0, sells: 0, wins: 0, losses: 0, winRatePct: 0 },
+                                      }
+                                    : prev,
+                                );
+                                setWorkerNotice("Stats, logs, and old certificates cleared to zero.");
+                                void refreshTickwire();
+                              } else {
+                                setWorkerNotice("Could not reset stats right now. Please try again.");
+                              }
                             } finally {
                               setResetBusy(false);
                             }
