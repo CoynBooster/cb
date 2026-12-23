@@ -350,12 +350,26 @@ export function MemberWorkspace({
     String(account.lotSize && account.lotSize >= 0.01 ? account.lotSize : 0.01),
   );
   const [showAccountTypePicker, setShowAccountTypePicker] = useState<boolean>(false);
-  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(false);
+  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
+  const [showCertGallery, setShowCertGallery] = useState<boolean>(false);
   const [scanCountdown, setScanCountdown] = useState<number>(10);
   const [tickwireEngine, setTickwireEngine] = useState<{
     config: { autonomousExecutionReady: boolean; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
     tradeSummary?: { totalTrades: number; buys: number; sells: number; wins: number; losses: number; winRatePct: number };
+    certificates?: {
+      id: number;
+      traderName: string;
+      symbol: string;
+      currency: string;
+      startingBalance: number;
+      endingBalance: number;
+      targetAmount: number;
+      profitMade: number;
+      wins: number;
+      losses: number;
+      createdAt: string;
+    }[];
     session: {
       running: boolean;
       killSwitchActive: boolean;
@@ -380,7 +394,16 @@ export function MemberWorkspace({
   const [sessionStartEquity, setSessionStartEquity] = useState<number | null>(null);
   const [targetHitBanner, setTargetHitBanner] = useState<string>("");
   const [savedCerts, setSavedCerts] = useState<Array<{ id: string; profit: number; target: number; symbol: string; achievedAt: string }>>([]);
-  const [certModal, setCertModal] = useState<null | { profit: number; target: number; isPreview: boolean; achievedAt: string }>(null);
+  const [certModal, setCertModal] = useState<null | {
+    profit: number;
+    target: number;
+    startingBalance?: number;
+    endingBalance?: number;
+    wins?: number;
+    losses?: number;
+    isPreview: boolean;
+    achievedAt: string;
+  }>(null);
   const targetStopFired = useRef(false);
 
   // Live worker & billing state
@@ -598,6 +621,7 @@ export function MemberWorkspace({
         session: data.session ?? null,
         events: Array.isArray(data.events) ? data.events : [],
         tradeSummary: data.tradeSummary,
+        certificates: Array.isArray(data.certificates) ? data.certificates : [],
       });
       setScanCountdown(10);
       if (!tickwireHydrated.current && data.session) {
@@ -1651,11 +1675,26 @@ export function MemberWorkspace({
 
                   <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs" role="status">
                     <span className="font-semibold text-zinc-300">Trailing Protection</span>
-                    <strong className="text-zinc-200">{!workerOnline ? "Standby" : ({
-                      LOCKED:"Stop locked beyond entry", WATCHING:"Watching profit", READY:"Ready",
-                      REJECTED:"Update rejected", STALE:"Quote stale", DISARMED:"Disabled",
-                      UNVERIFIED:"Check terminal", UNAVAILABLE:"Check connection",
-                    } as Record<string,string>)[report?.trailStatus ?? ""] ?? "Standby"}</strong>
+                    <strong className={botRunning && tickwireReady ? "text-emerald-300" : "text-zinc-200"}>
+                      {tickwireReady
+                        ? botRunning
+                          ? (tickwireEngine?.events || []).some((e) => e.eventType === "TRAIL_SL_UPDATED")
+                            ? "Active · Profit Locked"
+                            : "Active · Currency Trail"
+                          : "Standby"
+                        : !workerOnline
+                          ? "Standby"
+                          : ({
+                              LOCKED: "Stop locked beyond entry",
+                              WATCHING: "Watching profit",
+                              READY: "Ready",
+                              REJECTED: "Update rejected",
+                              STALE: "Quote stale",
+                              DISARMED: "Disabled",
+                              UNVERIFIED: "Check terminal",
+                              UNAVAILABLE: "Check connection",
+                            } as Record<string, string>)[report?.trailStatus ?? ""] ?? "Standby"}
+                    </strong>
                   </div>
                   {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
                     <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
@@ -1744,21 +1783,77 @@ export function MemberWorkspace({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const target = Math.max(1, Number(profitTargetInput) || activeProfitTarget || 50);
-                        const earned = sessionProfit !== null && sessionProfit > 0 ? sessionProfit : target;
-                        setCertModal({
-                          profit: earned,
-                          target,
-                          isPreview: !(sessionProfit !== null && sessionProfit >= target),
-                          achievedAt: new Date().toISOString(),
-                        });
-                      }}
-                      className="h-9 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
+                      onClick={() => setShowCertGallery((v) => !v)}
+                      className={`h-9 rounded-xl border text-xs font-bold transition ${
+                        showCertGallery
+                          ? "border-amber-500/65 bg-amber-500/20 text-amber-100"
+                          : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                      }`}
                     >
-                      HD Certificate
+                      Certificates ({(tickwireEngine?.certificates || []).length})
                     </button>
                   </div>
+
+                  {showCertGallery && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-amber-500/25 bg-black/75 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                          Verified Target Certificates
+                        </span>
+                        <span className="text-[10px] text-zinc-400">
+                          Stored 5 days (permanent for Admin)
+                        </span>
+                      </div>
+                      {(tickwireEngine?.certificates || []).length > 0 ? (
+                        <div className="flex gap-2.5 overflow-x-auto pb-1">
+                          {(tickwireEngine?.certificates || []).map((c) => (
+                            <div
+                              key={c.id}
+                              className="min-w-[210px] shrink-0 rounded-xl border border-amber-500/30 bg-gradient-to-b from-red-950/40 to-black/90 p-3 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-amber-200">{c.symbol}</span>
+                                <span className="font-mono text-[10px] text-zinc-400">
+                                  {new Date(c.createdAt).toLocaleDateString()}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 font-mono text-base font-black text-emerald-300">
+                                +{c.currency} {c.profitMade.toFixed(2)}
+                              </p>
+                              <p className="mt-0.5 text-[10px] text-zinc-300">
+                                From {c.currency} {c.startingBalance.toFixed(2)} → {c.currency} {c.endingBalance.toFixed(2)}
+                              </p>
+                              <p className="text-[10px] text-zinc-400">
+                                Target {c.currency} {c.targetAmount.toFixed(2)} · {c.wins}W / {c.losses}L
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCertModal({
+                                    profit: c.profitMade,
+                                    target: c.targetAmount,
+                                    startingBalance: c.startingBalance,
+                                    endingBalance: c.endingBalance,
+                                    wins: c.wins,
+                                    losses: c.losses,
+                                    isPreview: false,
+                                    achievedAt: c.createdAt,
+                                  })
+                                }
+                                className="mt-2 h-8 w-full rounded-lg bg-amber-500/20 text-[11px] font-bold text-amber-100 hover:bg-amber-500/30"
+                              >
+                                View / Download HD
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="py-2 text-center text-[11px] text-zinc-400">
+                          No target hit yet. Set your Profit Target above and let the bot reach it — your verified downloadable HD certificate will appear here automatically.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {showTradeLogs && (
                     <div className="mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/75 p-3">
@@ -1783,15 +1878,45 @@ export function MemberWorkspace({
                         </div>
                       </div>
                       <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
-                        {(tickwireEngine?.events || []).slice(0, 15).map((ev) => (
-                          <div key={ev.id} className="rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5">
-                            <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                              <span className="font-bold text-red-300">{ev.eventType.replaceAll("_", " ")}</span>
-                              <span className="font-mono">{new Date(ev.createdAt).toLocaleTimeString()}</span>
+                        {(tickwireEngine?.events || []).slice(0, 15).map((ev) => {
+                          const raw = ev.message || "";
+                          const friendlyTitle =
+                            ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
+                              ? "TRADE EXECUTED"
+                              : ev.eventType === "TRAIL_SL_UPDATED"
+                                ? "PROFIT PROTECTED"
+                                : ev.eventType === "MANUAL_PROTECTED"
+                                  ? "ORDER PROTECTED"
+                                  : ev.eventType === "TARGET_HIT"
+                                    ? "PROFIT TARGET HIT"
+                                    : ev.eventType === "AUTO_GUARD_PROTECT"
+                                      ? "AUTO-GUARD SHIELD"
+                                      : ev.eventType === "WORKER_STARTED"
+                                        ? "BOT STARTED"
+                                        : ev.eventType === "WORKER_STOPPED"
+                                          ? "BOT STOPPED"
+                                          : ev.eventType.replaceAll("_", " ");
+                          const friendlyMsg =
+                            ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
+                              ? raw
+                                  .replace(/\(.*?strategies:[^)]+\)/gi, "")
+                                  .replace(/EMA\(5\/13\)[^.(]*/gi, "Confirmed setup ")
+                                  .replace(/Council\s+/gi, "")
+                                  .replace(/Playbook\s+/gi, "")
+                                  .replace(/score \d+\/100/gi, "verified")
+                                  .replace(/\s+/g, " ")
+                                  .trim()
+                              : raw;
+                          return (
+                            <div key={ev.id} className="rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                                <span className="font-bold text-red-300">{friendlyTitle}</span>
+                                <span className="font-mono">{new Date(ev.createdAt).toLocaleTimeString()}</span>
+                              </div>
+                              <p className="mt-0.5 text-zinc-200">{friendlyMsg}</p>
                             </div>
-                            <p className="mt-0.5 text-zinc-200">{ev.message}</p>
-                          </div>
-                        ))}
+                          );
+                        })}
                         {(!tickwireEngine?.events || tickwireEngine.events.length === 0) && (
                           <p className="py-2 text-center text-zinc-500">No trade events recorded yet.</p>
                         )}
@@ -1990,10 +2115,12 @@ export function MemberWorkspace({
         traderName={user.displayName || "Coyn Booster Trader"}
         profitAmount={certModal?.profit ?? 50}
         targetAmount={certModal?.target ?? 50}
+        startingBalance={certModal?.startingBalance}
+        endingBalance={certModal?.endingBalance}
         currency={displayedSnapshot?.currency || "USD"}
         symbol={w?.symbol || symbol}
-        wins={tickwireEngine?.tradeSummary?.wins ?? 0}
-        losses={tickwireEngine?.tradeSummary?.losses ?? 0}
+        wins={certModal?.wins ?? tickwireEngine?.tradeSummary?.wins ?? 0}
+        losses={certModal?.losses ?? tickwireEngine?.tradeSummary?.losses ?? 0}
         winRatePct={tickwireEngine?.tradeSummary?.winRatePct ?? 0}
         isPreview={certModal?.isPreview ?? false}
         achievedAt={certModal?.achievedAt}

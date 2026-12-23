@@ -38,7 +38,25 @@ CREATE TABLE IF NOT EXISTS public.cb_tickwire_worker_leases (
   heartbeat_at timestamptz NOT NULL DEFAULT now(),
   last_cycle_summary text);
 ALTER TABLE public.cb_tickwire_worker_leases ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cb_tickwire_worker_leases FROM anon, authenticated;`;
+REVOKE ALL ON public.cb_tickwire_worker_leases FROM anon, authenticated;
+CREATE TABLE IF NOT EXISTS public.cb_target_certificates (
+  id bigserial PRIMARY KEY,
+  account_ref text NOT NULL,
+  trader_name text NOT NULL DEFAULT 'Coyn Booster Trader',
+  symbol text NOT NULL DEFAULT 'XAUUSD',
+  currency text NOT NULL DEFAULT 'USD',
+  starting_balance numeric NOT NULL DEFAULT 0,
+  ending_balance numeric NOT NULL DEFAULT 0,
+  target_amount numeric NOT NULL DEFAULT 0,
+  profit_made numeric NOT NULL DEFAULT 0,
+  wins integer NOT NULL DEFAULT 0,
+  losses integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_cb_target_certs_ref_time
+  ON public.cb_target_certificates(account_ref, created_at DESC);
+ALTER TABLE public.cb_target_certificates ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cb_target_certificates FROM anon, authenticated;`;
 
 export function tickwireAccountRef(env: Record<string, string | undefined> = process.env): string {
   const values = [env.TICKWIRE_ACCOUNT_ID, env.CB_TICKWIRE_EXPECTED_LOGIN, env.CB_TICKWIRE_EXPECTED_SERVER];
@@ -265,6 +283,76 @@ export async function listTickwireIntents(
     [tickwireAccountRef(env), Math.max(1, Math.min(50, limit))],
   );
   return result.rows;
+}
+
+export interface TargetCertificateRow {
+  id: number;
+  traderName: string;
+  symbol: string;
+  currency: string;
+  startingBalance: number;
+  endingBalance: number;
+  targetAmount: number;
+  profitMade: number;
+  wins: number;
+  losses: number;
+  createdAt: string;
+}
+
+export async function recordTargetCertificate(
+  pool: Queryable,
+  cert: Omit<TargetCertificateRow, "id" | "createdAt">,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  const ref = tickwireAccountRef(env);
+  await pool.query(
+    `INSERT INTO public.cb_target_certificates
+      (account_ref, trader_name, symbol, currency, starting_balance, ending_balance, target_amount, profit_made, wins, losses)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [
+      ref,
+      cert.traderName || "Coyn Booster Trader",
+      cert.symbol || "XAUUSD",
+      cert.currency || "USD",
+      cert.startingBalance,
+      cert.endingBalance,
+      cert.targetAmount,
+      cert.profitMade,
+      cert.wins,
+      cert.losses,
+    ],
+  );
+}
+
+export async function listTargetCertificates(
+  pool: Queryable,
+  isAdmin: boolean,
+  env: Record<string, string | undefined> = process.env,
+): Promise<TargetCertificateRow[]> {
+  const ref = tickwireAccountRef(env);
+  const query = isAdmin
+    ? `SELECT id, trader_name, symbol, currency, starting_balance, ending_balance, target_amount, profit_made, wins, losses, created_at
+       FROM public.cb_target_certificates
+       WHERE account_ref=$1
+       ORDER BY created_at DESC LIMIT 50`
+    : `SELECT id, trader_name, symbol, currency, starting_balance, ending_balance, target_amount, profit_made, wins, losses, created_at
+       FROM public.cb_target_certificates
+       WHERE account_ref=$1 AND created_at >= now() - interval '5 days'
+       ORDER BY created_at DESC LIMIT 30`;
+  const r = await pool.query(query, [ref]);
+  return r.rows.map((row) => ({
+    id: Number(row.id),
+    traderName: String(row.trader_name || "Coyn Booster Trader"),
+    symbol: String(row.symbol || "XAUUSD"),
+    currency: String(row.currency || "USD"),
+    startingBalance: Number(row.starting_balance || 0),
+    endingBalance: Number(row.ending_balance || 0),
+    targetAmount: Number(row.target_amount || 0),
+    profitMade: Number(row.profit_made || 0),
+    wins: Number(row.wins || 0),
+    losses: Number(row.losses || 0),
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
 }
 
 export async function listTickwireEvents(

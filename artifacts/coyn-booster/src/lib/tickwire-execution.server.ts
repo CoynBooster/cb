@@ -1034,6 +1034,42 @@ export async function modifyDemoPositionStopLoss(
   };
 }
 
+export async function attachSlTpToPosition(
+  env: Env,
+  positionId: string,
+  stopLoss: number,
+  takeProfit: number | null,
+  idempotencyKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: boolean; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        actionType: "POSITION_MODIFY",
+        positionId,
+        stopLoss,
+        ...(takeProfit !== null && Number.isFinite(takeProfit) && takeProfit > 0 ? { takeProfit } : {}),
+      }),
+    },
+    fetcher,
+  );
+  const disposition = classifyTickwireHttp(res.status, res.body);
+  return {
+    ok: res.ok && disposition === "ACKNOWLEDGED",
+    message: disposition === "ACKNOWLEDGED" ? `Updated #${positionId} SL=${stopLoss}${takeProfit ? ` TP=${takeProfit}` : ""}.` : `Modify returned ${disposition}.`,
+  };
+}
+
 export async function closeSingleDemoPosition(
   env: Env,
   positionId: string,
