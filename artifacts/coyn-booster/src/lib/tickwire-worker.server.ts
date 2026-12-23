@@ -28,7 +28,7 @@ import {
   type ProfitVaultState,
 } from "./scalper-engine/profit-vault";
 import { evaluateMarketRegime } from "./scalper-engine/regime-gatekeeper";
-import { evaluatePlaybookMtfSetup } from "./scalper-engine/playbook-strategies";
+import { evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
 
 export interface WorkerCycleResult {
   status:
@@ -400,28 +400,25 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and maxOrders (1-6) from Postgres
+  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and maxOrders (1-6) from the real Postgres tables
   let executionMode: "standard_scalping" | "hft_tick" = "standard_scalping";
   let adminMaxOrders = 1;
   try {
-    const settingsRows = await pool.query(
-      "SELECT key, value FROM public.cb_site_settings WHERE key IN ('execution_mode', 'trade_policy')",
-    );
-    for (const row of settingsRows.rows) {
-      if (row.key === "execution_mode" && row.value?.mode === "hft_tick") executionMode = "hft_tick";
-      if (row.key === "trade_policy" && Number.isFinite(Number(row.value?.maxOrders))) {
-        adminMaxOrders = Math.max(1, Math.min(6, Math.round(Number(row.value.maxOrders))));
-      }
+    const policyRes = await pool.query("SELECT max_orders FROM public.cb_site_trade_policy WHERE id=1 LIMIT 1");
+    if (policyRes.rows[0]?.max_orders != null && Number.isFinite(Number(policyRes.rows[0].max_orders))) {
+      adminMaxOrders = Math.max(1, Math.min(6, Math.round(Number(policyRes.rows[0].max_orders))));
     }
+    const modeRes = await pool.query("SELECT mode FROM public.cb_owner_execution_modes ORDER BY updated_at DESC LIMIT 1");
+    if (modeRes.rows[0]?.mode === "hft_tick") executionMode = "hft_tick";
   } catch {
-    // Default safely when table is absent in unit tests
+    // Default safely when tables are absent in unit tests
   }
 
   const scanSymbols = Array.from(
     new Set(
-      [session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])].filter(
-        (s) => typeof s === "string" && s.trim().length > 0 && (cfg.symbols.length === 0 || cfg.symbols.includes(s.trim())),
-      ),
+      [session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])]
+        .filter((s): s is string => typeof s === "string" && /^[A-Za-z0-9._-]{2,24}$/.test(s.trim()))
+        .map((s) => s.trim()),
     ),
   );
   if (scanSymbols.length === 0) scanSymbols.push(session.symbol || "XAUUSD");
@@ -440,6 +437,7 @@ export async function runTickwireWorkerCycle(
     regime: ReturnType<typeof evaluateMarketRegime>;
     signal: SignalDecision | null;
     zoneInvalidationPrice: number | null;
+    council: PlaybookCouncilSummary | null;
   };
 
   const scanned: CandidateScan[] = [];
@@ -531,23 +529,25 @@ export async function runTickwireWorkerCycle(
 
     let signal: SignalDecision | null = null;
     let zoneInvalidationPrice: number | null = null;
+    let council: PlaybookCouncilSummary | null = null;
     if (regime.allowNewEntries) {
       const isReEntry = reconciled.positions.some((p) => p.symbol === sym);
-      // Primary: EazyXPro Multi-Timeframe Playbook (M15 Bias + M5 Supply/Demand/Eagle/LSD + M1 Trigger)
-      const playbook = evaluatePlaybookMtfSetup({
+      // Primary: 16-Strategy Independent Confluence Council (M15 Bias + M5 Zones/LSD/OB/FVG/Eagle + M1 Trigger)
+      const evalResult = evaluatePlaybookCouncil({
         m1Candles: candles,
         m5Candles: m5Res.ok ? m5Res.candles : [],
         m15Candles: m15Res.ok ? m15Res.candles : [],
         isReEntry,
       });
-      if (playbook) {
+      council = evalResult.council;
+      if (evalResult.decision) {
         signal = {
-          side: playbook.side,
+          side: evalResult.decision.side,
           setupType: "SR_RETEST",
-          score: playbook.score,
-          reason: playbook.reason,
+          score: evalResult.decision.score,
+          reason: evalResult.decision.reason,
         };
-        zoneInvalidationPrice = playbook.zoneInvalidationPrice;
+        zoneInvalidationPrice = evalResult.decision.zoneInvalidationPrice;
       } else {
         const signalMode =
           regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
@@ -569,6 +569,7 @@ export async function runTickwireWorkerCycle(
       regime,
       signal,
       zoneInvalidationPrice,
+      council,
     });
   }
 
@@ -606,9 +607,13 @@ export async function runTickwireWorkerCycle(
   if (!best) {
     const modeTag = executionMode === "hft_tick" ? "HFT" : "Scalping";
     const listSummary = allowedScans
-      .map((s) => `${s.symbol} (ADX~${s.adx.toFixed(0)}, ATR ${s.atr.toFixed(s.spec.digits)})`)
+      .map((s) => {
+        const c = s.council;
+        const voteTxt = c ? `${c.buyVotes} BUY / ${c.sellVotes} SELL` : `ADX~${s.adx.toFixed(0)}`;
+        return `${s.symbol} (${voteTxt})`;
+      })
       .join(" · ");
-    const summary = `Scanned ${listSummary} [${modeTag}]: waiting for A+ setup.`;
+    const summary = `Scanning ${listSummary} [${modeTag}, ${adminMaxOrders}x basket]: waiting for 4+ strategy consensus.`;
     await updateTickwireSession(
       pool,
       "worker",

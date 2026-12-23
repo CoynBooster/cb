@@ -8,6 +8,9 @@ type Props = {
   targetAmount: number;
   currency?: string;
   symbol: string;
+  wins?: number;
+  losses?: number;
+  winRatePct?: number;
   isPreview?: boolean;
   achievedAt?: string;
   onClose: () => void;
@@ -20,6 +23,9 @@ export function TargetHitCertificate({
   targetAmount,
   currency = "USD",
   symbol,
+  wins = 0,
+  losses = 0,
+  winRatePct = 0,
   isPreview = false,
   achievedAt,
   onClose,
@@ -37,10 +43,11 @@ export function TargetHitCertificate({
     setDownloading(true);
     try {
       const canvas = document.createElement("canvas");
-      canvas.width = 1200;
-      canvas.height = 800;
+      canvas.width = 2400;
+      canvas.height = 1600;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      ctx.scale(2, 2);
 
       // Obsidian & crimson prop-firm vault background
       const bg = ctx.createRadialGradient(600, 320, 60, 600, 400, 720);
@@ -116,7 +123,11 @@ export function TargetHitCertificate({
 
       ctx.fillStyle = "#fca5a5";
       ctx.font = "700 15px Inter, system-ui, sans-serif";
-      ctx.fillText(`TARGET $${targetAmount.toFixed(2)} ${currency} REACHED · ${symbol}`, 600, 418);
+      ctx.fillText(
+        `PROFIT GOAL · ${currency} ${targetAmount.toFixed(2)} · ${symbol} · ${wins}W / ${losses}L (${winRatePct}% WIN RATE)`,
+        600,
+        418,
+      );
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "900 66px 'Space Grotesk', Inter, system-ui, sans-serif";
