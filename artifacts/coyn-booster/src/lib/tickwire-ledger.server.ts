@@ -52,6 +52,7 @@ export type TickwireSessionRow = {
   unknownReconcileRequired: boolean;
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
   symbol: string;
+  watchlist: string[];
   maxLotSize: number;
   profitTargetUsd: number;
   timezone: string;
@@ -86,6 +87,7 @@ const initialSession = (): TickwireSessionRow => ({
   unknownReconcileRequired: false,
   riskMode: "LOW_RISK",
   symbol: "XAUUSD",
+  watchlist: [],
   maxLotSize: 0.01,
   profitTargetUsd: 0,
   timezone: "Africa/Johannesburg",

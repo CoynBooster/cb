@@ -254,6 +254,15 @@ export async function siteApi(request: Request): Promise<Response> {
           typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
             ? body.symbol.trim()
             : current.symbol || cfg.symbols[0] || "XAUUSD";
+        const watchlist = Array.isArray(body.watchlist)
+          ? Array.from(
+              new Set(
+                body.watchlist
+                  .filter((s): s is string => typeof s === "string" && cfg.symbols.includes(s.trim()))
+                  .map((s) => s.trim()),
+              ),
+            )
+          : current.watchlist || [];
         const rawLot = Number(body.maxLotSize);
         const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.01 ? Math.round(rawLot * 100) / 100 : current.maxLotSize || 0.01;
         const rawTarget = Number(body.profitTargetUsd);
@@ -277,6 +286,7 @@ export async function siteApi(request: Request): Promise<Response> {
           running: true,
           riskMode,
           symbol,
+          watchlist,
           maxLotSize,
           profitTargetUsd,
           timezone,
@@ -310,6 +320,15 @@ export async function siteApi(request: Request): Promise<Response> {
           typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
             ? body.symbol.trim()
             : current.symbol;
+        const watchlist = Array.isArray(body.watchlist)
+          ? Array.from(
+              new Set(
+                body.watchlist
+                  .filter((s): s is string => typeof s === "string" && cfg.symbols.includes(s.trim()))
+                  .map((s) => s.trim()),
+              ),
+            )
+          : current.watchlist || [];
         const rawLot = Number(body.maxLotSize);
         const maxLotSize =
           Number.isFinite(rawLot) && rawLot >= 0.01
@@ -339,6 +358,7 @@ export async function siteApi(request: Request): Promise<Response> {
         const saved = await updateTickwireSession(database(), owner, () => ({
           riskMode,
           symbol,
+          watchlist,
           maxLotSize,
           profitTargetUsd,
           timezone,

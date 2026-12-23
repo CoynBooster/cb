@@ -83,21 +83,24 @@ function roundToDigits(value: number, digits: number): number {
 
 export interface SignalDecision {
   side: "BUY" | "SELL";
-  setupType: "SR_RETEST" | "COMPLETED_REVERSAL";
+  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "HFT_MICRO_BREAKOUT";
+  score: number;
   reason: string;
 }
 
 /**
- * Deterministic M1 Structure Strategy (Support/Resistance Retest & Completed Reversal):
+ * Deterministic M1 Structure Strategy (Support/Resistance Retest, Completed Reversal, & HFT Micro-Breakout):
  * - Never chases mid-air spikes or enters out of nowhere.
  * - Requires price to interact with a real 15-bar Support/Resistance zone and complete
  *   either a Break-and-Retest rejection or a 2-bar Completed Reversal candle.
- * - Re-entries (`isReEntry = true`) strictly enforce completed S/R retest or reversal confirmation.
+ * - In HFT Tick Mode (`executionMode = "hft_tick"`), also scores confirmed 8-bar micro-structure
+ *   breakout-pullback completions so high-probability A+ scalps trigger without unnecessary delay.
+ * - Returns a deterministic 0..100 confluence score so multi-symbol watchlist scans pick the best A+ pair.
  */
 export function evaluateDeterministicM1Signal(
   candles: TickwireCandle[],
   mode: "TREND_BREAKOUT" | "RANGE_MEAN_REVERSION",
-  options: { isReEntry?: boolean; atr?: number } = {},
+  options: { isReEntry?: boolean; atr?: number; executionMode?: "standard_scalping" | "hft_tick" } = {},
 ): SignalDecision | null {
   if (candles.length < 18) return null;
   const last = candles[candles.length - 1];
@@ -108,6 +111,9 @@ export function evaluateDeterministicM1Signal(
   const atr = options.atr && options.atr > 0 ? options.atr : Math.max(computeAtr(candles, 14), 1e-6);
   const zoneTol = atr * 0.35;
   const tag = options.isReEntry ? "Re-entry" : "Entry";
+  const barRange = Math.max(last.high - last.low, 1e-9);
+  const bodyRatio = Math.abs(last.close - last.open) / barRange;
+  const bodyBonus = Math.round(Math.min(12, bodyRatio * 14));
 
   const bullishClose = last.close > last.open;
   const bearishClose = last.close < last.open;
@@ -116,29 +122,31 @@ export function evaluateDeterministicM1Signal(
 
   // 1. Break-and-Retest of Support/Resistance (Trend Continuation / Re-entry on Pullback)
   if (mode === "TREND_BREAKOUT") {
-    // Bullish break above resistance, then retest of resistance-turned-support, then confirmed bullish close
     const brokeAboveResistance = prev.high > resistance || last.close > resistance;
     const retestedResistanceAsSupport =
       (last.low <= resistance + zoneTol && last.low >= resistance - zoneTol * 1.5) ||
       (prev.low <= resistance + zoneTol && prev.low >= resistance - zoneTol * 1.5);
     if (brokeAboveResistance && retestedResistanceAsSupport && bullishEngulfOrBreak && last.close > resistance) {
+      const score = Math.min(98, 82 + bodyBonus);
       return {
         side: "BUY",
         setupType: "SR_RETEST",
-        reason: `${tag}: confirmed S/R retest above ${resistance.toFixed(2)} with bullish completion.`,
+        score,
+        reason: `${tag}: A+ S/R retest above ${resistance.toFixed(2)} (score ${score}/100).`,
       };
     }
 
-    // Bearish break below support, then retest of support-turned-resistance, then confirmed bearish close
     const brokeBelowSupport = prev.low < support || last.close < support;
     const retestedSupportAsResistance =
       (last.high >= support - zoneTol && last.high <= support + zoneTol * 1.5) ||
       (prev.high >= support - zoneTol && prev.high <= support + zoneTol * 1.5);
     if (brokeBelowSupport && retestedSupportAsResistance && bearishEngulfOrBreak && last.close < support) {
+      const score = Math.min(98, 82 + bodyBonus);
       return {
         side: "SELL",
         setupType: "SR_RETEST",
-        reason: `${tag}: confirmed S/R retest below ${support.toFixed(2)} with bearish completion.`,
+        score,
+        reason: `${tag}: A+ S/R retest below ${support.toFixed(2)} (score ${score}/100).`,
       };
     }
   }
@@ -147,29 +155,69 @@ export function evaluateDeterministicM1Signal(
   const tappedSupport = Math.min(prev.low, last.low) <= support + zoneTol;
   const completedBullishReversal =
     tappedSupport &&
-    prev.close <= prev.open && // prior bar finished downward into support
-    bullishEngulfOrBreak && // current closed bar completed the reversal upward
+    prev.close <= prev.open &&
+    bullishEngulfOrBreak &&
     last.close > support;
   if (completedBullishReversal) {
+    const score = Math.min(96, 80 + bodyBonus);
     return {
       side: "BUY",
       setupType: "COMPLETED_REVERSAL",
-      reason: `${tag}: completed bullish reversal off support (${support.toFixed(2)}).`,
+      score,
+      reason: `${tag}: A+ bullish reversal off support ${support.toFixed(2)} (score ${score}/100).`,
     };
   }
 
   const tappedResistance = Math.max(prev.high, last.high) >= resistance - zoneTol;
   const completedBearishReversal =
     tappedResistance &&
-    prev.close >= prev.open && // prior bar finished upward into resistance
-    bearishEngulfOrBreak && // current closed bar completed the reversal downward
+    prev.close >= prev.open &&
+    bearishEngulfOrBreak &&
     last.close < resistance;
   if (completedBearishReversal) {
+    const score = Math.min(96, 80 + bodyBonus);
     return {
       side: "SELL",
       setupType: "COMPLETED_REVERSAL",
-      reason: `${tag}: completed bearish reversal off resistance (${resistance.toFixed(2)}).`,
+      score,
+      reason: `${tag}: A+ bearish reversal off resistance ${resistance.toFixed(2)} (score ${score}/100).`,
     };
+  }
+
+  // 3. HFT Tick Mode: confirmed 8-bar micro-structure breakout + strong momentum close (never mid-air)
+  if (options.executionMode === "hft_tick" && bodyRatio >= 0.55) {
+    const microWindow = candles.slice(-10, -2);
+    const microHigh = Math.max(...microWindow.map((c) => c.high));
+    const microLow = Math.min(...microWindow.map((c) => c.low));
+    const microTol = atr * 0.45;
+    if (
+      bullishEngulfOrBreak &&
+      last.close > microHigh &&
+      Math.min(prev.low, last.low) <= microHigh + microTol &&
+      Math.min(prev.low, last.low) >= microHigh - microTol * 2
+    ) {
+      const score = Math.min(90, 72 + bodyBonus);
+      return {
+        side: "BUY",
+        setupType: "HFT_MICRO_BREAKOUT",
+        score,
+        reason: `${tag}: HFT A+ micro-breakout above ${microHigh.toFixed(2)} (score ${score}/100).`,
+      };
+    }
+    if (
+      bearishEngulfOrBreak &&
+      last.close < microLow &&
+      Math.max(prev.high, last.high) >= microLow - microTol &&
+      Math.max(prev.high, last.high) <= microLow + microTol * 2
+    ) {
+      const score = Math.min(90, 72 + bodyBonus);
+      return {
+        side: "SELL",
+        setupType: "HFT_MICRO_BREAKOUT",
+        score,
+        reason: `${tag}: HFT A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
+      };
+    }
   }
 
   return null;
@@ -274,75 +322,160 @@ export async function runTickwireWorkerCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Fetch closed M1 candles, symbol specification, and live bid/ask price
-  const [candleRes, specRes, priceRes] = await Promise.all([
-    fetchDemoCandles(env, session.symbol, "1m", 50, fetcher),
-    fetchDemoSymbolSpec(env, session.symbol, fetcher),
-    fetchDemoCurrentPrice(env, session.symbol, fetcher),
-  ]);
-  if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) {
-    const summary = `Market data unavailable for ${session.symbol}; holding without new orders.`;
+  // 3. Read Admin execution mode (standard_scalping vs hft_tick) and scan ALL symbols in [primary, ...watchlist]
+  let executionMode: "standard_scalping" | "hft_tick" = "standard_scalping";
+  try {
+    const modeRow = await pool.query(
+      "SELECT value->>'mode' AS mode FROM public.cb_site_settings WHERE key='execution_mode' LIMIT 1",
+    );
+    if (modeRow.rows[0]?.mode === "hft_tick") executionMode = "hft_tick";
+  } catch {
+    // Default safely to standard_scalping when table is absent in unit tests
+  }
+
+  const scanSymbols = Array.from(
+    new Set(
+      [session.symbol, ...(Array.isArray(session.watchlist) ? session.watchlist : [])].filter(
+        (s) => typeof s === "string" && s.trim().length > 0 && (cfg.symbols.length === 0 || cfg.symbols.includes(s.trim())),
+      ),
+    ),
+  );
+  if (scanSymbols.length === 0) scanSymbols.push(session.symbol || "XAUUSD");
+
+  type CandidateScan = {
+    symbol: string;
+    candles: TickwireCandle[];
+    spec: { minVolume: number; maxVolume: number; volumeStep: number; digits: number; point: number; stopsLevel: number };
+    atr: number;
+    adx: number;
+    spreadPrice: number;
+    spreadPoints: number;
+    priceOk: boolean;
+    bid: number;
+    ask: number;
+    regime: ReturnType<typeof evaluateMarketRegime>;
+    signal: SignalDecision | null;
+  };
+
+  const scanned: CandidateScan[] = [];
+  for (const sym of scanSymbols) {
+    const [candleRes, specRes, priceRes] = await Promise.all([
+      fetchDemoCandles(env, sym, "1m", 50, fetcher),
+      fetchDemoSymbolSpec(env, sym, fetcher),
+      fetchDemoCurrentPrice(env, sym, fetcher),
+    ]);
+    if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) continue;
+
+    const candles = candleRes.candles;
+    const spec = specRes.spec;
+    const atr = Math.max(computeAtr(candles, 14), spec.point * 20);
+    const baselineAtr = Math.max(computeAtr(candles.slice(0, -5), 14) || atr, spec.point * 10);
+    const adx = computeTrendStrengthAdxProxy(candles, 14);
+    const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
+    const spreadPoints = Math.round(spreadPrice / spec.point);
+
+    // 4. Two-Stage Trailing Protection + Anti-Giveback "Market Misbehaving" Smart SL Tightening
+    const latestBarForTrail = candles[candles.length - 1];
+    const prevBarForTrail = candles[candles.length - 2];
+    const volSpike = atr / Math.max(baselineAtr, 1e-9) > 1.8;
+    const latestBody = Math.abs(latestBarForTrail.close - latestBarForTrail.open);
+    const upperWick = latestBarForTrail.high - Math.max(latestBarForTrail.open, latestBarForTrail.close);
+    const lowerWick = Math.min(latestBarForTrail.open, latestBarForTrail.close) - latestBarForTrail.low;
+
+    for (const pos of reconciled.positions) {
+      if (pos.symbol !== sym || pos.stopLoss === null) continue;
+      const side = pos.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL";
+      const initialRiskPrice = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.6);
+      const profitMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
+      const marketMisbehaving =
+        volSpike ||
+        (side === "BUY"
+          ? (latestBarForTrail.close < latestBarForTrail.open && upperWick > latestBody) ||
+            latestBarForTrail.close < prevBarForTrail.low
+          : (latestBarForTrail.close > latestBarForTrail.open && lowerWick > latestBody) ||
+            latestBarForTrail.close > prevBarForTrail.high);
+
+      const protectNow = marketMisbehaving && pos.profit > 0 && profitMove >= initialRiskPrice * 0.6;
+      const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 10000)}`;
+      const trailRes = await modifyDemoPositionStopLoss(
+        env,
+        pos.id,
+        modKey,
+        {
+          side,
+          entryPrice: pos.openPrice,
+          currentPrice: pos.currentPrice,
+          currentStopLoss: pos.stopLoss,
+          spreadPrice,
+          atrPrice: atr,
+          breakevenBufferPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice,
+          breakevenLockOffsetPrice: Math.max(atr * 0.15, spec.point * 15),
+          trailActivationPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice * 1.4,
+          atrTrailMultiplier: protectNow ? 0.35 : 0.85,
+          minTrailDistancePrice: protectNow
+            ? Math.max(atr * 0.3, spec.point * Math.max(spec.stopsLevel + 15, 25))
+            : Math.max(atr * 0.5, spec.point * Math.max(spec.stopsLevel + 20, 40)),
+        },
+        pos.takeProfit,
+        fetcher,
+        true,
+      );
+      if (trailRes.modified) {
+        const tag = protectNow ? "Market misbehaving — tightened SL closer to protect win" : trailRes.message;
+        await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${tag}`, undefined, env);
+      }
+    }
+
+    // 5. Regime Gatekeeper (enforce BabyPips sessions or 24h mode, live spread, ATR spike)
+    const maxSpreadPoints = sym.startsWith("BTC") ? 450 : 120;
+    const regime = evaluateMarketRegime({
+      spreadPoints,
+      maxSpreadPoints,
+      atr,
+      baselineAtr,
+      adx,
+      timestampUtcMs: nowMs,
+      enforceSessionWindow: true,
+      trade24Hours: Boolean(session.trade24Hours),
+      enabledBabyPipsSessions: Array.isArray(session.enabledSessions)
+        ? session.enabledSessions
+        : ["LONDON", "NEW_YORK"],
+    });
+
+    let signal: SignalDecision | null = null;
+    if (regime.allowNewEntries) {
+      const signalMode =
+        regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
+      const isReEntry = reconciled.positions.some((p) => p.symbol === sym);
+      signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr, executionMode });
+    }
+
+    scanned.push({
+      symbol: sym,
+      candles,
+      spec,
+      atr,
+      adx,
+      spreadPrice,
+      spreadPoints,
+      priceOk: priceRes.ok,
+      bid: priceRes.ok ? priceRes.price.bid : candles[candles.length - 1].close,
+      ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
+      regime,
+      signal,
+    });
+  }
+
+  if (scanned.length === 0) {
+    const summary = `Market data unavailable for ${scanSymbols.join(", ")}; holding without new orders.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
-  const candles = candleRes.candles;
-  const spec = specRes.spec;
-  const atr = Math.max(computeAtr(candles, 14), spec.point * 20);
-  const baselineAtr = Math.max(computeAtr(candles.slice(0, -5), 14) || atr, spec.point * 10);
-  const adx = computeTrendStrengthAdxProxy(candles, 14);
-  const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
-  const spreadPoints = Math.round(spreadPrice / spec.point);
-
-  // 4. Two-Stage Trailing Protection on any open position for session.symbol
-  for (const pos of reconciled.positions) {
-    if (pos.symbol !== session.symbol || pos.stopLoss === null) continue;
-    const side = pos.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL";
-    const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 15000)}`;
-    const trailRes = await modifyDemoPositionStopLoss(
-      env,
-      pos.id,
-      modKey,
-      {
-        side,
-        entryPrice: pos.openPrice,
-        currentPrice: pos.currentPrice,
-        currentStopLoss: pos.stopLoss,
-        spreadPrice,
-        atrPrice: atr,
-        breakevenBufferPrice: Math.max(atr * 0.4, spec.point * 20),
-        breakevenLockOffsetPrice: spec.point * 5,
-        trailActivationPrice: Math.max(atr * 0.8, spec.point * 40),
-        atrTrailMultiplier: 0.65,
-        minTrailDistancePrice: Math.max(atr * 0.35, spec.point * Math.max(spec.stopsLevel + 10, 25)),
-      },
-      pos.takeProfit,
-      fetcher,
-      true,
-    );
-    if (trailRes.modified) {
-      await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${trailRes.message}`, undefined, env);
-    }
-  }
-
-  // 5. Regime Gatekeeper (enforce BabyPips sessions or 24h mode, live spread, ATR spike)
-  const maxSpreadPoints = session.symbol.startsWith("BTC") ? 400 : 120;
-  const regime = evaluateMarketRegime({
-    spreadPoints,
-    maxSpreadPoints,
-    atr,
-    baselineAtr,
-    adx,
-    timestampUtcMs: nowMs,
-    enforceSessionWindow: true,
-    trade24Hours: Boolean(session.trade24Hours),
-    enabledBabyPipsSessions: Array.isArray(session.enabledSessions)
-      ? session.enabledSessions
-      : ["LONDON", "NEW_YORK"],
-  });
-
-  if (!regime.allowNewEntries) {
-    const summary = `Regime Gatekeeper paused (${regime.reason}). Equity ${acct.currency} ${acct.equity.toFixed(2)}, realized ${realizedPnl >= 0 ? "+" : ""}${realizedPnl.toFixed(2)}.`;
+  const allowedScans = scanned.filter((s) => s.regime.allowNewEntries);
+  if (allowedScans.length === 0) {
+    const firstPaused = scanned[0];
+    const summary = `Regime Gatekeeper paused (${firstPaused.regime.reason}). Equity ${acct.currency} ${acct.equity.toFixed(2)}, realized ${realizedPnl >= 0 ? "+" : ""}${realizedPnl.toFixed(2)}.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -359,15 +492,17 @@ export async function runTickwireWorkerCycle(
     return { status: "REGIME_PAUSED", summary };
   }
 
-  // 6. Deterministic M1 S/R Retest or Completed Reversal signal on latest closed bar
-  const signalMode =
-    regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
-  const isReEntry = reconciled.positions.some((p) => p.symbol === session.symbol);
-  const signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr });
-  const latestBar = candles[candles.length - 1];
+  // 6. Pick the single highest-scoring A+ setup across all scanned watchlist symbols
+  const best = allowedScans
+    .filter((s): s is CandidateScan & { signal: SignalDecision } => s.signal !== null)
+    .sort((a, b) => b.signal.score - a.signal.score)[0];
 
-  if (!signal) {
-    const summary = `Scanned ${session.symbol} (${regime.regime}, ADX~${adx.toFixed(0)}, ATR ${atr.toFixed(spec.digits)}): no entry trigger on closed bar.`;
+  if (!best) {
+    const modeTag = executionMode === "hft_tick" ? "HFT" : "Scalping";
+    const listSummary = allowedScans
+      .map((s) => `${s.symbol} (ADX~${s.adx.toFixed(0)}, ATR ${s.atr.toFixed(s.spec.digits)})`)
+      .join(" · ");
+    const summary = `Scanned ${listSummary} [${modeTag}]: waiting for A+ setup.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -384,32 +519,43 @@ export async function runTickwireWorkerCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // 7. Compute hard SL from live bid/ask + broker-spec-aligned volume (no artificial 0.05 cap), reserve intent BEFORE sending
+  // 7. Automatic dynamic R:R (1:2, 1:3, 1:4) based on live trend strength (ADX) & A+ setup score
+  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal } = best;
+  const latestBar = best.candles[best.candles.length - 1];
   const slDist = Math.max(spreadPrice * 5, atr * 1.8, spec.point * Math.max(spec.stopsLevel + 200, 500));
-  const entryPrice = priceRes.ok
+  const rewardMultiple =
+    chosenAdx >= 35 && signal.score >= 88
+      ? 4.0
+      : chosenAdx >= 25 || signal.score >= 84
+        ? 3.0
+        : 2.0;
+  const tpDist = slDist * rewardMultiple;
+  const entryPrice = best.priceOk
     ? signal.side === "BUY"
-      ? priceRes.price.ask
-      : priceRes.price.bid
+      ? best.ask
+      : best.bid
     : latestBar.close;
   const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
+  const takeProfit = roundToDigits(signal.side === "BUY" ? entryPrice + tpDist : entryPrice - tpDist, spec.digits);
   const requestedLot = Math.max(spec.minVolume, Math.min(spec.maxVolume, session.maxLotSize || spec.minVolume));
   const volume = Math.max(
     spec.minVolume,
     Math.round(requestedLot / spec.volumeStep) * spec.volumeStep,
   );
   const roundedVolume = Math.round(volume * 100) / 100;
-  const idempotencyKey = `cb-entry-${session.symbol}-${latestBar.time}-${signal.side}`;
+  const idempotencyKey = `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`;
   const orderPayload = {
     actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
-    symbol: session.symbol,
+    symbol: chosenSymbol,
     volume: roundedVolume,
     stopLoss,
+    takeProfit,
     comment: "COYN BOOSTER DEMO",
   };
 
   const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
   if (decision !== "RESERVED") {
-    const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${session.symbol}.`;
+    const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${chosenSymbol}.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
@@ -419,10 +565,11 @@ export async function runTickwireWorkerCycle(
     env,
     {
       idempotencyKey,
-      symbol: session.symbol,
+      symbol: chosenSymbol,
       side: signal.side,
       volume: roundedVolume,
       stopLoss,
+      takeProfit,
       comment: "COYN BOOSTER DEMO",
       accepted: true,
       preTrade: {
@@ -444,7 +591,7 @@ export async function runTickwireWorkerCycle(
   );
 
   await finalizeTickwireIntent(pool, idempotencyKey, outcome.status, outcome.brokerOrderId ?? null, env);
-  const summary = `${signal.reason} ${outcome.message}`;
+  const summary = `${chosenSymbol} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
 
   await updateTickwireSession(
     pool,
@@ -512,7 +659,7 @@ export function ensureTickwireWorkerLoop(
       .finally(() => {
         cycleInFlight = false;
       });
-  }, 15_000);
+  }, 10_000);
   if (typeof loopTimer.unref === "function") {
     loopTimer.unref();
   }
