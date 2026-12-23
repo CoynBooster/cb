@@ -1,0 +1,421 @@
+import { randomUUID } from "node:crypto";
+import type pg from "pg";
+import {
+  fetchDemoCandles,
+  fetchDemoSymbolSpec,
+  flattenAllDemoPositions,
+  getTickwireExecutionConfigStatus,
+  hashTradeIntent,
+  modifyDemoPositionStopLoss,
+  reconcileDemoAccount,
+  submitDemoOrder,
+  type TickwireCandle,
+} from "./tickwire-execution.server";
+import {
+  acquireOrRenewTickwireLease,
+  finalizeTickwireIntent,
+  getTickwireSession,
+  recordTickwireEvent,
+  releaseTickwireLease,
+  reserveTickwireIntent,
+  TICKWIRE_LEDGER_DDL,
+  updateTickwireSession,
+} from "./tickwire-ledger.server";
+import {
+  evaluateProfitVault,
+  type ProfitVaultState,
+} from "./scalper-engine/profit-vault";
+import { evaluateMarketRegime } from "./scalper-engine/regime-gatekeeper";
+
+export interface WorkerCycleResult {
+  status:
+    | "IDLE"
+    | "LEASE_HELD"
+    | "RECONCILE_FAILED"
+    | "VAULT_FLATTENED"
+    | "REGIME_PAUSED"
+    | "NO_SIGNAL"
+    | "ORDER_SUBMITTED"
+    | "ORDER_BLOCKED";
+  summary: string;
+}
+
+const PROCESS_WORKER_ID = `cb-render-${process.pid}-${randomUUID().slice(0, 8)}`;
+
+let loopTimer: ReturnType<typeof setInterval> | null = null;
+let cycleInFlight = false;
+let shutdownHooked = false;
+
+export function getProcessWorkerId(): string {
+  return PROCESS_WORKER_ID;
+}
+
+function computeAtr(candles: TickwireCandle[], period = 14): number {
+  if (candles.length < 2) return 0;
+  const start = Math.max(1, candles.length - period);
+  let sum = 0;
+  let count = 0;
+  for (let i = start; i < candles.length; i++) {
+    const c = candles[i];
+    const prevClose = candles[i - 1].close;
+    const tr = Math.max(c.high - c.low, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+    sum += tr;
+    count += 1;
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+function computeTrendStrengthAdxProxy(candles: TickwireCandle[], period = 14): number {
+  if (candles.length < period + 1) return 15;
+  const slice = candles.slice(-period);
+  const netMove = Math.abs(slice[slice.length - 1].close - slice[0].open);
+  const totalPath = slice.reduce((acc, c) => acc + Math.max(c.high - c.low, 1e-9), 0);
+  if (totalPath <= 0) return 10;
+  // Scaled 0..60 efficiency proxy for deterministic regime routing
+  return Math.min(60, Math.max(5, (netMove / totalPath) * 80));
+}
+
+function roundToDigits(value: number, digits: number): number {
+  const factor = Math.pow(10, digits);
+  return Math.round(value * factor) / factor;
+}
+
+export function evaluateDeterministicM1Signal(
+  candles: TickwireCandle[],
+  mode: "TREND_BREAKOUT" | "RANGE_MEAN_REVERSION",
+): { side: "BUY" | "SELL"; reason: string } | null {
+  if (candles.length < 15) return null;
+  const last = candles[candles.length - 1];
+  const prior = candles.slice(-11, -1);
+  const priorHigh = Math.max(...prior.map((c) => c.high));
+  const priorLow = Math.min(...prior.map((c) => c.low));
+  const mid = (priorHigh + priorLow) / 2;
+
+  if (mode === "TREND_BREAKOUT") {
+    if (last.close > priorHigh && last.close > last.open) {
+      return { side: "BUY", reason: `Closed M1 breakout above 10-bar high (${priorHigh.toFixed(2)}).` };
+    }
+    if (last.close < priorLow && last.close < last.open) {
+      return { side: "SELL", reason: `Closed M1 breakout below 10-bar low (${priorLow.toFixed(2)}).` };
+    }
+    return null;
+  }
+
+  // RANGE_MEAN_REVERSION
+  if (last.low <= priorLow && last.close > last.open && last.close < mid) {
+    return { side: "BUY", reason: `Closed M1 bullish rejection at range low (${priorLow.toFixed(2)}).` };
+  }
+  if (last.high >= priorHigh && last.close < last.open && last.close > mid) {
+    return { side: "SELL", reason: `Closed M1 bearish rejection at range high (${priorHigh.toFixed(2)}).` };
+  }
+  return null;
+}
+
+/**
+ * Executes ONE deterministic, single-owner cycle of the Tickwire demo strategy worker.
+ * Safe to invoke from the 15s Render interval or directly from unit tests with mock fetch/DB.
+ */
+export async function runTickwireWorkerCycle(
+  pool: pg.Pool,
+  env: Record<string, string | undefined> = process.env,
+  workerId = PROCESS_WORKER_ID,
+  fetcher: typeof fetch = fetch,
+  nowMs = Date.now(),
+): Promise<WorkerCycleResult> {
+  const session = await getTickwireSession(pool, "worker", env);
+  const cfg = getTickwireExecutionConfigStatus(env, session);
+
+  if (!session.running || !cfg.autonomousExecutionReady || !session.windowsWorkerStoppedAck) {
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "IDLE", summary: "Worker idle (session not armed or prerequisites unmet)." };
+  }
+
+  const leaseOwned = await acquireOrRenewTickwireLease(pool, workerId, 45_000, undefined, env);
+  if (!leaseOwned) {
+    return { status: "LEASE_HELD", summary: "Another Render worker instance currently holds the single-owner lease." };
+  }
+
+  // 1. Reconcile live Exness MT5 DEMO account, positions, and pending orders
+  const reconciled = await reconcileDemoAccount(env, fetcher);
+  if (!reconciled.ok || !reconciled.account) {
+    const summary = `Reconciliation failed (${reconciled.errorCode ?? "ERR"}): ${reconciled.message}`;
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "RECONCILE_FAILED", summary };
+  }
+
+  const acct = reconciled.account;
+  const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
+  const floatingPnl = acct.equity - acct.balance;
+  const realizedPnl = acct.balance - startingBalance;
+
+  const vaultState: ProfitVaultState = {
+    startingBalance,
+    highWaterMark: Math.max(startingBalance, session.highWaterMark || startingBalance),
+    protectedProfitFloor: session.protectedProfitFloor || 0,
+    profitLockRatio: session.profitLockRatio,
+    dailyMaxDrawdownPct: session.dailyMaxDrawdownPct,
+    dailyLockedUntilUtcDay: session.dailyLockedUntilUtcDay,
+  };
+  const vaultEval = evaluateProfitVault(vaultState, acct.balance, floatingPnl, nowMs);
+
+  // 2. Profit Vault & Daily Drawdown Kill-Switch enforcement
+  if (vaultEval.shouldFlattenAll || vaultEval.dailyLockTriggered) {
+    const flatten = await flattenAllDemoPositions(env, `vault-${Math.floor(nowMs / 1000)}`, fetcher, true);
+    const reason = `Profit Vault triggered (${vaultEval.reason}). ${flatten.message}`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        running: false,
+        killSwitchActive: true,
+        unknownReconcileRequired: !flatten.ok,
+        startingBalance,
+        highWaterMark: vaultEval.nextState.highWaterMark,
+        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+        dailyLockedUntilUtcDay: vaultEval.nextState.dailyLockedUntilUtcDay,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: reason,
+        lastReason: reason,
+      }),
+      env,
+    );
+    await recordTickwireEvent(pool, null, "worker", "PROFIT_VAULT_TRIGGER", reason, undefined, env);
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "VAULT_FLATTENED", summary: reason };
+  }
+
+  // 3. Fetch closed M1 candles & symbol specification for trailing + regime + signal
+  const [candleRes, specRes] = await Promise.all([
+    fetchDemoCandles(env, session.symbol, "1m", 50, fetcher),
+    fetchDemoSymbolSpec(env, session.symbol, fetcher),
+  ]);
+  if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 15) {
+    const summary = `Market data unavailable for ${session.symbol}; holding without new orders.`;
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary };
+  }
+
+  const candles = candleRes.candles;
+  const spec = specRes.spec;
+  const atr = Math.max(computeAtr(candles, 14), spec.point * 20);
+  const baselineAtr = Math.max(computeAtr(candles.slice(0, -5), 14) || atr, spec.point * 10);
+  const adx = computeTrendStrengthAdxProxy(candles, 14);
+  const spreadPrice = spec.point * 25;
+
+  // 4. Two-Stage Trailing Protection on any open position for session.symbol
+  for (const pos of reconciled.positions) {
+    if (pos.symbol !== session.symbol || pos.stopLoss === null) continue;
+    const side = pos.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL";
+    const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 15000)}`;
+    const trailRes = await modifyDemoPositionStopLoss(
+      env,
+      pos.id,
+      modKey,
+      {
+        side,
+        entryPrice: pos.openPrice,
+        currentPrice: pos.currentPrice,
+        currentStopLoss: pos.stopLoss,
+        spreadPrice,
+        atrPrice: atr,
+        breakevenBufferPrice: Math.max(atr * 0.4, spec.point * 20),
+        breakevenLockOffsetPrice: spec.point * 5,
+        trailActivationPrice: Math.max(atr * 0.8, spec.point * 40),
+        atrTrailMultiplier: 0.65,
+        minTrailDistancePrice: Math.max(atr * 0.35, spec.point * Math.max(spec.stopsLevel + 10, 25)),
+      },
+      pos.takeProfit,
+      fetcher,
+      true,
+    );
+    if (trailRes.modified) {
+      await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${trailRes.message}`, undefined, env);
+    }
+  }
+
+  // 5. Regime Gatekeeper (enforce SAST/UTC session window, spread, ATR spike)
+  const regime = evaluateMarketRegime({
+    spreadPoints: 20,
+    maxSpreadPoints: 50,
+    atr,
+    baselineAtr,
+    adx,
+    timestampUtcMs: nowMs,
+    enforceSessionWindow: true,
+  });
+
+  if (regime.mode === "REGIME_PAUSE") {
+    const summary = `Regime Gatekeeper paused (${regime.reason}). Equity ${acct.currency} ${acct.equity.toFixed(2)}, realized ${realizedPnl >= 0 ? "+" : ""}${realizedPnl.toFixed(2)}.`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        startingBalance,
+        highWaterMark: vaultEval.nextState.highWaterMark,
+        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: summary,
+      }),
+      env,
+    );
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "REGIME_PAUSED", summary };
+  }
+
+  // 6. Deterministic M1 signal on latest closed bar
+  const signal = evaluateDeterministicM1Signal(candles, regime.mode);
+  const latestBar = candles[candles.length - 1];
+
+  if (!signal) {
+    const summary = `Scanned ${session.symbol} (${regime.mode}, ADX~${adx.toFixed(0)}, ATR ${atr.toFixed(spec.digits)}): no entry trigger on closed bar.`;
+    await updateTickwireSession(
+      pool,
+      "worker",
+      () => ({
+        startingBalance,
+        highWaterMark: vaultEval.nextState.highWaterMark,
+        protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: summary,
+      }),
+      env,
+    );
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary };
+  }
+
+  // 7. Compute hard SL + bounded demo volume, reserve idempotent intent BEFORE sending
+  const slDist = Math.max(atr * 1.8, spec.point * Math.max(spec.stopsLevel + 40, 100));
+  const entryPrice = latestBar.close;
+  const stopLoss = roundToDigits(signal.side === "BUY" ? entryPrice - slDist : entryPrice + slDist, spec.digits);
+  const volume = Math.min(Math.max(spec.minVolume, session.maxLotSize), 0.05);
+  const idempotencyKey = `cb-entry-${session.symbol}-${latestBar.time}-${signal.side}`;
+  const orderPayload = {
+    actionType: signal.side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+    symbol: session.symbol,
+    volume,
+    stopLoss,
+    comment: "COYN BOOSTER DEMO",
+  };
+
+  const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
+  if (decision !== "RESERVED") {
+    const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${session.symbol}.`;
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "ORDER_BLOCKED", summary };
+  }
+
+  const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
+  const outcome = await submitDemoOrder(
+    env,
+    {
+      idempotencyKey,
+      symbol: session.symbol,
+      side: signal.side,
+      volume,
+      stopLoss,
+      comment: "COYN BOOSTER DEMO",
+      accepted: true,
+      preTrade: {
+        riskMode: session.riskMode,
+        vault: vaultEval,
+        regime,
+        openPositionCount: reconciled.positions.length,
+        baseLotSize: spec.minVolume,
+        requestedLotSize: volume,
+        proposedStopLossPrice: stopLoss,
+        entryPrice,
+        side: signal.side,
+        estimatedTradeRiskUsd: Math.max(1, acct.balance * 0.005),
+        currentBasketFloatingLossUsd: basketFloatingLossUsd,
+        killSwitchActive: session.killSwitchActive,
+      },
+    },
+    fetcher,
+  );
+
+  await finalizeTickwireIntent(pool, idempotencyKey, outcome.status, outcome.brokerOrderId ?? null, env);
+  const summary = `${signal.reason} ${outcome.message}`;
+
+  await updateTickwireSession(
+    pool,
+    "worker",
+    () => ({
+      startingBalance,
+      highWaterMark: vaultEval.nextState.highWaterMark,
+      protectedProfitFloor: vaultEval.nextState.protectedProfitFloor,
+      unknownReconcileRequired: outcome.unknownReconcileRequired ? true : undefined,
+      running: outcome.unknownReconcileRequired ? false : true,
+      lastCycleAt: new Date(nowMs).toISOString(),
+      lastSignalSummary: summary,
+      lastReason: outcome.unknownReconcileRequired ? summary : undefined,
+    }),
+    env,
+  );
+  await recordTickwireEvent(
+    pool,
+    null,
+    "worker",
+    outcome.ok ? "ORDER_ACKNOWLEDGED" : `ORDER_${outcome.status}`,
+    summary,
+    undefined,
+    env,
+  );
+  await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+
+  return {
+    status: outcome.ok ? "ORDER_SUBMITTED" : "ORDER_BLOCKED",
+    summary,
+  };
+}
+
+/**
+ * Starts the in-process 15-second Tickwire worker loop on the always-on Render Node server.
+ * Safe to call multiple times (singleton per process).
+ */
+export function ensureTickwireWorkerLoop(
+  pool: pg.Pool,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  if (!shutdownHooked) {
+    shutdownHooked = true;
+    const stopAndRelease = () => {
+      if (loopTimer) {
+        clearInterval(loopTimer);
+        loopTimer = null;
+      }
+      void releaseTickwireLease(pool, PROCESS_WORKER_ID, env).catch(() => {});
+    };
+    process.once("SIGTERM", stopAndRelease);
+    process.once("SIGINT", stopAndRelease);
+  }
+
+  if (loopTimer) return;
+  loopTimer = setInterval(() => {
+    if (cycleInFlight) return;
+    cycleInFlight = true;
+    void pool
+      .query(TICKWIRE_LEDGER_DDL)
+      .then(() => runTickwireWorkerCycle(pool, env, PROCESS_WORKER_ID))
+      .catch(() => {
+        // Never crash the Render web server on transient Tickwire/DB errors
+      })
+      .finally(() => {
+        cycleInFlight = false;
+      });
+  }, 15_000);
+  if (typeof loopTimer.unref === "function") {
+    loopTimer.unref();
+  }
+}
+
+export function stopTickwireWorkerLoop(
+  pool: pg.Pool,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  if (loopTimer) {
+    clearInterval(loopTimer);
+    loopTimer = null;
+  }
+  void releaseTickwireLease(pool, PROCESS_WORKER_ID, env).catch(() => {});
+}
