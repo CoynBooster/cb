@@ -762,6 +762,7 @@ export function MemberWorkspace({
             kind === "session"
               ? {
                   symbol,
+                  watchlist: multiSymbolMode ? multiSymbols : [],
                   riskMode: riskProfile === "high" ? "HIGH_RISK_BASKET" : "LOW_RISK",
                   maxLotSize: parsedLot,
                   profitTargetUsd: parsedTarget,
@@ -1017,18 +1018,18 @@ export function MemberWorkspace({
 
           <div className="cw-topbar-right">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                isConnected
-                  ? "border-red-500/50 bg-red-600/20 text-red-200 shadow-[0_0_16px_rgba(239,68,68,0.28)]"
-                  : "border-red-500/30 bg-red-500/10 text-red-300"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold tracking-wide ${
+                botRunning
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.28)]"
+                  : "border-red-500/40 bg-red-500/10 text-red-300"
               }`}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isConnected ? "animate-pulse bg-red-400" : "bg-zinc-500"
+                className={`h-2 w-2 rounded-full ${
+                  botRunning ? "animate-pulse bg-emerald-400" : "bg-red-500"
                 }`}
               />
-              {botRunning ? "BOT ON" : workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
+              {botRunning ? "ONLINE" : "OFFLINE"}
             </span>
           </div>
         </header>
@@ -1064,7 +1065,7 @@ export function MemberWorkspace({
                     <span
                       className={`h-2.5 w-2.5 rounded-full ${
                         isConnected
-                          ? "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.85)]"
+                          ? "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.85)]"
                           : "bg-red-500"
                       }`}
                     />
@@ -1244,9 +1245,9 @@ export function MemberWorkspace({
                       <div>
                         <p className="text-sm font-black tracking-wide text-white">
                           {botRunning ? (
-                            <span className="text-emerald-400">BOT ACTIVE</span>
+                            <span className="text-emerald-400">ONLINE</span>
                           ) : (
-                            <span className="text-red-400">BOT OFF</span>
+                            <span className="text-red-400">OFFLINE</span>
                           )}
                         </p>
                         <p className="text-[11px] text-zinc-400">
@@ -1280,6 +1281,7 @@ export function MemberWorkspace({
                             const on = e.target.checked;
                             setMultiSymbolMode(on);
                             try { window.localStorage.setItem(`cb-multi-sym-on-v1:${user.id}`, on ? "1" : "0"); } catch {}
+                            void saveTickwirePrefs({ watchlist: on ? multiSymbols : [] });
                           }}
                           className="accent-red-500"
                         />
@@ -1315,6 +1317,7 @@ export function MemberWorkspace({
                               setMultiSymbols((prev) => {
                                 const next = prev.includes(cleaned) ? prev : [...prev, cleaned].slice(0, 12);
                                 try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
+                                void saveTickwirePrefs({ watchlist: next });
                                 return next;
                               });
                               setMultiSymbolDraft("");
@@ -1337,6 +1340,7 @@ export function MemberWorkspace({
                                       setMultiSymbols((prev) => {
                                         const next = prev.filter((x) => x !== item);
                                         try { window.localStorage.setItem(`cb-multi-syms-v1:${user.id}`, JSON.stringify(next)); } catch {}
+                                        void saveTickwirePrefs({ watchlist: next });
                                         return next;
                                       });
                                     }}
