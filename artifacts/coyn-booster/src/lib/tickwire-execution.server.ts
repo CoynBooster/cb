@@ -1048,8 +1048,11 @@ export async function closeSingleDemoPosition(
     },
     fetcher,
   );
-  const classified = classifyTradeResult(res.status, res.body, res.networkError);
-  return { ok: classified.status === "ACKNOWLEDGED", message: classified.message };
+  const disposition = classifyTickwireHttp(res.status, res.body);
+  return {
+    ok: res.ok && disposition === "ACKNOWLEDGED",
+    message: disposition === "ACKNOWLEDGED" ? `Closed #${positionId}.` : `Close returned ${disposition}.`,
+  };
 }
 
 export async function flattenAllDemoPositions(
