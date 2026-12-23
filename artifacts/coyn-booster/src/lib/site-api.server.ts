@@ -27,6 +27,7 @@ import {
   clearTickwireKillSwitch,
   getTickwireLease,
   getTickwireSession,
+  listTargetCertificates,
   listTickwireEvents,
   listTickwireIntents,
   recordTickwireEvent,
@@ -197,11 +198,12 @@ export async function siteApi(request: Request): Promise<Response> {
           return json({ config: baseConfig, session: null, lease: null, intents: [], events: [] });
         }
         await database().query(TICKWIRE_LEDGER_DDL);
-        const [session, lease, intents, events] = await Promise.all([
+        const [session, lease, intents, events, certificates] = await Promise.all([
           getTickwireSession(database(), owner),
           getTickwireLease(database()),
           listTickwireIntents(database(), owner, 25),
           listTickwireEvents(database(), owner, 40),
+          listTargetCertificates(database(), true),
         ]);
         const config = getTickwireExecutionConfigStatus(process.env, session);
         if (session.running && config.autonomousExecutionReady) {
@@ -215,14 +217,14 @@ export async function siteApi(request: Request): Promise<Response> {
         const strategyCounts = new Map<string, number>();
         for (const ev of events) {
           const msg = String(ev.message || "");
-          if (ev.eventType === "ORDER_SUBMITTED") {
+          if (ev.eventType === "ORDER_SUBMITTED" || ev.eventType === "ORDER_ACKNOWLEDGED") {
             if (/\bBUY\b/i.test(msg)) buys += 1;
             else if (/\bSELL\b/i.test(msg)) sells += 1;
             const stratMatch = msg.match(/strategies:\s*([^,)]+)/i) || msg.match(/\(([^)]+)\)/);
             if (stratMatch && stratMatch[1]) {
               for (const part of stratMatch[1].split("+")) {
                 const name = part.trim();
-                if (name.length >= 2 && name.length <= 36 && !/score|R:R/i.test(name)) {
+                if (name.length >= 2 && name.length <= 36 && !/score|R:R|BUY|SELL|SL=/i.test(name)) {
                   strategyCounts.set(name, (strategyCounts.get(name) || 0) + 1);
                 }
               }
@@ -247,7 +249,7 @@ export async function siteApi(request: Request): Promise<Response> {
           .map(([name, count]) => ({ name, count }))
           .sort((a, b) => b.count - a.count)
           .slice(0, 8);
-        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard });
+        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard, certificates });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);

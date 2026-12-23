@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
+  attachSlTpToPosition,
   closeSingleDemoPosition,
   fetchDemoCandles,
   fetchDemoCurrentPrice,
@@ -17,6 +18,7 @@ import {
   acquireOrRenewTickwireLease,
   finalizeTickwireIntent,
   getTickwireSession,
+  recordTargetCertificate,
   recordTickwireEvent,
   releaseTickwireLease,
   reserveTickwireIntent,
@@ -311,10 +313,25 @@ export async function runTickwireWorkerCycle(
   const realizedPnl = acct.balance - startingBalance;
   const sessionNetPnl = acct.equity - startingBalance;
 
-  // 1b. Session Profit Target (auto-flattens and stops when reached)
+  // 1b. Session Profit Target (auto-flattens, stops, and generates verified Target Certificate)
   if (session.profitTargetUsd > 0 && sessionNetPnl >= session.profitTargetUsd) {
     const flatten = await flattenAllDemoPositions(env, `target-${Math.floor(nowMs / 1000)}`, fetcher, true);
-    const reason = `Session profit target hit (+$${sessionNetPnl.toFixed(2)} >= $${session.profitTargetUsd.toFixed(2)}). ${flatten.message}`;
+    const reason = `Session profit target hit (+${acct.currency} ${sessionNetPnl.toFixed(2)} >= ${acct.currency} ${session.profitTargetUsd.toFixed(2)}). ${flatten.message}`;
+    await recordTargetCertificate(
+      pool,
+      {
+        traderName: "Coyn Booster Trader",
+        symbol: session.symbol || "XAUUSD",
+        currency: acct.currency || "USD",
+        startingBalance,
+        endingBalance: acct.equity,
+        targetAmount: session.profitTargetUsd,
+        profitMade: sessionNetPnl,
+        wins: Math.max(1, reconciled.positions.filter((p) => p.profit > 0).length),
+        losses: reconciled.positions.filter((p) => p.profit < 0).length,
+      },
+      env,
+    ).catch(() => {});
     await updateTickwireSession(
       pool,
       "worker",
@@ -459,55 +476,93 @@ export async function runTickwireWorkerCycle(
     const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
     const spreadPoints = Math.round(spreadPrice / spec.point);
 
-    // 4. Two-Stage Trailing Protection + Anti-Giveback "Market Misbehaving" Smart SL Tightening
-    const latestBarForTrail = candles[candles.length - 1];
-    const prevBarForTrail = candles[candles.length - 2];
-    const volSpike = atr / Math.max(baselineAtr, 1e-9) > 1.8;
-    const latestBody = Math.abs(latestBarForTrail.close - latestBarForTrail.open);
-    const upperWick = latestBarForTrail.high - Math.max(latestBarForTrail.open, latestBarForTrail.close);
-    const lowerWick = Math.min(latestBarForTrail.open, latestBarForTrail.close) - latestBarForTrail.low;
-
+    // 4. Auto-Protect Manual Orders (missing SL/TP) + Account-Currency Profit Trailing
     for (const pos of reconciled.positions) {
-      if (pos.symbol !== sym || pos.stopLoss === null) continue;
+      if (pos.symbol !== sym) continue;
       const side = pos.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL";
-      const initialRiskPrice = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.6);
-      const profitMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
-      const marketMisbehaving =
-        volSpike ||
-        (side === "BUY"
-          ? (latestBarForTrail.close < latestBarForTrail.open && upperWick > latestBody) ||
-            latestBarForTrail.close < prevBarForTrail.low
-          : (latestBarForTrail.close > latestBarForTrail.open && lowerWick > latestBody) ||
-            latestBarForTrail.close > prevBarForTrail.high);
 
-      const protectNow = marketMisbehaving && pos.profit > 0 && profitMove >= initialRiskPrice * 0.6;
-      const modKey = `cb-trail-${pos.id}-${Math.floor(nowMs / 10000)}`;
-      const trailRes = await modifyDemoPositionStopLoss(
-        env,
-        pos.id,
-        modKey,
-        {
-          side,
-          entryPrice: pos.openPrice,
-          currentPrice: pos.currentPrice,
-          currentStopLoss: pos.stopLoss,
-          spreadPrice,
-          atrPrice: atr,
-          breakevenBufferPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice,
-          breakevenLockOffsetPrice: Math.max(atr * 0.15, spec.point * 15),
-          trailActivationPrice: protectNow ? initialRiskPrice * 0.6 : initialRiskPrice * 1.4,
-          atrTrailMultiplier: protectNow ? 0.35 : 0.85,
-          minTrailDistancePrice: protectNow
-            ? Math.max(atr * 0.3, spec.point * Math.max(spec.stopsLevel + 15, 25))
-            : Math.max(atr * 0.5, spec.point * Math.max(spec.stopsLevel + 20, 40)),
-        },
-        pos.takeProfit,
-        fetcher,
-        true,
-      );
-      if (trailRes.modified) {
-        const tag = protectNow ? "Market misbehaving — tightened SL closer to protect win" : trailRes.message;
-        await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `#${pos.id}: ${tag}`, undefined, env);
+      // 4a. If a manual or open order has no SL or no TP, automatically attach protective SL & TP
+      if (pos.stopLoss === null || pos.stopLoss <= 0 || pos.takeProfit === null || pos.takeProfit <= 0) {
+        const sameSideRef = reconciled.positions.find(
+          (p) => p.symbol === sym && p.type === pos.type && p.id !== pos.id && p.stopLoss && p.stopLoss > 0,
+        );
+        const fallbackSlDist = Math.max(spreadPrice * 5, atr * 2.0, spec.point * Math.max(spec.stopsLevel + 250, 500));
+        const nextSl =
+          pos.stopLoss && pos.stopLoss > 0
+            ? pos.stopLoss
+            : sameSideRef?.stopLoss && ((side === "BUY" && sameSideRef.stopLoss < pos.currentPrice) || (side === "SELL" && sameSideRef.stopLoss > pos.currentPrice))
+              ? roundToDigits(sameSideRef.stopLoss, spec.digits)
+              : roundToDigits(side === "BUY" ? pos.openPrice - fallbackSlDist : pos.openPrice + fallbackSlDist, spec.digits);
+        const nextTp =
+          pos.takeProfit && pos.takeProfit > 0
+            ? pos.takeProfit
+            : sameSideRef?.takeProfit && sameSideRef.takeProfit > 0
+              ? roundToDigits(sameSideRef.takeProfit, spec.digits)
+              : roundToDigits(side === "BUY" ? pos.openPrice + fallbackSlDist * 2.5 : pos.openPrice - fallbackSlDist * 2.5, spec.digits);
+        const attachRes = await attachSlTpToPosition(
+          env,
+          pos.id,
+          nextSl,
+          nextTp,
+          `cb-protect-${pos.id}-${Math.floor(nowMs / 30000)}`,
+          fetcher,
+        );
+        if (attachRes.ok) {
+          await recordTickwireEvent(
+            pool,
+            null,
+            "worker",
+            "MANUAL_PROTECTED",
+            `${sym} #${pos.id}: Protected order with SL ${nextSl} & TP ${nextTp}.`,
+            undefined,
+            env,
+          );
+        }
+        continue;
+      }
+
+      // 4b. Account-Currency Money Trailing:
+      // - Profit >= 1.50 currency: immediately lock Breakeven + buffer
+      // - Profit >= 3.00 currency: dynamically lock 60% of live currency profit (strictly monotonic)
+      const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
+      const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
+      if (pos.profit >= 1.5 && favorableMove > minBrokerGap) {
+        let targetSl: number | null = null;
+        let trailLabel = "";
+        if (pos.profit >= 3.0) {
+          const lockMove = favorableMove * 0.6;
+          targetSl = roundToDigits(
+            side === "BUY"
+              ? Math.min(pos.currentPrice - minBrokerGap, pos.openPrice + lockMove)
+              : Math.max(pos.currentPrice + minBrokerGap, pos.openPrice - lockMove),
+            spec.digits,
+          );
+          trailLabel = `Locked 60% profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+        } else {
+          const beOffset = Math.max(spreadPrice * 0.5, spec.point * 15);
+          targetSl = roundToDigits(
+            side === "BUY" ? pos.openPrice + beOffset : pos.openPrice - beOffset,
+            spec.digits,
+          );
+          trailLabel = `Breakeven locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+        }
+
+        const improves =
+          targetSl !== null &&
+          (side === "BUY" ? targetSl > pos.stopLoss + spec.point * 5 : targetSl < pos.stopLoss - spec.point * 5);
+        if (improves && targetSl !== null) {
+          const trailRes = await attachSlTpToPosition(
+            env,
+            pos.id,
+            targetSl,
+            pos.takeProfit,
+            `cb-ctrail-${pos.id}-${Math.floor(nowMs / 10000)}`,
+            fetcher,
+          );
+          if (trailRes.ok) {
+            await recordTickwireEvent(pool, null, "worker", "TRAIL_SL_UPDATED", `${sym} #${pos.id}: ${trailLabel}`, undefined, env);
+          }
+        }
       }
     }
 
@@ -530,8 +585,15 @@ export async function runTickwireWorkerCycle(
     let signal: SignalDecision | null = null;
     let zoneInvalidationPrice: number | null = null;
     let council: PlaybookCouncilSummary | null = null;
+    const openOnSym = reconciled.positions.filter((p) => p.symbol === sym);
+    const lockedSide: "BUY" | "SELL" | null =
+      openOnSym.length > 0
+        ? openOnSym[0].type === "POSITION_TYPE_BUY"
+          ? "BUY"
+          : "SELL"
+        : null;
     if (regime.allowNewEntries) {
-      const isReEntry = reconciled.positions.some((p) => p.symbol === sym);
+      const isReEntry = openOnSym.length > 0;
       // Primary: 16-Strategy Independent Confluence Council (M15 Bias + M5 Zones/LSD/OB/FVG/Eagle + M1 Trigger)
       const evalResult = evaluatePlaybookCouncil({
         m1Candles: candles,
@@ -552,6 +614,10 @@ export async function runTickwireWorkerCycle(
         const signalMode =
           regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
         signal = evaluateDeterministicM1Signal(candles, signalMode, { isReEntry, atr, executionMode });
+      }
+      // STRICT ONE-DIRECTION LOCK PER SYMBOL: never buy and sell the same pair at the same time!
+      if (signal && lockedSide && signal.side !== lockedSide) {
+        signal = null;
       }
     }
 
@@ -684,16 +750,17 @@ export async function runTickwireWorkerCycle(
     return { status: "IDLE", summary: "Stopped by operator before order dispatch." };
   }
 
-  // Initial entry opens configured multi-order basket (1–6 orders at once in High Risk / HFT mode); re-entries open 1–2 max
-  const isReEntryNow = reconciled.positions.length > 0;
+  // Initial entry on this symbol opens ALL configured basket orders (1–6); same-direction re-entries open 1–3 max
+  const openOnChosen = reconciled.positions.filter((p) => p.symbol === chosenSymbol);
+  const isReEntryNow = openOnChosen.length > 0;
   const allowBasket = session.riskMode === "HIGH_RISK_BASKET" || executionMode === "hft_tick";
   const targetTickets = !allowBasket
     ? 1
     : isReEntryNow
-      ? Math.min(2, Math.max(1, adminMaxOrders - reconciled.positions.length))
+      ? Math.min(3, Math.max(1, adminMaxOrders - openOnChosen.length))
       : Math.min(6, adminMaxOrders);
-  if (isReEntryNow && reconciled.positions.length >= Math.max(2, adminMaxOrders + 2)) {
-    const summary = `Max active basket tickets (${reconciled.positions.length}) reached; managing open trades.`;
+  if (isReEntryNow && openOnChosen.length >= Math.max(2, adminMaxOrders)) {
+    const summary = `${chosenSymbol}: max active basket (${openOnChosen.length}/${adminMaxOrders}) reached; trailing open profit.`;
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }

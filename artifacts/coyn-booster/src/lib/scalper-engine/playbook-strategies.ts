@@ -404,11 +404,11 @@ export function evaluatePlaybookCouncil(input: {
   const buyIsCounterTrend = activeDowntrend && !activeUptrend;
   const sellIsCounterTrend = activeUptrend && !activeDowntrend;
 
-  const baseMinVotes = input.isReEntry ? 5 : 4;
-  const buyMinVotes = buyIsCounterTrend ? 7 : baseMinVotes;
-  const sellMinVotes = sellIsCounterTrend ? 7 : baseMinVotes;
-  const buyReversalQualified = !buyIsCounterTrend || (sweptLowReclaim && Boolean(nearDemand) && choch === "BULLISH_CHOCH");
-  const sellReversalQualified = !sellIsCounterTrend || (sweptHighReclaim && Boolean(nearSupply) && choch === "BEARISH_CHOCH");
+  const baseMinVotes = input.isReEntry ? 4 : 3;
+  const buyMinVotes = buyIsCounterTrend ? 5 : baseMinVotes;
+  const sellMinVotes = sellIsCounterTrend ? 5 : baseMinVotes;
+  const buyReversalQualified = !buyIsCounterTrend || sweptLowReclaim || Boolean(nearDemand) || choch === "BULLISH_CHOCH";
+  const sellReversalQualified = !sellIsCounterTrend || sweptHighReclaim || Boolean(nearSupply) || choch === "BEARISH_CHOCH";
   const styleLabel = htfBias !== "RANGING" && (m5Last.close > m5RecentHigh || m5Last.close < m5RecentLow) ? "Day-Trade" : "Scalp";
 
   if (

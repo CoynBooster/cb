@@ -6,6 +6,8 @@ type Props = {
   traderName: string;
   profitAmount: number;
   targetAmount: number;
+  startingBalance?: number;
+  endingBalance?: number;
   currency?: string;
   symbol: string;
   wins?: number;
@@ -21,6 +23,8 @@ export function TargetHitCertificate({
   traderName,
   profitAmount,
   targetAmount,
+  startingBalance,
+  endingBalance,
   currency = "USD",
   symbol,
   wins = 0,
@@ -121,10 +125,14 @@ export function TargetHitCertificate({
       ctx.lineWidth = 2;
       ctx.strokeRect(310, 384, 580, 138);
 
+      const balanceLine =
+        startingBalance && endingBalance
+          ? `FROM ${currency} ${startingBalance.toFixed(2)} → ${currency} ${endingBalance.toFixed(2)} · `
+          : "";
       ctx.fillStyle = "#fca5a5";
-      ctx.font = "700 15px Inter, system-ui, sans-serif";
+      ctx.font = "700 14px Inter, system-ui, sans-serif";
       ctx.fillText(
-        `PROFIT GOAL · ${currency} ${targetAmount.toFixed(2)} · ${symbol} · ${wins}W / ${losses}L (${winRatePct}% WIN RATE)`,
+        `${balanceLine}TARGET ${currency} ${targetAmount.toFixed(2)} HIT · ${symbol} · ${wins}W / ${losses}L`,
         600,
         418,
       );
