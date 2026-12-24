@@ -365,6 +365,19 @@ export function evaluateDeterministicM1Signal(
   return null;
 }
 
+/** Dollar daily loss limit: a positive session dollar limit wins, else Admin percent of the day's opening balance. */
+export function dailyLossLimitAmount(
+  session: { dailyLossLimitUsd?: number },
+  switches: { dailyLossLimitPercent: number },
+  dayStartBalance: number,
+): number {
+  const usd = Number(session.dailyLossLimitUsd);
+  if (Number.isFinite(usd) && usd > 0) return usd;
+  if (!Number.isFinite(dayStartBalance) || dayStartBalance <= 0) return 0;
+  const pct = Math.min(20, Math.max(0.5, Number(switches.dailyLossLimitPercent) || 3));
+  return Number((dayStartBalance * pct / 100).toFixed(2));
+}
+
 /**
  * Executes ONE deterministic, single-owner cycle of the Tickwire demo strategy worker.
  * Safe to invoke from the 15s Render interval or directly from unit tests with mock fetch/DB.
@@ -479,6 +492,32 @@ async function runSingleTickwireCycle(
       lastReason: summary,
     }), env);
     return { status: "VAULT_FLATTENED", summary };
+  }
+
+  // 1b-2b. Per-symbol dollar loss limit. Closes only that symbol's trades; the broker stop on each order stays.
+  const symbolLossLimit = Number(switches.symbolBasketLossUsd) || 0;
+  if (symbolLossLimit > 0 && acct.currency.trim().toUpperCase() === "USD") {
+    const symbols = [...new Set(reconciled.positions.map((position) => position.symbol))];
+    for (const symbol of symbols) {
+      const symbolPositions = reconciled.positions.filter((position) => position.symbol === symbol);
+      const symbolOpenProfit = symbolPositions.reduce((sum, position) => sum + position.profit, 0);
+      if (symbolOpenProfit > -symbolLossLimit) continue;
+      const close = await closeDemoSymbolBasket(env, symbol, `symloss-${symbol}-${Math.floor(nowMs / 1000)}`, fetcher, true);
+      const summary = `${symbol} loss limit reached: open loss USD ${Math.abs(symbolOpenProfit).toFixed(2)} (limit USD ${symbolLossLimit.toFixed(2)}). ${close.message} Other symbols were not touched.`;
+      await recordTickwireEvent(pool, null, "worker", close.ok ? "SYMBOL_LOSS_LIMIT_CLOSED" : "SYMBOL_LOSS_LIMIT_CLOSE_INCOMPLETE", summary.slice(0, 400), undefined, env);
+      await updateTickwireSession(pool, "worker", () => ({
+        ...(close.ok ? {} : {
+          running: false,
+          ...(close.unknownCount > 0 ? { unknownReconcileRequired: true } : {}),
+        }),
+        lastCycleAt: new Date(nowMs).toISOString(),
+        lastSignalSummary: summary,
+        lastReason: summary,
+      }), env);
+      return { status: "VAULT_FLATTENED", summary };
+    }
+  } else if (symbolLossLimit > 0 && reconciled.positions.length > 0) {
+    entryPolicyBlockReason ||= `The per-symbol loss limit is in USD; cannot compare it against ${acct.currency} account P&L.`;
   }
 
   // 1b-3. USD break-even lock. Missing conversion/spec data never loosens the old stop.
@@ -643,6 +682,50 @@ async function runSingleTickwireCycle(
     await recordTickwireEvent(pool, null, "worker", "BASKET_CAP_CLOSED", capMsg, undefined, env);
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, capMsg, env).catch(() => {});
     return { status: "NO_SIGNAL", summary: capMsg };
+  }
+
+  // 1f. Daily loss pause. Measures today's loss from the day's opening balance (closed + open P&L).
+  // When reached: close the robot's trades, keep the session armed, open nothing new until 00:00 UTC.
+  const nextUtcDay = new Date(Date.UTC(
+    new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth(), new Date(nowMs).getUTCDate() + 1,
+  )).toISOString().slice(0, 10);
+  const dayStartBalance = session.dayStartUtcDay === utcDayNow && Number(session.dayStartBalance) > 0
+    ? Number(session.dayStartBalance)
+    : acct.balance;
+  if (session.dayStartUtcDay !== utcDayNow) {
+    await updateTickwireSession(pool, "worker", () => ({
+      dayStartUtcDay: utcDayNow,
+      dayStartBalance,
+      dailyLossPausedUntilUtcDay: null,
+    }), env);
+  }
+  const dailyLossLimit = dailyLossLimitAmount(session, switches, dayStartBalance);
+  const todayLoss = Math.max(0, Number((dayStartBalance - acct.equity).toFixed(2)));
+  const pausedUntil = session.dailyLossPausedUntilUtcDay ?? null;
+  if (switches.dailyLossLock && pausedUntil && utcDayNow < pausedUntil) {
+    entryPolicyBlockReason ||= `Daily loss limit reached earlier today. New trades resume at 00:00 UTC on ${pausedUntil}. Open-trade protection keeps running.`;
+  } else if (switches.dailyLossLock && dailyLossLimit > 0 && todayLoss >= dailyLossLimit) {
+    const flatten = reconciled.positions.length > 0
+      ? await flattenAllDemoPositions(env, `dailyloss-${Math.floor(nowMs / 1000)}`, fetcher, true)
+      : null;
+    const closedText = flatten ? ` ${flatten.message}` : " No trades were open.";
+    const summary = `Daily loss limit reached: down ${acct.currency} ${todayLoss.toFixed(2)} today (limit ${acct.currency} ${dailyLossLimit.toFixed(2)}).${closedText} New trades paused until 00:00 UTC on ${nextUtcDay}; the robot stays on and resumes by itself.`;
+    await updateTickwireSession(pool, "worker", () => ({
+      dailyLossPausedUntilUtcDay: nextUtcDay,
+      ...(flatten && !flatten.ok ? {
+        running: false,
+        ...(flatten.unknownCount > 0 ? { unknownReconcileRequired: true } : {}),
+      } : {}),
+      lastCycleAt: new Date(nowMs).toISOString(),
+      lastSignalSummary: summary,
+      lastReason: summary,
+    }), env);
+    await recordTickwireEvent(
+      pool, null, "worker", flatten && !flatten.ok ? "DAILY_LOSS_CLOSE_INCOMPLETE" : "DAILY_LOSS_PAUSE",
+      summary.slice(0, 400), undefined, env,
+    );
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary };
   }
 
   // Active post-loss cooldown check (resumes automatically once timer expires)

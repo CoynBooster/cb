@@ -25,6 +25,7 @@ export const BOT_TOGGLES = [
   ["marginGuard", "Margin guard", "Closes the worst losing trade when free margin gets low.", true],
   ["profitLock", "Profit lock floor", "Stops the bot if too much of the peak profit is given back.", true],
   ["dailyDrawdownStop", "Daily drawdown stop", "Stops the bot for the day after a large drawdown.", true],
+  ["dailyLossLock", "Daily loss pause", "Once today's loss reaches the daily loss limit, closes the robot's trades and opens nothing new until 00:00 UTC. The robot stays switched on and resumes by itself the next day. Turn OFF to resume today.", true],
   ["volatilitySizing", "Reduce size in wide spread", "May lower your chosen lot. OFF uses your lot exactly.", false],
   ["allowAnyBrokerSymbol", "Allow any broker symbol", "OFF limits pairs to the server's symbol list.", false],
 ] as const;
@@ -33,17 +34,25 @@ export type BotToggle = (typeof BOT_TOGGLES)[number][0];
 export type BotSwitches = Record<BotToggle, boolean> & {
   /** Orders opened per signal. 0 = fill up to the order limit (1 when the limit is OFF). */
   ordersPerSignal: number;
+  /** Daily loss pause limit as a percent of the day's opening balance (0.5 - 20). */
+  dailyLossLimitPercent: number;
+  /** Per-symbol dollar loss limit: close one symbol's trades when their combined open loss reaches it. 0 = off. */
+  symbolBasketLossUsd: number;
 };
 
 export const DEFAULT_BOT_SWITCHES = {
   ...Object.fromEntries(BOT_TOGGLES.map(([key, , , value]) => [key, value])),
   ordersPerSignal: 0,
+  dailyLossLimitPercent: 3,
+  symbolBasketLossUsd: 0,
 } as BotSwitches;
 
 export const botSwitchesSchema = z
   .object({
     ...(Object.fromEntries(BOT_TOGGLES.map(([key]) => [key, z.boolean().optional()])) as Record<BotToggle, z.ZodOptional<z.ZodBoolean>>),
     ordersPerSignal: z.number().int().min(0).max(100).optional(),
+    dailyLossLimitPercent: z.number().min(0.5).max(20).optional(),
+    symbolBasketLossUsd: z.number().min(0).max(10_000_000).optional(),
   })
   .strict();
 
@@ -56,5 +65,9 @@ export function normalizeBotSwitches(raw: unknown): BotSwitches {
     const value = Number(source[key]);
     if (Number.isFinite(value) && value >= 0) result[key] = value;
   }
+  const dailyPct = Number(source.dailyLossLimitPercent);
+  if (Number.isFinite(dailyPct) && dailyPct > 0) result.dailyLossLimitPercent = Math.min(20, Math.max(0.5, dailyPct));
+  const symbolLoss = Number(source.symbolBasketLossUsd);
+  if (Number.isFinite(symbolLoss) && symbolLoss >= 0) result.symbolBasketLossUsd = Math.round(symbolLoss * 100) / 100;
   return result;
 }
