@@ -26,6 +26,7 @@ export const BOT_TOGGLES = [
   ["profitLock", "Profit lock floor", "Stops the bot if too much of the peak profit is given back.", true],
   ["dailyDrawdownStop", "Daily drawdown stop", "Stops the bot for the day after a large drawdown.", true],
   ["dailyLossLock", "Daily loss pause", "Once today's loss reaches the daily loss limit, closes the robot's trades and opens nothing new until 00:00 UTC. The robot stays switched on and resumes by itself the next day. Turn OFF to resume today.", true],
+  ["spreadPointsCeiling", "Also use a fixed spread ceiling in points", "OFF judges spread only against the stop-loss distance, which works for any symbol and price format. ON also enforces the points boxes.", false],
   ["volatilitySizing", "Reduce size in wide spread", "May lower your chosen lot. OFF uses your lot exactly.", false],
   ["allowAnyBrokerSymbol", "Allow any broker symbol", "OFF limits pairs to the server's symbol list.", false],
 ] as const;
@@ -38,6 +39,8 @@ export type BotSwitches = Record<BotToggle, boolean> & {
   dailyLossLimitPercent: number;
   /** Per-symbol dollar loss limit: close one symbol's trades when their combined open loss reaches it. 0 = off. */
   symbolBasketLossUsd: number;
+  /** Spread filter: largest spread allowed, as a percent of the planned stop-loss distance (5 - 20). */
+  spreadMaxStopPercent: number;
 };
 
 export const DEFAULT_BOT_SWITCHES = {
@@ -45,6 +48,7 @@ export const DEFAULT_BOT_SWITCHES = {
   ordersPerSignal: 0,
   dailyLossLimitPercent: 3,
   symbolBasketLossUsd: 0,
+  spreadMaxStopPercent: 12,
 } as BotSwitches;
 
 export const botSwitchesSchema = z
@@ -53,6 +57,7 @@ export const botSwitchesSchema = z
     ordersPerSignal: z.number().int().min(0).max(100).optional(),
     dailyLossLimitPercent: z.number().min(0.5).max(20).optional(),
     symbolBasketLossUsd: z.number().min(0).max(10_000_000).optional(),
+    spreadMaxStopPercent: z.number().min(5).max(20).optional(),
   })
   .strict();
 
@@ -69,5 +74,7 @@ export function normalizeBotSwitches(raw: unknown): BotSwitches {
   if (Number.isFinite(dailyPct) && dailyPct > 0) result.dailyLossLimitPercent = Math.min(20, Math.max(0.5, dailyPct));
   const symbolLoss = Number(source.symbolBasketLossUsd);
   if (Number.isFinite(symbolLoss) && symbolLoss >= 0) result.symbolBasketLossUsd = Math.round(symbolLoss * 100) / 100;
+  const spreadPct = Number(source.spreadMaxStopPercent);
+  if (Number.isFinite(spreadPct) && spreadPct > 0) result.spreadMaxStopPercent = Math.min(20, Math.max(5, spreadPct));
   return result;
 }

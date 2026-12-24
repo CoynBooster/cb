@@ -268,6 +268,28 @@ export function effectiveSpreadLimitPoints(
     : Math.max(1, Math.min(10000, policy.maxSpreadPoints));
 }
 
+/**
+ * Spread limit for a new entry, in broker points. The spread is judged against the planned
+ * stop-loss distance (default: at most 12% of it), so it works for any symbol and any number
+ * of price digits. When "Also use a fixed spread ceiling in points" is ON, the stricter of the
+ * two limits applies. OFF filter = no spread limit.
+ */
+export function entrySpreadLimitPoints(
+  policy: Pick<TradePolicy, "spreadFilterEnabled" | "maxSpreadPoints" | "maxCryptoSpreadPoints" | "switches">,
+  symbol: string,
+  plannedStopDistance: number,
+  point: number,
+): number {
+  if (!policy.spreadFilterEnabled) return Number.MAX_SAFE_INTEGER;
+  const pct = Math.min(20, Math.max(5, Number(policy.switches?.spreadMaxStopPercent) || 12));
+  const costLimit = Number.isFinite(plannedStopDistance) && plannedStopDistance > 0 && Number.isFinite(point) && point > 0
+    ? Math.max(1, Math.floor((plannedStopDistance * pct) / 100 / point))
+    : 1;
+  return policy.switches?.spreadPointsCeiling
+    ? Math.min(costLimit, effectiveSpreadLimitPoints(policy, symbol))
+    : costLimit;
+}
+
 export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {
   id: ExecutionMode;
   label: string;
