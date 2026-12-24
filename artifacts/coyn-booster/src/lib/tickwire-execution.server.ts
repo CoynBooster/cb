@@ -59,6 +59,7 @@ export interface TickwireSymbolSpec {
   digits: number;
   point: number;
   stopsLevel: number;
+  stopsLevelVerified: boolean;
   contractSize?: number;
   tickSize?: number;
 }
@@ -117,6 +118,82 @@ export interface FlattenDemoResult {
   unknownCount: number;
   remainingCount: number;
   message: string;
+}
+
+export type UsdLockStopResult =
+  | { ok: true; stopLoss: number; updateRequired: boolean; reason: string }
+  | { ok: false; reason: string };
+
+/** Converts a USD lock to a price only when the broker's live valuation is complete. */
+export function calculateUsdLockStop(input: {
+  side: "BUY" | "SELL";
+  accountCurrency: string;
+  openPrice: number;
+  currentStopLoss: number | null;
+  bid: number;
+  ask: number;
+  volume: number;
+  profitUsd: number;
+  triggerUsd: number;
+  lockUsd: number;
+  tickSize: number | undefined;
+  lossTickValue: number | undefined;
+  digits: number;
+  point: number;
+  stopsLevel: number;
+  stopsLevelVerified: boolean;
+}): UsdLockStopResult {
+  const {
+    side, accountCurrency, openPrice, currentStopLoss, bid, ask, volume, profitUsd,
+    triggerUsd, lockUsd, tickSize, lossTickValue, digits, point, stopsLevel, stopsLevelVerified,
+  } = input;
+  if (accountCurrency.trim().toUpperCase() !== "USD") return { ok: false, reason: `USD break-even is unsupported for ${accountCurrency || "unknown"} account currency.` };
+  if (![openPrice, bid, ask, volume, profitUsd, triggerUsd, lockUsd, tickSize, lossTickValue, point, stopsLevel].every((v) => typeof v === "number" && Number.isFinite(v)) ||
+      openPrice <= 0 || bid <= 0 || ask < bid || volume <= 0 || triggerUsd <= 0 || lockUsd <= 0 ||
+      (tickSize ?? 0) <= 0 || (lossTickValue ?? 0) <= 0 || point <= 0 || stopsLevel < 0 ||
+      !Number.isInteger(digits) || digits < 0 || digits > 10 || stopsLevelVerified !== true) {
+    return { ok: false, reason: "Verified broker tick value, tick size, quote, or stop specification is unavailable." };
+  }
+  if (profitUsd < triggerUsd) return { ok: false, reason: "Per-position profit trigger has not been reached." };
+  const monetaryPerPriceUnit = (lossTickValue! * volume) / tickSize!;
+  if (!Number.isFinite(monetaryPerPriceUnit) || monetaryPerPriceUnit <= 0) {
+    return { ok: false, reason: "Broker monetary conversion is invalid." };
+  }
+  const rawStop = openPrice + (side === "BUY" ? 1 : -1) * (lockUsd / monetaryPerPriceUnit);
+  const tickUnits = rawStop / tickSize!;
+  const alignedUnits = side === "BUY"
+    ? Math.ceil(tickUnits - 1e-10)
+    : Math.floor(tickUnits + 1e-10);
+  const factor = 10 ** digits;
+  const alignedPrice = alignedUnits * tickSize!;
+  const stopLoss = side === "BUY"
+    ? Math.ceil(alignedPrice * factor - 1e-10) / factor
+    : Math.floor(alignedPrice * factor + 1e-10) / factor;
+  if (Math.abs(stopLoss / tickSize! - Math.round(stopLoss / tickSize!)) > 1e-7) {
+    return { ok: false, reason: "Broker tick size cannot be represented at the verified price precision." };
+  }
+  const priorStop = currentStopLoss !== null && currentStopLoss > 0 ? currentStopLoss : null;
+  const improves = priorStop === null || (side === "BUY" ? stopLoss > priorStop : stopLoss < priorStop);
+  if (!improves) {
+    return {
+      ok: true,
+      stopLoss: priorStop!,
+      updateRequired: false,
+      reason: "Existing stop already protects at least the configured USD lock; no modification is needed.",
+    };
+  }
+  const minimumGap = Math.max(point, point * stopsLevel);
+  const referencePrice = side === "BUY" ? bid : ask;
+  const brokerValid = side === "BUY"
+    ? stopLoss <= referencePrice - minimumGap
+    : stopLoss >= referencePrice + minimumGap;
+  if (!brokerValid) return { ok: false, reason: "The requested lock-in stop violates the broker's current stop distance; existing protection was retained." };
+  return {
+    ok: true,
+    stopLoss,
+    updateRequired: true,
+    reason: `Locks approximately USD ${lockUsd.toFixed(2)} using the verified broker tick value.`,
+  };
 }
 
 export interface TickwirePendingOrder {
@@ -564,7 +641,8 @@ export async function fetchDemoSymbolSpec(
   const volumeStep = Number(s.volumeStep);
   const digits = Number.isInteger(s.digits) ? Number(s.digits) : 2;
   const point = typeof s.point === "number" && s.point > 0 ? s.point : Math.pow(10, -digits);
-  const stopsLevel = typeof s.stopsLevel === "number" && s.stopsLevel >= 0 ? s.stopsLevel : 0;
+  const stopsLevelVerified = typeof s.stopsLevel === "number" && Number.isFinite(s.stopsLevel) && s.stopsLevel >= 0;
+  const stopsLevel = stopsLevelVerified ? Number(s.stopsLevel) : 0;
   const contractSize = typeof s.contractSize === "number" && s.contractSize > 0 ? s.contractSize : undefined;
   if (!Number.isFinite(minVolume) || minVolume <= 0 || !Number.isFinite(maxVolume) || !Number.isFinite(volumeStep)) {
     return { ok: false, message: `Symbol specification for ${symbol} is incomplete.` };
@@ -572,7 +650,7 @@ export async function fetchDemoSymbolSpec(
   return {
     ok: true,
     spec: {
-      symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel, contractSize,
+      symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel, stopsLevelVerified, contractSize,
       tickSize: typeof s.tickSize === "number" && s.tickSize > 0 ? s.tickSize : undefined,
     },
   };
@@ -1135,6 +1213,160 @@ export async function modifyDemoPositionStopLoss(
     nextStopLoss: trail.nextStopLoss,
     stage: trail.stage,
     message: `${trail.reason} Updated SL to ${trail.nextStopLoss}.`,
+  };
+}
+
+export async function modifyDemoPositionStopLossTo(
+  env: Env,
+  positionId: string,
+  idempotencyKey: string,
+  stopLoss: number,
+  takeProfit: number | null,
+  fetcher: typeof fetch = fetch,
+  accepted = false,
+): Promise<{ ok: boolean; status: "ACKNOWLEDGED" | "REJECTED" | "PARTIAL" | "UNKNOWN"; message: string }> {
+  if (!accepted) return { ok: false, status: "REJECTED", message: "Demo execution acceptance is not active. No stop modification was sent." };
+  if (!positionId || !Number.isFinite(stopLoss) || stopLoss <= 0) {
+    return { ok: false, status: "REJECTED", message: "Invalid position or stop price. No modification was sent." };
+  }
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) return { ok: false, status: "REJECTED", message: verified.message };
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/trade`,
+    {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        actionType: "POSITION_MODIFY",
+        positionId,
+        stopLoss,
+        ...(takeProfit !== null && Number.isFinite(takeProfit) && takeProfit > 0 ? { takeProfit } : {}),
+      }),
+    },
+    fetcher,
+  );
+  const status = classifyTickwireHttp(res.status, res.body);
+  const providerReason = res.body && typeof res.body === "object" && !Array.isArray(res.body)
+    ? formatBrokerReason(res.body as Record<string, unknown>)
+    : "";
+  return {
+    ok: res.ok && status === "ACKNOWLEDGED",
+    status,
+    message: status === "ACKNOWLEDGED"
+      ? `Updated #${positionId} stop to ${stopLoss}; fixed take-profit was retained.`
+      : `Stop modification returned ${status}${providerReason}; existing protection was not assumed to change.`,
+  };
+}
+
+/** Closes and reconciles one exact-symbol basket; positions from other symbols are never submitted. */
+export async function closeDemoSymbolBasket(
+  env: Env,
+  symbol: string,
+  idempotencyKey: string,
+  fetcher: typeof fetch = fetch,
+  accepted = false,
+): Promise<FlattenDemoResult> {
+  if (!accepted) {
+    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: "Demo acceptance is not active. No symbol basket close was sent." };
+  }
+  const target = symbol.trim();
+  if (!target) return { ok: false, closedCount: 0, failedCount: 1, unknownCount: 0, remainingCount: 0, message: "A symbol is required for a scoped basket close." };
+  const verified = await verifyPinnedDemoAccount(env, "trade", fetcher);
+  if (!verified.ok) return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: verified.message };
+
+  const positionsRes = await fetchJsonStrict(`${verified.baseUrl}/positions`, {
+    method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" },
+  }, fetcher);
+  if (!positionsRes.ok || !Array.isArray(positionsRes.body)) {
+    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: "Could not read positions before the scoped close." };
+  }
+  if (positionsRes.body.some((raw) => !raw || typeof raw !== "object" || typeof (raw as Record<string, unknown>).symbol !== "string" || typeof (raw as Record<string, unknown>).id !== "string")) {
+    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: "Position symbols could not be verified; no basket close was sent." };
+  }
+  const ordersRes = await fetchJsonStrict(`${verified.baseUrl}/orders`, {
+    method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" },
+  }, fetcher);
+  if (!ordersRes.ok || !Array.isArray(ordersRes.body)) {
+    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: "Could not verify pending orders before the scoped basket close." };
+  }
+  if (ordersRes.body.some((raw) => !raw || typeof raw !== "object" || typeof (raw as Record<string, unknown>).symbol !== "string" || typeof (raw as Record<string, unknown>).id !== "string")) {
+    return { ok: false, closedCount: 0, failedCount: 0, unknownCount: 1, remainingCount: 0, message: "Pending-order symbols could not be verified; no basket close was sent." };
+  }
+  const targetOrders = ordersRes.body
+    .map((raw) => raw as Record<string, unknown>)
+    .filter((order) => order.symbol === target);
+  const targets = positionsRes.body
+    .map((raw) => raw as Record<string, unknown>)
+    .filter((position) => position.symbol === target);
+  let closedCount = 0;
+  let failedCount = 0;
+  let unknownCount = 0;
+  for (const order of targetOrders) {
+    const res = await fetchJsonStrict(`${verified.baseUrl}/trade`, {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": `${idempotencyKey}-cancel-${String(order.id)}`.slice(0, 255),
+      },
+      body: JSON.stringify({ actionType: "ORDER_CANCEL", orderId: String(order.id) }),
+    }, fetcher);
+    const status = classifyTickwireHttp(res.status, res.body);
+    if (status === "PARTIAL" || status === "UNKNOWN") unknownCount += 1;
+    else if (!(res.ok && status === "ACKNOWLEDGED")) failedCount += 1;
+  }
+  for (const position of targets) {
+    const res = await fetchJsonStrict(`${verified.baseUrl}/trade`, {
+      method: "POST",
+      headers: {
+        "auth-token": verified.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        "Idempotency-Key": `${idempotencyKey}-${String(position.id)}`.slice(0, 255),
+      },
+      body: JSON.stringify({ actionType: "POSITION_CLOSE_ID", positionId: String(position.id) }),
+    }, fetcher);
+    const status = classifyTickwireHttp(res.status, res.body);
+    if (res.ok && status === "ACKNOWLEDGED") closedCount += 1;
+    else if (status === "PARTIAL" || status === "UNKNOWN") unknownCount += 1;
+    else failedCount += 1;
+  }
+
+  const after = await fetchJsonStrict(`${verified.baseUrl}/positions`, {
+    method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" },
+  }, fetcher);
+  if (!after.ok || !Array.isArray(after.body)) {
+    return { ok: false, closedCount, failedCount, unknownCount: unknownCount + 1, remainingCount: 0, message: `Could not verify ${target} basket closure after submitting ${targets.length} close request(s).` };
+  }
+  if (after.body.some((raw) => !raw || typeof raw !== "object" || typeof (raw as Record<string, unknown>).symbol !== "string")) {
+    return { ok: false, closedCount, failedCount, unknownCount: unknownCount + 1, remainingCount: 0, message: `${target} basket readback contained an unverifiable position.` };
+  }
+  const remainingPositions = after.body.filter((raw) => (raw as Record<string, unknown>).symbol === target).length;
+  const afterOrders = await fetchJsonStrict(`${verified.baseUrl}/orders`, {
+    method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" },
+  }, fetcher);
+  if (!afterOrders.ok || !Array.isArray(afterOrders.body) ||
+      afterOrders.body.some((raw) => !raw || typeof raw !== "object" || typeof (raw as Record<string, unknown>).symbol !== "string")) {
+    return { ok: false, closedCount, failedCount, unknownCount: unknownCount + 1, remainingCount: remainingPositions, message: `${target} position closure was read back, but pending-order status could not be verified.` };
+  }
+  const remainingOrders = afterOrders.body.filter((raw) => (raw as Record<string, unknown>).symbol === target).length;
+  const remainingCount = remainingPositions + remainingOrders;
+  const ok = remainingCount === 0;
+  return {
+    ok,
+    closedCount,
+    failedCount: ok ? 0 : failedCount + (failedCount === 0 && unknownCount === 0 ? remainingCount : 0),
+    unknownCount: ok ? 0 : unknownCount,
+    remainingCount,
+    message: ok
+      ? `Verified ${target} basket closed and its pending orders cancelled (${closedCount} position close(s) acknowledged); other symbols were not submitted.`
+      : `${target} basket close is incomplete: ${remainingPositions} position(s) and ${remainingOrders} pending order(s) remain after readback.`,
   };
 }
 

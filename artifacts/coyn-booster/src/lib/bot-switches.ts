@@ -20,7 +20,6 @@ export const BOT_TOGGLES = [
   ["oneDirection", "One direction per pair", "OFF allows buys and sells open on the same pair.", true],
   ["trailing", "Trailing stop", "Moves the stop to lock in profit.", true],
   ["autoProtectManual", "Protect manual trades", "Adds a stop and target to trades that have none.", true],
-  ["basketProfitClose", "Close all at basket profit", "Closes every open trade once total open profit reaches the amount below.", false],
   ["closeOnEquityTarget", "Count open profit toward target", "OFF uses closed profit only. ON also closes all when open plus closed profit reaches the target.", false],
   ["cooldown", "Cooldown after loss cap", "Waits before trading again after the basket loss cap.", true],
   ["marginGuard", "Margin guard", "Closes the worst losing trade when free margin gets low.", true],
@@ -34,21 +33,17 @@ export type BotToggle = (typeof BOT_TOGGLES)[number][0];
 export type BotSwitches = Record<BotToggle, boolean> & {
   /** Orders opened per signal. 0 = fill up to the order limit (1 when the limit is OFF). */
   ordersPerSignal: number;
-  /** Open profit, in account currency, that closes the whole basket. 0 = not set. */
-  basketProfitAmount: number;
 };
 
 export const DEFAULT_BOT_SWITCHES = {
   ...Object.fromEntries(BOT_TOGGLES.map(([key, , , value]) => [key, value])),
   ordersPerSignal: 0,
-  basketProfitAmount: 0,
 } as BotSwitches;
 
 export const botSwitchesSchema = z
   .object({
     ...(Object.fromEntries(BOT_TOGGLES.map(([key]) => [key, z.boolean().optional()])) as Record<BotToggle, z.ZodOptional<z.ZodBoolean>>),
     ordersPerSignal: z.number().int().min(0).max(100).optional(),
-    basketProfitAmount: z.number().min(0).max(10_000_000).optional(),
   })
   .strict();
 
@@ -57,7 +52,7 @@ export function normalizeBotSwitches(raw: unknown): BotSwitches {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
   const source = raw as Record<string, unknown>;
   for (const [key] of BOT_TOGGLES) if (typeof source[key] === "boolean") result[key] = source[key] as boolean;
-  for (const key of ["ordersPerSignal", "basketProfitAmount"] as const) {
+  for (const key of ["ordersPerSignal"] as const) {
     const value = Number(source[key]);
     if (Number.isFinite(value) && value >= 0) result[key] = value;
   }
