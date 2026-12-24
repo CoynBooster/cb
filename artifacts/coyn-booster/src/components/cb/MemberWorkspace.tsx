@@ -2070,7 +2070,7 @@ export function MemberWorkspace({
                     <p className="mt-2 text-xs leading-5 text-zinc-400">
                       {billing.plan.tier === "pro"
                         ? "Unlimited Coyn Booster sessions with no 5-hour cooldown."
-                        : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) reset automatically every ${billing.controls.freeTrialCooldownHours}h. Upgrade anytime below — charged in ZAR via Paystack.`}
+                        : `100 Free Trial credits (${billing.controls.freeTrialMinutes}m cumulative runtime) reset automatically every ${billing.controls.freeTrialCooldownHours}h. Upgrade anytime below — charged in ZAR via Paystack. Stripe payments are coming soon.`}
                     </p>
                     {billing.plan.tier === "free" && billing.plan.trialCooldownUntil && (
                       <p className="mt-2 inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 font-mono text-xs font-bold text-amber-200">
