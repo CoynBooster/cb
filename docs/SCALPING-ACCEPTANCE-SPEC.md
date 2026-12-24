@@ -20,9 +20,20 @@ Gold XAUUSD, NASDAQ CFDs, and Bitcoin BTCUSD; exact broker symbols/contracts dis
 4. Reversal — VWAP bands, Bollinger fade, RSI(2), Z-score, range fade.
 5. Volume profile — POC, value-area high/low, high/low-volume nodes, untouched POC,80% rule. OTC tick-volume is an estimate; no implied exchange-wide liquidity or aggressor data.
 6. Price action — engulfing, pin bar, break/retest, structure break, support/resistance, round numbers.
-7. Liquidity/SMC — liquidity sweep, equal highs/lows, fair-value gaps, order blocks, change of character. Define pivots/confirmation without future-bar leakage or repainting.
+7. Liquidity/SMC — liquidity sweep, equal highs/lows, fair-value gaps, **owner-requested M1 inverted fair-value gap (IFVG) retest candidate**, order blocks, change of character. Define pivots/confirmation without future-bar leakage or repainting.
 8. Volatility/timing — ATR expansion/compression, sessions/hour-of-day, Bitcoin weekends.
 9. Fast ticks — tick speed/imbalance/micro-breakouts. Define available actual data (quote direction is not true trade aggressor imbalance).
+
+### Requested M1 IFVG candidate — research only, not active execution
+
+The owner specifically requested entries around inverted fair-value gaps on M1. Treat this as a versioned Stage 2 strategy candidate; it is not currently validated or approved for demo execution.
+
+1. Detect a three-consecutive-**completed**-M1-candle FVG with explicit bullish/bearish boundaries. An ordinary FVG is not an IFVG.
+2. Mark a bullish FVG inverted bearish only after a completed M1 candle closes through its full lower boundary; mark a bearish FVG inverted bullish only after a completed candle closes through its full upper boundary. The break candle cannot also qualify as the later retest.
+3. A candidate entry may occur only on a later retest from the inverted side, using an explicit rejection/confirmation rule and a market order. Use the defined M5 context as confluence; test its incremental value rather than silently treating an unvalidated filter as proven.
+4. Specify and freeze minimum gap size, maximum age, price source (bid/ask), retest tolerance, confirmation, invalidation, stop, and duplicate-signal rules before holdout evaluation. Do not invent universal thresholds or tune against the final holdout.
+5. Test long and short cases, spread/commission/slippage, gaps, stale/missing bars, overlapping/expired gaps, same-bar ambiguity, and no-lookahead behavior. Compare IFVG alone and with M5 confluence, then report per-symbol results and ablations.
+6. A failed or unproven candidate remains WAIT/NO TRADE. Do not route it to the demo executor until the strategy-stage evidence passes the existing acceptance gates and the owner approves that stage.
 
 Do not implement vague labels as hidden guessed rules. Resolve missing thresholds in a reviewable version. Test alone, remove rules without out-of-sample incremental benefit. Keep failed trials/parameter search budget, not only winning reports.
 
