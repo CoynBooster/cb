@@ -350,7 +350,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-white">Spread filter</h4>
-                    <p className="text-[10px] text-zinc-400">Pause entries above these spread thresholds.</p>
+                    <p className="text-[10px] text-zinc-400">Pause entries when the spread is too large compared with the stop loss.</p>
                   </div>
                   <button
                     type="button"
@@ -363,13 +363,29 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 </div>
                 <p className="text-[10px] text-amber-200/80">OFF ignores spread completely. Other filters have their own switches below.</p>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Max spread (% of stop-loss distance)
+                  <input
+                    type="number"
+                    min="5"
+                    max="20"
+                    step="1"
+                    disabled={!policy.spreadFilterEnabled}
+                    value={policy.switches.spreadMaxStopPercent}
+                    onChange={(e) => setPolicy((p) => ({ ...p, switches: { ...p.switches, spreadMaxStopPercent: Math.max(5, Math.min(20, Number(e.target.value) || 12)) } }))}
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                  />
+                </label>
+                <p className="text-[10px] text-zinc-400">
+                  Works for every symbol and price format. Fixed points below apply only when "Also use a fixed spread ceiling in points" is ON.
+                </p>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
                   Gold, forex &amp; indices (points)
                   <input
                     type="number"
                     min="1"
                     max="10000"
                     step="1"
-                    disabled={!policy.spreadFilterEnabled}
+                    disabled={!policy.spreadFilterEnabled || !policy.switches.spreadPointsCeiling}
                     value={policy.maxSpreadPoints}
                     onChange={(e) => setPolicy((p) => ({ ...p, maxSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
@@ -382,7 +398,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     min="1"
                     max="10000"
                     step="1"
-                    disabled={!policy.spreadFilterEnabled}
+                    disabled={!policy.spreadFilterEnabled || !policy.switches.spreadPointsCeiling}
                     value={policy.maxCryptoSpreadPoints}
                     onChange={(e) => setPolicy((p) => ({ ...p, maxCryptoSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"

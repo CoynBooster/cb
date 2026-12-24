@@ -44,7 +44,7 @@ import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
   effectiveRiskLimitAmount,
-  effectiveSpreadLimitPoints,
+  entrySpreadLimitPoints,
   getTradePolicy,
   type TradePolicy,
 } from "./execution-mode.server";
@@ -114,6 +114,22 @@ function computeEma(values: number[], period: number): number {
     ema = values[i] * k + ema * (1 - k);
   }
   return ema;
+}
+
+/** Smallest stop-loss distance the robot will place: wide enough for spread, M1 noise and broker stop rules. */
+export function minimumStopDistance(spreadPrice: number, atr: number, spec: { point: number; stopsLevel: number }): number {
+  return Math.max(spreadPrice * 5, atr * 2.0, spec.point * Math.max(spec.stopsLevel + 250, 550));
+}
+
+/**
+ * Risk budget for ONE order: the remaining basket budget shared across the planned orders, never more
+ * than the risk mode's per-trade cap. The pre-trade check enforces the same cap, so a lot sized here is
+ * never rejected there for being too big.
+ */
+export function perOrderRiskBudget(remainingBasketBudget: number, tickets: number, equity: number, maxRiskPerTradePct: number): number {
+  const perTradeCap = Math.max(1, equity) * maxRiskPerTradePct;
+  const shared = remainingBasketBudget / Math.max(1, Math.floor(tickets));
+  return Math.max(0, Math.min(shared, perTradeCap));
 }
 
 export interface SignalDecision {
@@ -976,7 +992,7 @@ async function runSingleTickwireCycle(
     // 5. Regime Gatekeeper (Admin session, spread and volatility switches)
     const regime = evaluateMarketRegime({
       spreadPoints,
-      maxSpreadPoints: effectiveSpreadLimitPoints(tradePolicy, sym),
+      maxSpreadPoints: entrySpreadLimitPoints(tradePolicy, sym, minimumStopDistance(spreadPrice, atr, spec), spec.point),
       atr,
       baselineAtr,
       adx,
@@ -1160,7 +1176,7 @@ async function runSingleTickwireCycle(
       ? best.ask
       : best.bid
     : latestBar.close;
-  const minSlDist = Math.max(spreadPrice * 5, atr * 2.0, spec.point * Math.max(spec.stopsLevel + 250, 550));
+  const minSlDist = minimumStopDistance(spreadPrice, atr, spec);
   const zoneBuffer = Math.max(spreadPrice * 2, atr * 0.4, spec.point * 120);
   let slDist = minSlDist;
   if (zoneInvalidationPrice !== null && Number.isFinite(zoneInvalidationPrice)) {
@@ -1282,8 +1298,13 @@ async function runSingleTickwireCycle(
 
   // Auto sizing receives only the remaining portfolio budget. Fixed lots are never
   // silently changed: the same verified stop-risk math rejects a lot that exceeds it.
+  // The pre-trade check caps every single order at the risk mode's per-trade limit (0.5% of equity in
+  // Low-Risk mode, 1% in basket mode). Size against that cap here so orders are not rejected after sizing.
+  const perTradeCapPct = RISK_MODE_POLICIES[riskMode].maxRiskPerTradePct;
+  const perTradeCapAmount = Math.max(1, acct.equity) * perTradeCapPct;
+  const orderRiskBudget = perOrderRiskBudget(remainingRiskBudget, targetTickets, acct.equity, perTradeCapPct);
   const accountRiskBase = Math.min(acct.balance, acct.equity);
-  const sizingRiskPercent = accountRiskBase > 0 ? (remainingRiskBudget / accountRiskBase) * 100 : Number.NaN;
+  const sizingRiskPercent = accountRiskBase > 0 ? ((orderRiskBudget * targetTickets) / accountRiskBase) * 100 : Number.NaN;
   let chosenLot = session.pairConfig?.[chosenSymbol]?.lot ?? session.pairLots?.[chosenSymbol] ?? spec.minVolume;
   let sizingNote = "";
   if (session.pairConfig?.[chosenSymbol]?.auto) {
@@ -1303,7 +1324,19 @@ async function runSingleTickwireCycle(
       volumeStep: spec.volumeStep,
     });
     sizingNote = ` ${auto.note}`;
-    if (auto.lot === null) return blockEntry(auto.note);
+    if (auto.lot === null) {
+      const minLotRisk = estimateStopRiskAmount({
+        stopDistance: actualStopDistance,
+        tickSize: chosenTickSize,
+        tickValue: stopTickValue,
+        volumePerOrder: spec.minVolume,
+        tickets: 1,
+      });
+      const detail = minLotRisk !== null
+        ? ` The minimum ${spec.minVolume} lot would risk ${acct.currency} ${minLotRisk.toFixed(2)} at the stop; the per-order limit is ${acct.currency} ${orderRiskBudget.toFixed(2)}.`
+        : "";
+      return blockEntry(`${auto.note}${detail}`);
+    }
     chosenLot = auto.lot;
   }
   const lotProblem = brokerLotProblem(chosenLot, spec.minVolume, spec.maxVolume, spec.volumeStep);
@@ -1326,6 +1359,11 @@ async function runSingleTickwireCycle(
   });
   if (plannedBasketRisk === null || perOrderRisk === null) {
     return blockEntry("planned stop-risk calculation failed; no order was sent.");
+  }
+  if (perOrderRisk > perTradeCapAmount + 0.01) {
+    return blockEntry(
+      `${roundedVolume} lot risks ${acct.currency} ${perOrderRisk.toFixed(2)} at the stop loss (${actualStopDistance.toFixed(spec.digits)} away), above the per-trade safety limit of ${acct.currency} ${perTradeCapAmount.toFixed(2)} (${(perTradeCapPct * 100).toFixed(1)}% of equity). Use Auto Lot, a smaller lot, or a larger demo balance.`,
+    );
   }
   if (existingStopRisk + plannedBasketRisk > activeRiskBudget + 0.01) {
     return blockEntry(
