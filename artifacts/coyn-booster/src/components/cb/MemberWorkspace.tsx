@@ -2,6 +2,7 @@ import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
+import { TickwireAccounts } from "./TickwireAccounts";
 import { brokerLotProblem, normalizeBrokerMinimumLot } from "../../lib/normalize-broker-lot";
 import {
   type BabyPipsSessionId,
@@ -692,6 +693,7 @@ export function MemberWorkspace({
   const workerOnline = workerConnection.online;
   const tickwireReady = Boolean(ownerAccess && tickwireEngine?.config?.autonomousExecutionReady);
   const isConnected = connected || workerOnline || tickwireReady;
+  const ownerUsesTickwire = Boolean(ownerAccess && !preview && tickwireEngine?.config?.accountBindingConfigured);
   const botRunning = ownerAccess
     ? Boolean(tickwireEngine?.session?.running)
     : scanSessionActive(workerState?.scanSession,workerOnline,workerState?.serverTimeMs === undefined ? clock : workerState.serverTimeMs + monotonicNow - (workerRequest.current ?? monotonicNow));
@@ -1183,8 +1185,10 @@ export function MemberWorkspace({
                   </p>
                 </div>
 
+                {/* Owner: the selected Tickwire account and its live stream replace the old account card. */}
+                {ownerAccess && !preview && <TickwireAccounts userId={user.id} />}
                 {/* Status Bar */}
-                <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-black/55 px-4 py-3">
+                {!ownerUsesTickwire && <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-black/55 px-4 py-3">
                   <div className="flex items-center gap-2">
                     <span
                       className={`h-2.5 w-2.5 rounded-full ${
@@ -1200,9 +1204,9 @@ export function MemberWorkspace({
                   <span className="font-mono text-[11px] text-zinc-400">
                     {isRealServer ? "Real" : "Demo"}
                   </span>
-                </div>
+                </div>}
 
-                {(w || account.accountNumber) && !switchingAccount && <section aria-label="Trading account summary" className="mt-4 rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5">
+                {!ownerUsesTickwire && (w || account.accountNumber) && !switchingAccount && <section aria-label="Trading account summary" className="mt-4 rounded-2xl border border-white/10 bg-[#101014] p-4 sm:p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -1226,7 +1230,7 @@ export function MemberWorkspace({
                   </dl>
                 </section>}
                 {/* Saved accounts do not repeatedly ask for broker credentials. */}
-                {(!(w || account.accountNumber) || switchingAccount) && <form onSubmit={handlePasswordVerification} className="mt-4 space-y-3">
+                {!ownerUsesTickwire && (!(w || account.accountNumber) || switchingAccount) && <form onSubmit={handlePasswordVerification} className="mt-4 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
                       Broker

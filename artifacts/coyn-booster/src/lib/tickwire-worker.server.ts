@@ -43,6 +43,8 @@ import {
   getTradePolicy,
   type TradePolicy,
 } from "./execution-mode.server";
+import { resolveTickwireEnv } from "./tickwire-accounts.server";
+import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
 import { brokerLotProblem } from "./normalize-broker-lot";
 
 export interface WorkerCycleResult {
@@ -621,11 +623,11 @@ async function runSingleTickwireCycle(
   const scanResults = await Promise.all(
     scanSymbols.map(async (sym): Promise<CandidateScan | null> => {
       const [candleRes, m5Res, m15Res, specRes, priceRes] = await Promise.all([
-        fetchDemoCandles(env, sym, "1m", 50, fetcher),
-        fetchDemoCandles(env, sym, "5m", 50, fetcher),
-        fetchDemoCandles(env, sym, "15m", 40, fetcher),
+        streamedCandles(env, sym, "1m", 50, fetcher),
+        streamedCandles(env, sym, "5m", 50, fetcher),
+        streamedCandles(env, sym, "15m", 40, fetcher),
         fetchDemoSymbolSpec(env, sym, fetcher),
-        fetchDemoCurrentPrice(env, sym, fetcher),
+        streamedPrice(env, sym, fetcher),
       ]);
       if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) return null;
 
@@ -1073,6 +1075,27 @@ async function runSingleTickwireCycle(
   };
 }
 
+/** Live WebSocket data when it is verified fresh; otherwise one REST read, which also seeds the stream history. */
+async function streamedCandles(
+  env: Record<string, string | undefined>,
+  symbol: string,
+  timeframe: StreamTimeframe,
+  limit: number,
+  fetcher: typeof fetch,
+) {
+  const stream = getTickwireStream(env.TICKWIRE_ACCOUNT_ID);
+  const live = stream?.candles(symbol, timeframe, limit);
+  if (live && live.length >= Math.min(limit, 18)) return { ok: true as const, candles: live };
+  const result = await fetchDemoCandles(env, symbol, timeframe, limit, fetcher);
+  if (result.ok) stream?.seed(symbol, timeframe, result.candles);
+  return result;
+}
+
+async function streamedPrice(env: Record<string, string | undefined>, symbol: string, fetcher: typeof fetch) {
+  const live = getTickwireStream(env.TICKWIRE_ACCOUNT_ID)?.price(symbol);
+  return live ? { ok: true as const, price: live } : fetchDemoCurrentPrice(env, symbol, fetcher);
+}
+
 function sessionsFromSwitches(switches: TradePolicy["switches"]): BabyPipsSessionId[] {
   return (
     [
@@ -1206,7 +1229,8 @@ export function ensureTickwireWorkerLoop(
     cycleInFlight = true;
     void pool
       .query(TICKWIRE_LEDGER_DDL)
-      .then(() => runTickwireWorkerCycle(pool, env, PROCESS_WORKER_ID))
+      // Re-read the selected account every cycle so a switch takes effect without a restart.
+      .then(async () => runTickwireWorkerCycle(pool, await resolveTickwireEnv(pool, env), PROCESS_WORKER_ID))
       .catch(() => {
         // Never crash the Render web server on transient Tickwire/DB errors
       })

@@ -40,6 +40,23 @@ import {
   updateTickwireSession,
 } from "./tickwire-ledger.server";
 import {
+  AccountError,
+  accountIdSchema,
+  activateWebhook,
+  addAccount,
+  listAccounts,
+  listWebhookEvents,
+  newAccountSchema,
+  processWebhookEvent,
+  publicWebhookUrl,
+  resolveTickwireEnv,
+  selectAccount,
+  setAccountDeployment,
+  TICKWIRE_ACCOUNTS_DDL,
+} from "./tickwire-accounts.server";
+import { ensureTickwireStream } from "./tickwire-stream.server";
+import type { SanitizedTickwireWebhookEvent } from "./tickwire-webhook.server";
+import {
   ensureTickwireWorkerLoop,
   getProcessWorkerId,
   runTickwireWorkerCycle,
@@ -106,6 +123,94 @@ async function ensureWebsiteSchema() {
   await schemaReady;
 }
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+let tickwireTables: Promise<unknown> | undefined;
+/** Schema changes take table locks, so run them once per process, not on every status poll. */
+function ensureTickwireTables() {
+  tickwireTables ??= database()
+    .query(TICKWIRE_ACCOUNTS_DDL)
+    .then(() => database().query(TICKWIRE_LEDGER_DDL))
+    .catch((error) => { tickwireTables = undefined; throw error; });
+  return tickwireTables;
+}
+
+async function selectedTickwireEnv() {
+  await ensureTickwireTables();
+  return resolveTickwireEnv(database(), process.env);
+}
+
+/** Keeps the single market-data socket pointed at the selected account. */
+async function superviseTickwireStream() {
+  const env = await selectedTickwireEnv();
+  let pairs: string[] = [];
+  if (env.TICKWIRE_ACCOUNT_ID && env.CB_TICKWIRE_EXPECTED_LOGIN && env.CB_TICKWIRE_EXPECTED_SERVER) {
+    pairs = Object.keys((await getTickwireSession(database(), "stream", env)).pairConfig ?? {});
+  }
+  return ensureTickwireStream(env, [...new Set(["XAUUSD", "BTCUSD", ...pairs])]);
+}
+
+let streamTimer: ReturnType<typeof setInterval> | undefined;
+function startTickwireStreamSupervisor() {
+  if (streamTimer) return;
+  const tick = () => void superviseTickwireStream().catch(() => {});
+  streamTimer = setInterval(tick, 5_000);
+  streamTimer.unref?.();
+  tick();
+}
+
+export async function handleTickwireWebhook(event: SanitizedTickwireWebhookEvent) {
+  await ensureTickwireTables();
+  return processWebhookEvent(database(), process.env, event);
+}
+
+async function tickwireAccountRoutes(request: Request, path: string, env: Record<string, string | undefined>, permanentOwner: boolean) {
+  const action = path.slice("/api/cb/owner/tickwire/".length);
+  try {
+    if (request.method === "GET" && action === "accounts") {
+      return json({ accounts: await listAccounts(database(), process.env), canManage: permanentOwner });
+    }
+    if (request.method === "GET" && action === "stream") {
+      startTickwireStreamSupervisor();
+      const stream = await superviseTickwireStream();
+      return json(stream?.snapshot() ?? { status: "disconnected", lastError: "Tickwire account or read-only key is not configured.", symbols: [] });
+    }
+    if (request.method === "GET" && action === "webhook") {
+      return json({
+        url: publicWebhookUrl(env),
+        secretConfigured: (env.TICKWIRE_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
+        events: await listWebhookEvents(database()),
+      });
+    }
+    if (request.method !== "POST") return json({ error: "Not found." }, 404);
+    if (!permanentOwner) return json({ error: "Only the top owner can change trading accounts or webhooks." }, 403);
+    const body = await request.json().catch(() => null);
+    if (action === "webhook") return json(await activateWebhook(process.env));
+    if (action === "accounts") {
+      const input = newAccountSchema.safeParse(body);
+      if (!input.success) return json({ error: "Enter the MT5 login number, password and exact server name." }, 400);
+      return json(await addAccount(process.env, input.data));
+    }
+    const input = z
+      .object({ accountId: accountIdSchema, confirmOpenPositions: z.boolean().optional() })
+      .strict()
+      .safeParse(body);
+    if (!input.success) return json({ error: "Choose an account." }, 400);
+    const { accountId, confirmOpenPositions } = input.data;
+    if (action === "select") {
+      await selectAccount(database(), process.env, accountId, confirmOpenPositions);
+      await superviseTickwireStream();
+      return json({ ok: true });
+    }
+    if (action === "connect" || action === "disconnect") {
+      await setAccountDeployment(database(), process.env, accountId, action === "connect" ? "deploy" : "undeploy", confirmOpenPositions);
+      return json({ ok: true });
+    }
+    return json({ error: "Not found." }, 404);
+  } catch (error) {
+    if (error instanceof AccountError) return json({ error: error.message, ...error.details }, error.status);
+    throw error;
+  }
+}
 const ticketSchema = z.object({ subject: z.string().trim().min(5).max(120), message: z.string().trim().min(15).max(4000) }).strict();
 
 export async function siteApi(request: Request): Promise<Response> {
@@ -193,28 +298,32 @@ export async function siteApi(request: Request): Promise<Response> {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
       await ensureWebsiteSchema();
+      const twEnv = path.startsWith("/api/cb/owner/tickwire") ? await selectedTickwireEnv() : process.env;
+      if (path.startsWith("/api/cb/owner/tickwire/")) {
+        return await tickwireAccountRoutes(request, path, twEnv, permanentOwner);
+      }
       if (path === "/api/cb/owner/tickwire-status" && request.method === "GET") {
-        const status = await checkTickwireReadOnly(process.env);
+        const status = await checkTickwireReadOnly(twEnv);
         return json(status, status.state === "blocked" ? 502 : 200);
       }
       if (path === "/api/cb/owner/tickwire-engine" && request.method === "GET") {
-        const baseConfig = getTickwireExecutionConfigStatus(process.env);
+        const baseConfig = getTickwireExecutionConfigStatus(twEnv);
         if (!baseConfig.accountBindingConfigured) {
           return json({ config: baseConfig, session: null, lease: null, intents: [], events: [] });
         }
         await database().query(TICKWIRE_LEDGER_DDL);
-        const session = await getTickwireSession(database(), owner);
+        const session = await getTickwireSession(database(), owner, twEnv);
         const since = session.statsResetAt ?? null;
         const [lease, intents, events, certificates, closedResult] = await Promise.all([
-          getTickwireLease(database()),
-          listTickwireIntents(database(), owner, 25),
-          listTickwireEvents(database(), owner, 40, process.env, since),
-          listTargetCertificates(database(), true, process.env, since),
+          getTickwireLease(database(), twEnv),
+          listTickwireIntents(database(), owner, 25, twEnv),
+          listTickwireEvents(database(), owner, 40, twEnv, since),
+          listTargetCertificates(database(), true, twEnv, since),
           session.sessionStartedAt
-            ? fetchClosedSessionResult(process.env, session.sessionStartedAt, Date.now()).catch(() => null)
+            ? fetchClosedSessionResult(twEnv, session.sessionStartedAt, Date.now()).catch(() => null)
             : Promise.resolve(null),
         ]);
-        const config = getTickwireExecutionConfigStatus(process.env, session);
+        const config = getTickwireExecutionConfigStatus(twEnv, session);
         if (session.running && config.autonomousExecutionReady) {
           ensureTickwireWorkerLoop(database(), process.env);
         }
@@ -266,9 +375,9 @@ export async function siteApi(request: Request): Promise<Response> {
           return json({ ok: false, error: "Invalid symbol" }, 400);
         }
         const [specRes, priceRes, recRes] = await Promise.all([
-          fetchDemoSymbolSpec(process.env, sym),
-          fetchDemoCurrentPrice(process.env, sym),
-          reconcileDemoAccount(process.env),
+          fetchDemoSymbolSpec(twEnv, sym),
+          fetchDemoCurrentPrice(twEnv, sym),
+          reconcileDemoAccount(twEnv),
         ]);
         const fallbackContractSize = sym.toUpperCase().startsWith("XAU")
           ? 100
@@ -312,26 +421,26 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/tickwire-engine/close-all" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        const flatten = await flattenAllDemoPositions(process.env, `manual-closeall-${Date.now()}`, fetch, true);
+        const flatten = await flattenAllDemoPositions(twEnv, `manual-closeall-${Date.now()}`, fetch, true);
         const msg = `Close All Trades requested: ${flatten.message}`;
-        await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg);
+        await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg, undefined, twEnv);
         const saved = await updateTickwireSession(database(), owner, () => ({
           lastSignalSummary: msg,
           lastReason: msg,
-        }));
+        }), twEnv);
         return json({ ok: flatten.ok, message: flatten.message, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const cfg = getTickwireExecutionConfigStatus(process.env);
+        const cfg = getTickwireExecutionConfigStatus(twEnv);
         const symbol =
           typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
             ? body.symbol.trim()
             : cfg.symbols[0] || "XAUUSD";
-        const result = await runBrokerDemoAcceptanceTest(process.env, database(), owner, symbol);
-        const session = await getTickwireSession(database(), owner);
-        const nextConfig = getTickwireExecutionConfigStatus(process.env, session);
+        const result = await runBrokerDemoAcceptanceTest(twEnv, database(), owner, symbol);
+        const session = await getTickwireSession(database(), owner, twEnv);
+        const nextConfig = getTickwireExecutionConfigStatus(twEnv, session);
         if (!result.ok) {
           return json({ error: result.message, errorCode: result.errorCode, steps: result.steps, session, config: nextConfig }, 409);
         }
@@ -339,8 +448,8 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/tickwire-engine/start" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        const current = await getTickwireSession(database(), owner);
-        const cfg = getTickwireExecutionConfigStatus(process.env, current);
+        const current = await getTickwireSession(database(), owner, twEnv);
+        const cfg = getTickwireExecutionConfigStatus(twEnv, current);
         if (current.running) {
           return json({ error: "The bot is already running. Stop it before starting a new session.", errorCode: "SESSION_RUNNING" }, 409);
         }
@@ -351,12 +460,12 @@ export async function siteApi(request: Request): Promise<Response> {
           }, 409);
         }
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const reconciled = await reconcileDemoAccount(process.env);
+        const reconciled = await reconcileDemoAccount(twEnv);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
         }
         if (current.killSwitchActive || current.unknownReconcileRequired || current.dailyLockedUntilUtcDay) {
-          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length);
+          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv);
           if (!cleared.ok) {
             return json({ error: cleared.message, errorCode: "KILL_SWITCH_ACTIVE" }, 409);
           }
@@ -422,7 +531,7 @@ export async function siteApi(request: Request): Promise<Response> {
               errorCode: "SYMBOL_NOT_ENABLED",
             }, 409);
           }
-          const spec = await fetchDemoSymbolSpec(process.env, sym);
+          const spec = await fetchDemoSymbolSpec(twEnv, sym);
           if (!spec.ok) {
             return json({
               error: `Could not verify the broker's volume rules for ${sym}. The bot was not started.`,
@@ -496,20 +605,20 @@ export async function siteApi(request: Request): Promise<Response> {
           protectedProfitFloor: 0,
           lastReconciledAt: new Date().toISOString(),
           lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
-        }));
-        await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!);
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
         ensureTickwireWorkerLoop(database(), process.env);
-        const firstCycle = await runTickwireWorkerCycle(database(), process.env, getProcessWorkerId()).catch((err) => ({
+        const firstCycle = await runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch((err) => ({
           status: "NO_SIGNAL" as const,
           summary: err instanceof Error ? err.message : "Initial cycle scheduled.",
         }));
-        const lease = await getTickwireLease(database());
+        const lease = await getTickwireLease(database(), twEnv);
         return json({ session: saved, lease, firstCycle, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const current = await getTickwireSession(database(), owner);
+        const current = await getTickwireSession(database(), owner, twEnv);
         if (
           current.running &&
           (Object.prototype.hasOwnProperty.call(body, "pairConfig") || Object.prototype.hasOwnProperty.call(body, "pairLots"))
@@ -606,12 +715,12 @@ export async function siteApi(request: Request): Promise<Response> {
           timezone,
           trade24Hours,
           enabledSessions,
-        }));
+        }), twEnv);
         return json({ ok: true, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/reset-stats" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        const reset = await resetTickwireStats(database(), owner);
+        const reset = await resetTickwireStats(database(), owner, twEnv);
         if (!reset.ok) {
           return json({ error: "Stop the bot before resetting stats.", errorCode: "SESSION_RUNNING", session: reset.session }, 409);
         }
@@ -619,41 +728,41 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/tickwire-engine/stop" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        stopTickwireWorkerLoop(database(), process.env);
+        stopTickwireWorkerLoop(database(), twEnv);
         const saved = await updateTickwireSession(database(), owner, () => ({
           running: false,
           lastReason: "Tickwire demo worker stopped. No new entries will be placed.",
-        }));
-        await recordTickwireEvent(database(), owner, "owner", "WORKER_STOPPED", saved.lastReason!);
-        const lease = await getTickwireLease(database());
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "WORKER_STOPPED", saved.lastReason!, undefined, twEnv);
+        const lease = await getTickwireLease(database(), twEnv);
         return json({ session: saved, lease });
       }
       if (path === "/api/cb/owner/tickwire-engine/flatten" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        stopTickwireWorkerLoop(database(), process.env);
-        const current = await getTickwireSession(database(), owner);
-        const cfg = getTickwireExecutionConfigStatus(process.env, current);
+        stopTickwireWorkerLoop(database(), twEnv);
+        const current = await getTickwireSession(database(), owner, twEnv);
+        const cfg = getTickwireExecutionConfigStatus(twEnv, current);
         if (!cfg.tradingKeyConfigured) {
           const message = "Tickwire entries stopped locally, but TICKWIRE_TRADING_API_KEY is not configured. Manage open positions in MT5.";
           const saved = await updateTickwireSession(database(), owner, () => ({
             running: false, killSwitchActive: true, lastReason: message,
-          }));
-          await recordTickwireEvent(database(), owner, "owner", "FLATTEN_UNAVAILABLE", message);
+          }), twEnv);
+          await recordTickwireEvent(database(), owner, "owner", "FLATTEN_UNAVAILABLE", message, undefined, twEnv);
           return json({ error: message, errorCode: "TRADING_KEY_MISSING", session: saved }, 409);
         }
-        const flatten = await flattenAllDemoPositions(process.env, String(Date.now()), fetch, true);
+        const flatten = await flattenAllDemoPositions(twEnv, String(Date.now()), fetch, true);
         const saved = await updateTickwireSession(database(), owner, () => ({
           running: false,
           killSwitchActive: true,
           unknownReconcileRequired: !flatten.ok,
           lastReason: flatten.message,
-        }));
-        await recordTickwireEvent(database(), owner, "owner", flatten.ok ? "FLATTEN_VERIFIED" : "FLATTEN_INCOMPLETE", flatten.message);
-        const lease = await getTickwireLease(database());
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", flatten.ok ? "FLATTEN_VERIFIED" : "FLATTEN_INCOMPLETE", flatten.message, undefined, twEnv);
+        const lease = await getTickwireLease(database(), twEnv);
         return json({ ok: flatten.ok, flatten, session: saved, lease }, flatten.ok ? 200 : 502);
       }
       if (path === "/api/cb/owner/tickwire-engine/reconcile" && request.method === "POST") {
-        const reconciled = await reconcileDemoAccount(process.env);
+        const reconciled = await reconcileDemoAccount(twEnv);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
         }
@@ -661,21 +770,21 @@ export async function siteApi(request: Request): Promise<Response> {
         const saved = await updateTickwireSession(database(), owner, () => ({
           lastReconciledAt: new Date().toISOString(),
           lastReason: reconciled.message,
-        }));
-        await recordTickwireEvent(database(), owner, "owner", "RECONCILE", reconciled.message);
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "RECONCILE", reconciled.message, undefined, twEnv);
         return json({ session: saved, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
       }
       if (path === "/api/cb/owner/tickwire-engine/reset-kill-switch" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        const reconciled = await reconcileDemoAccount(process.env);
+        const reconciled = await reconcileDemoAccount(twEnv);
         if (!reconciled.ok) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
         }
-        const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length);
+        const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv);
         if (!cleared.ok) {
           return json({ error: cleared.message, session: cleared.session }, 409);
         }
-        await recordTickwireEvent(database(), owner, "owner", "KILL_SWITCH_RESET", cleared.message);
+        await recordTickwireEvent(database(), owner, "owner", "KILL_SWITCH_RESET", cleared.message, undefined, twEnv);
         return json({ ok: true, session: cleared.session, message: cleared.message });
       }
       if (path === "/api/cb/owner/vps" || path.startsWith("/api/cb/owner/vps/")) return await vpsOwner(request, database(), owner, permanentOwner);
@@ -998,8 +1107,10 @@ if (
         // Admin switches must exist before a resumed worker reads them.
         await ensureWebsiteSchema();
         await database().query(TICKWIRE_LEDGER_DDL);
-        const session = await getTickwireSession(database(), "boot");
-        const cfg = getTickwireExecutionConfigStatus(process.env, session);
+        startTickwireStreamSupervisor();
+        const env = await selectedTickwireEnv();
+        const session = await getTickwireSession(database(), "boot", env);
+        const cfg = getTickwireExecutionConfigStatus(env, session);
         if (session.running && cfg.autonomousExecutionReady) {
           ensureTickwireWorkerLoop(database(), process.env);
         }
