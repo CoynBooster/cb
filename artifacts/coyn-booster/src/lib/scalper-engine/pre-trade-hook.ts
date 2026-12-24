@@ -53,8 +53,6 @@ export interface PreTradeCheckInput {
   killSwitchActive: boolean;
   /** Admin order limit. Infinity when the limit is OFF. Defaults to the risk-mode cap. */
   maxOpenPositions?: number;
-  /** false only when the Admin risk limit is OFF. Stop loss and order validity are always enforced. */
-  enforceRiskCaps?: boolean;
 }
 
 export interface PreTradeHookResult {
@@ -131,7 +129,7 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
     };
   }
 
-  const maxPositions = input.maxOpenPositions ?? policy.maxConcurrentPositions;
+  const maxPositions = Math.min(input.maxOpenPositions ?? policy.maxConcurrentPositions, policy.maxConcurrentPositions);
   if (input.openPositionCount >= maxPositions) {
     return {
       decision: "hold",
@@ -159,8 +157,7 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
 
   const equity = Math.max(1, input.vault.floatingEquity);
   const maxTradeRiskUsd = equity * policy.maxRiskPerTradePct;
-  const enforceRisk = input.enforceRiskCaps !== false;
-  if (enforceRisk && (!Number.isFinite(input.estimatedTradeRiskUsd) || input.estimatedTradeRiskUsd > maxTradeRiskUsd + 0.01)) {
+  if (!Number.isFinite(input.estimatedTradeRiskUsd) || input.estimatedTradeRiskUsd < 0 || input.estimatedTradeRiskUsd > maxTradeRiskUsd + 0.01) {
     return {
       decision: "deny",
       code: "PER_TRADE_RISK_EXCEEDED",
@@ -169,7 +166,7 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
   }
 
   const maxBasketLossUsd = equity * policy.maxBasketLossPct;
-  if (enforceRisk && input.currentBasketFloatingLossUsd >= maxBasketLossUsd) {
+  if (!Number.isFinite(input.currentBasketFloatingLossUsd) || input.currentBasketFloatingLossUsd < 0 || input.currentBasketFloatingLossUsd >= maxBasketLossUsd) {
     return {
       decision: "deny",
       code: "BASKET_MAX_LOSS_REACHED",

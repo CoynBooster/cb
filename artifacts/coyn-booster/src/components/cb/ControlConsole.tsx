@@ -417,13 +417,13 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF removes the bot's order cap. Your broker's margin and volume rules still apply.</p>
+                <p className="text-[10px] text-amber-200/80">OFF removes this Admin cap only. The hard risk-mode open-position ceiling (up to 6) and broker, margin, and stop-loss checks remain.</p>
               </section>
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-white">Risk limit</h4>
-                    <p className="text-[10px] text-zinc-400">Soft basket-loss cap as equity percentage.</p>
+                    <p className="text-[10px] text-zinc-400">Configurable stop-risk budget for new orders.</p>
                   </div>
                   <button
                     type="button"
@@ -435,7 +435,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   </button>
                 </div>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
-                  Maximum basket loss (% of equity; hard ceiling 2%)
+                  Maximum stop-risk budget (% of session starting balance)
                   <input
                     type="number"
                     min="0.1"
@@ -447,14 +447,14 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                  <p className="text-[10px] text-amber-200/80">OFF removes the per-basket loss cap. Broker margin and volume rules, duplicate protection, and a stop loss on every order remain enforced.</p>
+                  <p className="text-[10px] text-amber-200/80">OFF disables only this configurable budget. Hard per-trade and risk-mode basket limits, demo-only checks, broker rules, and Stop Loss remain enforced. Gaps or slippage can exceed thresholds.</p>
               </section>
             </div>
             <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
               <div>
                 <h4 className="text-xs font-bold text-white">Bot switches</h4>
                 <p className="text-[10px] text-zinc-400">
-                  Tap to turn on or off, then press Save. Always on: demo account only, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
+                  Tap to turn on or off, then press Save. Always on: demo account only, hard per-trade and basket risk limits, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
                 </p>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">

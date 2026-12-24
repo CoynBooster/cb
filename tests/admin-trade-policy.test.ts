@@ -9,7 +9,7 @@ import {
   tradePolicyPatchSchema,
   updateTradePolicy,
 } from "../artifacts/coyn-booster/src/lib/execution-mode.server";
-import { normalizeBrokerMinimumLot } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
+import { estimateStopRiskAmount, normalizeBrokerMinimumLot } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
 
 test("global order policy uses the configured cap and has no cap when switched off", () => {
   assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 2 }), 2);
@@ -45,6 +45,25 @@ test("broker minimum lot normalization follows the broker step and fails closed 
   assert.equal(normalizeBrokerMinimumLot(0.01, 0.01), 0.01);
   assert.equal(normalizeBrokerMinimumLot(0, 0.01), null);
   assert.equal(normalizeBrokerMinimumLot(0.01, Number.NaN), null);
+});
+
+test("fixed and auto lots can be checked against aggregate stop-risk budgets", () => {
+  const sixFixedLots = estimateStopRiskAmount({
+    stopDistance: 0.03,
+    tickSize: 0.01,
+    tickValue: 1,
+    volumePerOrder: 0.5,
+    tickets: 6,
+  });
+  assert.equal(sixFixedLots, 9);
+  assert.ok(sixFixedLots! > 6.39);
+  assert.equal(estimateStopRiskAmount({
+    stopDistance: 0.03,
+    tickSize: 0,
+    tickValue: 1,
+    volumePerOrder: 0.5,
+    tickets: 6,
+  }), null);
 });
 
 test("Admin switch settings persist as one global policy record", async () => {

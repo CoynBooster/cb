@@ -1635,7 +1635,7 @@ export function MemberWorkspace({
                     </div>
 
                     <p className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-[10px] text-zinc-400">
-                      Choose a lot for each pair. It is checked against your broker's minimum, step and maximum, and used exactly as set.
+                      Fixed lots are used as selected (within broker minimum, step and maximum) and are blocked if their verified stop risk exceeds the remaining account budget. Auto Lot sizes from balance, equity, free margin and remaining stop-risk budget.
                     </p>
 
                     <datalist id="cb-symbols-datalist">

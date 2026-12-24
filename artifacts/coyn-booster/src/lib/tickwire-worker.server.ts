@@ -36,6 +36,7 @@ import {
   evaluateProfitVault,
   type ProfitVaultState,
 } from "./scalper-engine/profit-vault";
+import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
 import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
 import { evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
 import { evaluateHtfBias } from "./scalper-engine/playbook-strategies";
@@ -49,7 +50,7 @@ import {
 } from "./execution-mode.server";
 import { resolveTickwireEnv } from "./tickwire-accounts.server";
 import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
-import { brokerLotProblem, computeAutoLot } from "./normalize-broker-lot";
+import { brokerLotProblem, computeAutoLot, estimateStopRiskAmount } from "./normalize-broker-lot";
 
 export interface WorkerCycleResult {
   status:
@@ -424,9 +425,19 @@ async function runSingleTickwireCycle(
   if (acct.currency.trim().toUpperCase() !== "USD") {
     entryPolicyBlockReason = `The shared USD break-even policy requires a USD account; this account reports ${acct.currency}.`;
   }
-  const globalOrderLimit = effectiveOrderLimit(tradePolicy);
+  const configuredOrderLimit = effectiveOrderLimit(tradePolicy);
+  const activeRiskMode = configuredOrderLimit > 1 ? "HIGH_RISK_BASKET" : session.riskMode;
+  const globalOrderLimit = Math.min(
+    configuredOrderLimit,
+    RISK_MODE_POLICIES[activeRiskMode].maxConcurrentPositions,
+  );
   const riskBaseEquity = session.startingBalance > 0 ? session.startingBalance : acct.equity;
   const configuredMaxRisk = effectiveRiskLimitAmount(tradePolicy, riskBaseEquity) ?? Number.POSITIVE_INFINITY;
+  const hardBasketRisk = Math.max(1, acct.equity) * RISK_MODE_POLICIES[activeRiskMode].maxBasketLossPct;
+  const activeBasketLossLimit = Math.min(
+    tradePolicy.riskLimitEnabled ? configuredMaxRisk : Number.POSITIVE_INFINITY,
+    hardBasketRisk,
+  );
   const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
   const floatingPnl = acct.equity - acct.balance;
   const realizedPnl = acct.balance - startingBalance;
@@ -604,12 +615,15 @@ async function runSingleTickwireCycle(
   const currentDayLossUsd = session.dailyLossUtcDay === utcDayNow ? Number(session.dailyRealizedLossUsd || 0) : 0;
   const basketLossNowUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
 
-  if (tradePolicy.riskLimitEnabled && reconciled.positions.length > 0 && basketLossNowUsd >= configuredMaxRisk) {
+  if (reconciled.positions.length > 0 && basketLossNowUsd >= activeBasketLossLimit) {
     const flatten = await flattenAllDemoPositions(env, `capclose-${Math.floor(nowMs / 1000)}`, fetcher, true);
     const nextDayLoss = Number((currentDayLossUsd + basketLossNowUsd).toFixed(2));
     const cooldownMins = Math.max(1, Math.min(120, Number(session.cooldownMinutes || 5)));
     const cooldownUntilIso = switches.cooldown ? new Date(nowMs + cooldownMins * 60_000).toISOString() : null;
-    const capMsg = `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)} >= ${configuredMaxRisk.toFixed(2)}). Closed losing basket (${flatten.message}). ${switches.cooldown ? `Cooling down for ${cooldownMins}m before resuming.` : "Cooldown is OFF."}`;
+    const capLabel = tradePolicy.riskLimitEnabled && configuredMaxRisk <= hardBasketRisk
+      ? "Admin risk budget"
+      : "hard risk-mode basket limit";
+    const capMsg = `${capLabel} reached (-${acct.currency} ${basketLossNowUsd.toFixed(2)} >= ${activeBasketLossLimit.toFixed(2)}). Closed losing basket (${flatten.message}). ${switches.cooldown ? `Cooling down for ${cooldownMins}m before resuming.` : "Cooldown is OFF."}`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -732,6 +746,7 @@ async function runSingleTickwireCycle(
     priceOk: boolean;
     bid: number;
     ask: number;
+    lossTickValue: number | null;
     regime: ReturnType<typeof evaluateMarketRegime>;
     signal: SignalDecision | null;
     zoneInvalidationPrice: number | null;
@@ -964,6 +979,10 @@ async function runSingleTickwireCycle(
         priceOk: priceRes.ok,
         bid: priceRes.ok ? priceRes.price.bid : candles[candles.length - 1].close,
         ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
+        lossTickValue:
+          valuationPriceRes.ok && typeof valuationPriceRes.price.lossTickValue === "number"
+            ? valuationPriceRes.price.lossTickValue
+            : null,
         regime,
         signal,
         zoneInvalidationPrice,
@@ -1081,6 +1100,7 @@ async function runSingleTickwireCycle(
   const orderOpenPrice = entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
+  const actualStopDistance = Math.abs(orderOpenPrice - stopLoss);
   // Re-verify operator did not press Stop while market data was loading
   const preSendSession = await getTickwireSession(pool, "worker", env);
   if (!preSendSession.running) {
@@ -1100,47 +1120,135 @@ async function runSingleTickwireCycle(
   const perSignal = switches.ordersPerSignal || (Number.isFinite(globalOrderLimit) ? globalOrderLimit : 1);
   const targetTickets = Math.max(1, Math.min(remainingSlots, elevatedVol ? 1 : perSignal));
   const allowBasket = globalOrderLimit > 1;
+  const riskMode = allowBasket ? "HIGH_RISK_BASKET" : session.riskMode;
+  const hardBasketRiskBudget = Math.max(1, acct.equity) * RISK_MODE_POLICIES[riskMode].maxBasketLossPct;
+  const activeRiskBudget = Math.min(
+    tradePolicy.riskLimitEnabled ? configuredMaxRisk : Number.POSITIVE_INFINITY,
+    hardBasketRiskBudget,
+  );
+  const chosenTickSize = spec.tickSize ?? Number.NaN;
+  const blockEntry = async (reason: string): Promise<WorkerCycleResult> => {
+    const summary = `Entry blocked for ${chosenSymbol}: ${reason}`;
+    await updateTickwireSession(pool, "worker", () => ({
+      lastCycleAt: new Date(nowMs).toISOString(),
+      lastSignalSummary: summary,
+      lastReason: summary,
+    }), env);
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "ORDER_BLOCKED", summary };
+  };
 
-  // A fixed per-pair lot is used as-is. It is never silently raised or lowered to fit the broker.
-  // Auto lot is sized from the account at the moment of entry.
+  if (reconciled.pendingOrderCount > 0) {
+    return blockEntry("pending orders have unverified stop-risk exposure; reconcile or cancel them before adding orders.");
+  }
+  if (best.lossTickValue === null || !Number.isFinite(best.lossTickValue) || best.lossTickValue <= 0 || !Number.isFinite(chosenTickSize) || chosenTickSize <= 0) {
+    return blockEntry("verified broker tick value and tick size are required to calculate stop-loss risk.");
+  }
+  const stopTickValue = best.lossTickValue;
+
+  // Measure the risk of every existing position at its broker stop before allocating more risk.
+  let existingStopRisk = 0;
+  const stopRiskSpecs = new Map<string, typeof spec>([[chosenSymbol, spec]]);
+  const stopRiskTickValues = new Map<string, number>([[chosenSymbol, stopTickValue]]);
+  for (const position of reconciled.positions) {
+    if (position.stopLoss === null || !Number.isFinite(position.stopLoss) || position.stopLoss <= 0) {
+      return blockEntry(`open position #${position.id} has no verified stop loss; no additional order was sent.`);
+    }
+    const adverseStopDistance = position.type === "POSITION_TYPE_BUY"
+      ? Math.max(0, position.openPrice - position.stopLoss)
+      : Math.max(0, position.stopLoss - position.openPrice);
+    if (adverseStopDistance <= 0) continue;
+
+    let riskSpec = stopRiskSpecs.get(position.symbol);
+    if (!riskSpec) {
+      const specResult = await fetchDemoSymbolSpec(env, position.symbol, fetcher);
+      if (!specResult.ok || !specResult.spec.tickSize || !Number.isFinite(specResult.spec.tickSize)) {
+        return blockEntry(`broker tick size for existing ${position.symbol} exposure is unavailable.`);
+      }
+      riskSpec = specResult.spec;
+      stopRiskSpecs.set(position.symbol, riskSpec);
+    }
+    let tickValue = stopRiskTickValues.get(position.symbol);
+    if (tickValue === undefined) {
+      const quoteResult = await fetchDemoCurrentPrice(env, position.symbol, fetcher);
+      if (!quoteResult.ok || !Number.isFinite(quoteResult.price.lossTickValue) || (quoteResult.price.lossTickValue ?? 0) <= 0) {
+        return blockEntry(`broker loss tick value for existing ${position.symbol} exposure is unavailable.`);
+      }
+      tickValue = quoteResult.price.lossTickValue!;
+      stopRiskTickValues.set(position.symbol, tickValue);
+    }
+    const positionRisk = estimateStopRiskAmount({
+      stopDistance: adverseStopDistance,
+      tickSize: riskSpec.tickSize!,
+      tickValue,
+      volumePerOrder: position.volume,
+      tickets: 1,
+    });
+    if (positionRisk === null) {
+      return blockEntry(`stop-risk data for existing ${position.symbol} position #${position.id} is invalid.`);
+    }
+    existingStopRisk += positionRisk;
+  }
+
+  const remainingRiskBudget = activeRiskBudget - existingStopRisk;
+  if (!Number.isFinite(remainingRiskBudget) || remainingRiskBudget <= 0) {
+    return blockEntry(
+      `existing positions use the available ${acct.currency} ${activeRiskBudget.toFixed(2)} stop-risk budget; wait for risk to reduce before adding exposure.`,
+    );
+  }
+
+  // Auto sizing receives only the remaining portfolio budget. Fixed lots are never
+  // silently changed: the same verified stop-risk math rejects a lot that exceeds it.
+  const accountRiskBase = Math.min(acct.balance, acct.equity);
+  const sizingRiskPercent = accountRiskBase > 0 ? (remainingRiskBudget / accountRiskBase) * 100 : Number.NaN;
   let chosenLot = session.pairConfig?.[chosenSymbol]?.lot ?? session.pairLots?.[chosenSymbol] ?? spec.minVolume;
   let sizingNote = "";
   if (session.pairConfig?.[chosenSymbol]?.auto) {
-    const quote = await fetchDemoCurrentPrice(env, chosenSymbol, fetcher);
     const auto = computeAutoLot({
       balance: acct.balance,
       equity: acct.equity,
       freeMargin: acct.freeMargin,
       leverage: typeof acct.leverage === "number" && acct.leverage > 0 ? acct.leverage : Number.NaN,
-      riskPercent: tradePolicy.riskLimitEnabled ? tradePolicy.riskLimitPercent : 1,
+      riskPercent: sizingRiskPercent,
       tickets: targetTickets,
-      stopDistance: slDist,
+      stopDistance: actualStopDistance,
       price: orderOpenPrice,
-      tickSize: spec.tickSize ?? Number.NaN,
-      tickValue: (quote.ok ? quote.price.lossTickValue : undefined) ?? Number.NaN,
+      tickSize: chosenTickSize,
+      tickValue: stopTickValue,
       minVolume: spec.minVolume,
       maxVolume: spec.maxVolume,
       volumeStep: spec.volumeStep,
     });
     sizingNote = ` ${auto.note}`;
-    if (auto.lot === null) {
-      const summary = `Skipped ${chosenSymbol}: ${auto.note}`;
-      await updateTickwireSession(pool, "worker", () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }), env);
-      await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
-      return { status: "ORDER_BLOCKED", summary };
-    }
+    if (auto.lot === null) return blockEntry(auto.note);
     chosenLot = auto.lot;
   }
   const lotProblem = brokerLotProblem(chosenLot, spec.minVolume, spec.maxVolume, spec.volumeStep);
-  if (lotProblem) {
-    const summary = `Skipped ${chosenSymbol}: ${lotProblem}`;
-    await updateTickwireSession(pool, "worker", () => ({ lastSignalSummary: summary }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
-    return { status: "ORDER_BLOCKED", summary };
-  }
+  if (lotProblem) return blockEntry(lotProblem);
   const stepDecimals = Math.min(8, (String(spec.volumeStep).split(".")[1] || "").length);
-  const reducedLot = Math.max(spec.minVolume, Math.floor((chosenLot * 0.75) / spec.volumeStep + 1e-9) * spec.volumeStep);
-  const roundedVolume = Number((elevatedVol ? reducedLot : chosenLot).toFixed(stepDecimals));
+  const roundedVolume = Number(chosenLot.toFixed(stepDecimals));
+  const plannedBasketRisk = estimateStopRiskAmount({
+    stopDistance: actualStopDistance,
+    tickSize: chosenTickSize,
+    tickValue: stopTickValue,
+    volumePerOrder: roundedVolume,
+    tickets: targetTickets,
+  });
+  const perOrderRisk = estimateStopRiskAmount({
+    stopDistance: actualStopDistance,
+    tickSize: chosenTickSize,
+    tickValue: stopTickValue,
+    volumePerOrder: roundedVolume,
+    tickets: 1,
+  });
+  if (plannedBasketRisk === null || perOrderRisk === null) {
+    return blockEntry("planned stop-risk calculation failed; no order was sent.");
+  }
+  if (existingStopRisk + plannedBasketRisk > activeRiskBudget + 0.01) {
+    return blockEntry(
+      `${targetTickets} order(s) at ${roundedVolume} lot would put estimated stop risk at ${acct.currency} ${(existingStopRisk + plannedBasketRisk).toFixed(2)}, above the available ${acct.currency} ${activeRiskBudget.toFixed(2)} budget. Lower the fixed lot/order count or use Auto Lot.`,
+    );
+  }
 
   const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
   let submittedCount = 0;
@@ -1183,18 +1291,17 @@ async function runSingleTickwireCycle(
         comment: "COYN BOOSTER 1.0",
         accepted: true,
         preTrade: {
-          riskMode: allowBasket ? "HIGH_RISK_BASKET" : session.riskMode,
+          riskMode,
           vault: vaultEval,
           regime,
           openPositionCount: openOrders + submittedCount,
           maxOpenPositions: globalOrderLimit,
-          enforceRiskCaps: tradePolicy.riskLimitEnabled,
           baseLotSize: roundedVolume,
           requestedLotSize: roundedVolume,
           proposedStopLossPrice: stopLoss,
           entryPrice: orderOpenPrice,
           side: signal.side,
-          estimatedTradeRiskUsd: Math.max(0.01, acct.balance * 0.004),
+          estimatedTradeRiskUsd: perOrderRisk,
           currentBasketFloatingLossUsd: basketFloatingLossUsd,
           killSwitchActive: session.killSwitchActive,
         },

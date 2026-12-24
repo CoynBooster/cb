@@ -22,6 +22,25 @@ export function brokerLotProblem(lot: number, minVolume: number, maxVolume: numb
   return null;
 }
 
+/** Estimates the price-risk at the initial stop for one or more broker-valid orders. */
+export function estimateStopRiskAmount(input: {
+  stopDistance: number;
+  tickSize: number;
+  tickValue: number;
+  volumePerOrder: number;
+  tickets: number;
+}): number | null {
+  const { stopDistance, tickSize, tickValue, volumePerOrder, tickets } = input;
+  if (
+    ![stopDistance, tickSize, tickValue, volumePerOrder, tickets].every((value) => Number.isFinite(value) && value > 0) ||
+    !Number.isInteger(tickets)
+  ) {
+    return null;
+  }
+  const risk = (stopDistance / tickSize) * tickValue * volumePerOrder * tickets;
+  return Number.isFinite(risk) && risk >= 0 ? risk : null;
+}
+
 export interface AutoLotInput {
   balance: number;
   equity: number;
