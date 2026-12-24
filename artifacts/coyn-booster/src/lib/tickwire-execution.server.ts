@@ -605,6 +605,16 @@ export async function fetchClosedSessionResult(
 ): Promise<ClosedSessionResult | null> {
   const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return null;
+  const deals = await fetchHistoryDeals(verified, sinceIso, nowMs, fetcher);
+  return deals ? summarizeClosedDeals(deals) : null;
+}
+
+async function fetchHistoryDeals(
+  verified: { baseUrl: string; apiKey: string },
+  sinceIso: string,
+  nowMs: number,
+  fetcher: typeof fetch,
+): Promise<unknown[] | null> {
   const range = [sinceIso, new Date(nowMs + 60_000).toISOString()].map(encodeURIComponent).join("/");
   const deals: unknown[] = [];
   for (let page = 0; page < 20; page++) {
@@ -615,9 +625,23 @@ export async function fetchClosedSessionResult(
     );
     if (!res.ok || !Array.isArray(res.body)) return null;
     deals.push(...res.body);
-    if (res.body.length < 1000) return summarizeClosedDeals(deals);
+    if (res.body.length < 1000) return deals;
   }
   return null;
+}
+
+/** Raw broker deals for the performance view. Null when history cannot be read completely. */
+export async function fetchDemoDealHistory(
+  env: Env,
+  sinceIso: string,
+  nowMs: number,
+  fetcher: typeof fetch = fetch,
+): Promise<{ deals: unknown[]; currency: string } | null> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return null;
+  const deals = await fetchHistoryDeals(verified, sinceIso, nowMs, fetcher);
+  if (!deals) return null;
+  return { deals, currency: verified.account.currency || "USD" };
 }
 
 export async function fetchDemoSymbolSpec(
