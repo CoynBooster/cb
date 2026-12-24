@@ -53,18 +53,22 @@ export const Route = createFileRoute("/api/tickwire-webhook")({
           );
         }
 
-        const expectedAccount = process.env.TICKWIRE_ACCOUNT_ID?.trim();
-        if (expectedAccount && event.accountId && event.accountId !== expectedAccount) {
+        // A 2xx is returned only after the event is stored; otherwise Tickwire retries for 72 hours.
+        try {
+          const { handleTickwireWebhook } = await import("@/lib/site-api.server");
+          const result = await handleTickwireWebhook(event);
+          console.info("Tickwire webhook", event.eventType, event.eventId, result.duplicate ? "duplicate" : "processed");
           return Response.json(
-            { ok: false, errorCode: "ACCOUNT_MISMATCH" },
-            { status: 403, headers: { "cache-control": "no-store" } },
+            { ok: true, duplicate: result.duplicate },
+            { status: 200, headers: { "cache-control": "no-store" } },
+          );
+        } catch {
+          console.error("Tickwire webhook not stored", event.eventType, event.eventId);
+          return Response.json(
+            { ok: false, errorCode: "STORAGE_UNAVAILABLE" },
+            { status: 503, headers: { "cache-control": "no-store" } },
           );
         }
-
-        return Response.json(
-          { ok: true, event },
-          { status: 200, headers: { "cache-control": "no-store" } },
-        );
       },
     },
   },
