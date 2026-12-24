@@ -10,7 +10,7 @@ The owner says the current robot is not doing what they need and wants Copilot t
 
 - Treat the two owner-supplied legacy text specifications as **examples of desired trading style and order management only**. Their entry/exit logic is not the current bot’s specification.
 - In particular, the owner explicitly rejected the old pending buy-stop/sell-stop straddle and wants **market execution**. Do not copy its pending-order chasing, grid, or pyramiding. Do not add to a losing position.
-- Prefer trades aligned with a defined M5 trend and M1 entry timing. Explore liquidity sweeps, confirmed highs/lows, rejection, and opposing liquidity targets only as deterministic, testable rules. Specify pivot confirmation and avoid repainting or future-bar data.
+- Prefer trades aligned with a defined M5 trend and M1 entry timing. The owner specifically requests M1 **inverted fair-value gap (IFVG)** entries alongside liquidity sweeps, confirmed highs/lows, rejection, and opposing liquidity targets. Define these as deterministic, testable rules; specify pivot confirmation and avoid repainting or future-bar data. The exact M1 IFVG candidate and test requirements are in `docs/SCALPING-ACCEPTANCE-SPEC.md`.
 - Keep the service available to scan when it is authorized and healthy; do not force trades just to appear active. Respect broker sessions, rate limits, spread/cost checks, stale feeds, disconnections, and account authorization. Measure the real worker-to-broker latency; do not label a web/polling system institutional HFT or promise a fill speed.
 - Use plain status and event messages so the owner can tell why the robot is waiting, entering, modifying a stop, closing, or pausing.
 
@@ -72,7 +72,7 @@ The original uploaded files are under ignored `attached_assets/` and are not ava
 2. Report the actual current execution path and enumerate every close/pause/stop path in code, with the reason recorded or missing. Distinguish source behavior from verified broker behavior.
 3. Fix observability and mismatched/ambiguous Admin wording first, without weakening authorization or hard protections.
 4. Implement requested position-management settings only in the approved demo path: first-observed net-positive/dollar close choices, same-symbol basket target, fixed TP, dollar break-even, dollar loss boundary, broker-valid sizing, and exact event reasons. Add unit tests for each setting, adverse paths, partial/unknown results, and restart recovery.
-5. Keep strategy research deterministic and cost-aware. Define and test trend/liquidity entry rules on chronological out-of-sample data; do not activate unaccepted rules in the demo executor.
+5. Keep strategy research deterministic and cost-aware. Define and test the M1 IFVG, trend, and liquidity entry rules on chronological out-of-sample data; do not activate unaccepted rules in the demo executor.
 6. Fix certificate instrument attribution using verified history. Test BTC, NASDAQ, gold, multi-symbol, and unknown-history cases.
 7. For Tickwire, verify endpoint and signature contract against the provider’s current documentation and add safe failure diagnostics; never expose secrets.
 8. Run the relevant test suites and report what remains unverified externally. Make a focused pull request with the code and tests. Do not merge or deploy without the owner’s authorization.

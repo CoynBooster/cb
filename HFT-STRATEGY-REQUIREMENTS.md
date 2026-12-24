@@ -24,6 +24,7 @@ Required modules:
 | Trend | Reviewed M5 context with M1 timing; define alignment/invalidation explicitly | EMA9/21 condition only inside original M1 research |
 | Breakout | Defined range/liquidity break, valid close/tick rule, false-break protection | Prior 10-bar closed-M1 breakout research |
 | Pullback | Defined trend, retracement zone, confirmation and failure condition | Not implemented as a validated executable strategy |
+| M1 IFVG | Confirmed three-candle FVG, full close-through inversion, later retest and rejection; M5 context evaluated separately | Owner-requested research candidate; not validated or active |
 | Scalping | Short-hold entries/exits with explicit transaction-cost edge requirements | Research candidate only; no accepted live execution |
 | Fast AI analysis | Fresh features with optional independent interpreters; WAIT on disagreement/staleness | Legacy scanner adapters, no trade model connected |
 | M1/M5 execution | Parameterized, separately tested aggregation/timing; one signal identity per setup | M1 research only; M5 execution/coordination unfinished |
@@ -33,6 +34,8 @@ Current original candidate (`workers/mt5-monitor/demo_scalper.py`): at least 60 
 ## Entry requirements
 
 Require manually activated account-bound demo session; correct terminal identity/mode, healthy current feed, permitted broker symbol/session and fresh feature/model snapshot. Every condition must cite a versioned rule and observation. Spread/volatility filters must use actual bid/ask, ATR/defined volatility units and a reviewed threshold appropriate to the symbol—not a guessed universal number. Unknown commission/news/calendar freshness fails according to explicit policy, never fabricated 'safe'. Repeated same setup must not create another command. No random, forced or marketing-driven entries.
+
+The owner requested a one-minute inverted fair-value gap (IFVG) candidate. Its research definition and no-lookahead tests are recorded in [the acceptance specification](docs/SCALPING-ACCEPTANCE-SPEC.md). Do not treat an ordinary un-inverted FVG as an IFVG, guess missing thresholds, or activate the candidate before its strategy-stage review and owner approval.
 
 ## Sizing and risk
 
