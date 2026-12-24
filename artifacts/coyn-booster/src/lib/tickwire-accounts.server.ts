@@ -298,16 +298,38 @@ export async function activateWebhook(env: Env, fetcher: typeof fetch = fetch) {
   const existing = await call(env, "manage", "/v1/webhooks", fetcher);
   const hooks: any[] = Array.isArray(existing.body) ? existing.body : existing.body?.data;
   if (!ok(existing.status) || !Array.isArray(hooks)) throw new AccountError(`Tickwire did not list webhooks (HTTP ${existing.status}).`, 502);
-  const found = hooks.find((hook) => hook.url === url);
+  const matches = hooks.filter((hook) => hook.url === url);
   const step = (path: string, body?: unknown) =>
     call(env, "manage", path, fetcher, { method: "POST", body, idempotencyKey: `cb-hook-${randomUUID()}` });
-  const res = found
-    ? await step(`/v1/webhooks/${encodeURIComponent(found.id)}/rotate-secret`, { secret, overlapHours: 0 })
-    : await step("/v1/webhooks", { url, secret });
-  if (!ok(res.status)) throw new AccountError(`Tickwire did not accept the webhook (HTTP ${res.status}).`, 502);
-  if (found) await step(`/v1/webhooks/${encodeURIComponent(found.id)}/enable`);
-  // The provider response contains the secret, so only the URL is returned.
-  return { url, updated: Boolean(found) };
+  // The provider's error text, never our secret.
+  const fail = (res: { status: number; body: any }, what: string) => {
+    const reason = [res.body?.code, res.body?.message].filter((v) => typeof v === "string").join(": ").split(secret).join("•••").slice(0, 200);
+    return new AccountError(`Tickwire did not ${what} (HTTP ${res.status}). ${reason}`, 502);
+  };
+  if (matches.length === 0) {
+    const created = await step("/v1/webhooks", { url, secret });
+    if (!ok(created.status)) throw fail(created, "accept the webhook");
+    return { url, updated: false };
+  }
+  // An endpoint made in the Tickwire dashboard may already use this secret: then nothing needs changing.
+  for (const hook of matches) {
+    const revealed = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/reveal-secret`);
+    if (ok(revealed.status) && [revealed.body?.secret, revealed.body?.standardSecret].includes(secret)) {
+      if (hook.active === false) {
+        const enabled = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/enable`);
+        if (!ok(enabled.status)) throw fail(enabled, "re-enable the webhook");
+      }
+      return { url, updated: false };
+    }
+  }
+  const first = encodeURIComponent(matches[0].id);
+  const rotated = await step(`/v1/webhooks/${first}/rotate-secret`, { secret, overlapHours: 0 });
+  if (!ok(rotated.status)) {
+    throw fail(rotated, "change the secret. In Render, set TICKWIRE_WEBHOOK_SECRET to the secret Tickwire shows for this endpoint");
+  }
+  await step(`/v1/webhooks/${first}/enable`);
+  // The provider responses contain the secret, so only the URL is returned.
+  return { url, updated: true };
 }
 
 /** Safe to repeat: the event id de-duplicates retries, and a failed run is processed again. */

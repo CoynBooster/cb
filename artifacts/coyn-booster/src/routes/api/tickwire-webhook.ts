@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  noteRejectedWebhook,
   sanitizeTickwireWebhookPayload,
   verifyTickwireWebhookSignature,
 } from "@/lib/tickwire-webhook.server";
@@ -28,6 +29,8 @@ export const Route = createFileRoute("/api/tickwire-webhook")({
         );
 
         if (!check.ok) {
+          // Only signed attempts are noted, so random visitors do not show up as failed deliveries.
+          if (signature) noteRejectedWebhook(check.code);
           const status = check.code === "WEBHOOK_SECRET_MISSING" ? 503 : 401;
           return Response.json(
             { ok: false, errorCode: check.code },

@@ -25,6 +25,7 @@ type Stream = {
 type Webhook = {
   url: string | null;
   secretConfigured: boolean;
+  lastRejected?: { code: string; at: string } | null;
   events: { type: string; summary: string; deliveries: number; processed: boolean; receivedAt: string }[];
 };
 
@@ -230,6 +231,13 @@ export function TickwireAccounts({ userId }: { userId: string }) {
         <div className="mt-3 space-y-2 text-[11px] text-zinc-300">
           <p className="break-all font-mono">{webhook?.url ?? "Open your live Render website to see the webhook address."}</p>
           <p>Signing secret on server: {webhook?.secretConfigured ? "set" : "missing"}</p>
+          {webhook?.lastRejected && (
+            <p className="text-amber-200">
+              A signed delivery was rejected at {new Date(webhook.lastRejected.at).toLocaleString()} ({webhook.lastRejected.code}).
+              {webhook.lastRejected.code === "SIGNATURE_INVALID" ? " The secret in Render differs from the one Tickwire used." : ""}
+            </p>
+          )}
+          <button type="button" className={button} onClick={() => void loadWebhook()}>Refresh events</button>
           {canManage && (
             <button
               type="button"
@@ -240,7 +248,7 @@ export function TickwireAccounts({ userId }: { userId: string }) {
                 setNotice("");
                 try {
                   await api("webhook", {});
-                  setNotice("Webhook registered with Tickwire. Send a test event from Tickwire to confirm delivery.");
+                  setNotice("Webhook is set up with Tickwire. Send a test event from Tickwire, then press Refresh events.");
                 } catch (error) {
                   setNotice((error as Error).message);
                 } finally {

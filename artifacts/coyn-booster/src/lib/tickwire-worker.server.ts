@@ -45,7 +45,7 @@ import {
 } from "./execution-mode.server";
 import { resolveTickwireEnv } from "./tickwire-accounts.server";
 import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
-import { brokerLotProblem } from "./normalize-broker-lot";
+import { brokerLotProblem, computeAutoLot } from "./normalize-broker-lot";
 
 export interface WorkerCycleResult {
   status:
@@ -605,7 +605,7 @@ async function runSingleTickwireCycle(
   type CandidateScan = {
     symbol: string;
     candles: TickwireCandle[];
-    spec: { minVolume: number; maxVolume: number; volumeStep: number; digits: number; point: number; stopsLevel: number };
+    spec: { minVolume: number; maxVolume: number; volumeStep: number; digits: number; point: number; stopsLevel: number; tickSize?: number };
     atr: number;
     adx: number;
     spreadPrice: number;
@@ -925,20 +925,6 @@ async function runSingleTickwireCycle(
     : entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
-  // The owner's chosen per-pair lot is used as-is. It is never silently raised or lowered to fit the broker.
-  const chosenLot = session.pairConfig?.[chosenSymbol]?.lot ?? session.pairLots?.[chosenSymbol] ?? spec.minVolume;
-  const lotProblem = brokerLotProblem(chosenLot, spec.minVolume, spec.maxVolume, spec.volumeStep);
-  if (lotProblem) {
-    const summary = `Skipped ${chosenSymbol}: ${lotProblem}`;
-    await updateTickwireSession(pool, "worker", () => ({ lastSignalSummary: summary }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
-    return { status: "ORDER_BLOCKED", summary };
-  }
-  const elevatedVol = switches.volatilitySizing && spreadPrice > atr * 0.35;
-  const stepDecimals = Math.min(8, (String(spec.volumeStep).split(".")[1] || "").length);
-  const reducedLot = Math.max(spec.minVolume, Math.floor((chosenLot * 0.75) / spec.volumeStep + 1e-9) * spec.volumeStep);
-  const roundedVolume = Number((elevatedVol ? reducedLot : chosenLot).toFixed(stepDecimals));
-
   // Re-verify operator did not press Stop while market data was loading
   const preSendSession = await getTickwireSession(pool, "worker", env);
   if (!preSendSession.running) {
@@ -946,6 +932,7 @@ async function runSingleTickwireCycle(
     return { status: "IDLE", summary: "Stopped by operator before order dispatch." };
   }
 
+  const elevatedVol = switches.volatilitySizing && spreadPrice > atr * 0.35;
   // Open and pending orders both count toward the Admin order limit.
   const openOrders = reconciled.positions.length + reconciled.pendingOrderCount;
   const remainingSlots = globalOrderLimit - openOrders;
@@ -957,6 +944,47 @@ async function runSingleTickwireCycle(
   const perSignal = switches.ordersPerSignal || (Number.isFinite(globalOrderLimit) ? globalOrderLimit : 1);
   const targetTickets = Math.max(1, Math.min(remainingSlots, elevatedVol ? 1 : perSignal));
   const allowBasket = globalOrderLimit > 1;
+
+  // A fixed per-pair lot is used as-is. It is never silently raised or lowered to fit the broker.
+  // Auto lot is sized from the account at the moment of entry.
+  let chosenLot = session.pairConfig?.[chosenSymbol]?.lot ?? session.pairLots?.[chosenSymbol] ?? spec.minVolume;
+  let sizingNote = "";
+  if (session.pairConfig?.[chosenSymbol]?.auto) {
+    const quote = await fetchDemoCurrentPrice(env, chosenSymbol, fetcher);
+    const auto = computeAutoLot({
+      balance: acct.balance,
+      equity: acct.equity,
+      freeMargin: acct.freeMargin,
+      leverage: acct.leverage || 100,
+      riskPercent: tradePolicy.riskLimitEnabled ? tradePolicy.riskLimitPercent : 1,
+      tickets: targetTickets,
+      stopDistance: slDist,
+      price: orderOpenPrice,
+      tickSize: spec.tickSize ?? Number.NaN,
+      tickValue: (quote.ok ? quote.price.lossTickValue : undefined) ?? Number.NaN,
+      minVolume: spec.minVolume,
+      maxVolume: spec.maxVolume,
+      volumeStep: spec.volumeStep,
+    });
+    sizingNote = ` ${auto.note}`;
+    if (auto.lot === null) {
+      const summary = `Skipped ${chosenSymbol}: ${auto.note}`;
+      await updateTickwireSession(pool, "worker", () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }), env);
+      await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+      return { status: "ORDER_BLOCKED", summary };
+    }
+    chosenLot = auto.lot;
+  }
+  const lotProblem = brokerLotProblem(chosenLot, spec.minVolume, spec.maxVolume, spec.volumeStep);
+  if (lotProblem) {
+    const summary = `Skipped ${chosenSymbol}: ${lotProblem}`;
+    await updateTickwireSession(pool, "worker", () => ({ lastSignalSummary: summary }), env);
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "ORDER_BLOCKED", summary };
+  }
+  const stepDecimals = Math.min(8, (String(spec.volumeStep).split(".")[1] || "").length);
+  const reducedLot = Math.max(spec.minVolume, Math.floor((chosenLot * 0.75) / spec.volumeStep + 1e-9) * spec.volumeStep);
+  const roundedVolume = Number((elevatedVol ? reducedLot : chosenLot).toFixed(stepDecimals));
 
   const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
   let submittedCount = 0;
@@ -1041,7 +1069,7 @@ async function runSingleTickwireCycle(
 
   const outcome = lastOutcome!;
   const basketTag = submittedCount > 1 ? ` [${submittedCount}x basket]` : "";
-  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}`;
+  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}${sizingNote}`;
 
   await updateTickwireSession(
     pool,

@@ -68,6 +68,8 @@ export type PairTradeConfig = {
   lot: number;
   orders: number;
   enabled: boolean;
+  /** Size each order from balance, equity and free margin instead of the fixed lot. */
+  auto?: boolean;
 };
 
 export type TickwireSessionRow = {

@@ -362,7 +362,7 @@ export function MemberWorkspace({
     } catch {}
     return { XAUUSD: 0.01 };
   });
-  const [pairConfig, setPairConfig] = useState<Record<string, { lot: number; orders: number; enabled: boolean }>>(() => {
+  const [pairConfig, setPairConfig] = useState<Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }>>(() => {
     try {
       const saved = window.localStorage.getItem(`cb-pair-cfg-v1:${user.id}`);
       if (saved) {
@@ -377,6 +377,7 @@ export function MemberWorkspace({
   const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; maxVolume: number; volumeStep: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
   const [pairDraftLot, setPairDraftLot] = useState<string>("");
+  const [pairDraftAuto, setPairDraftAuto] = useState(false);
   const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number | null; volumeStep: number | null; loading: boolean; error?: string } | null>(null);
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
@@ -836,8 +837,22 @@ export function MemberWorkspace({
     void Promise.all(symbols.map((sym) => detectBrokerMinLot(sym)));
   }, [detectBrokerMinLot, ownerAccess, pairConfig, preview]);
 
+  /** Turns the Admin trading-hours filter off. The running bot reads it on its next check. */
+  async function tradeAllHours() {
+    try {
+      const r = await memberFetch(api("/owner/trade-policy"), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ switches: { sessionFilter: false } }),
+      });
+      setWorkerNotice(r.ok ? "Trading hours filter is off. The bot checks again within seconds." : "Could not change trading hours. Try it in Admin.");
+    } catch {
+      setWorkerNotice("Could not change trading hours. Try it in Admin.");
+    }
+  }
+
   const persistPairConfig = useCallback(
-    (nextCfg: Record<string, { lot: number; orders: number; enabled: boolean }>) => {
+    (nextCfg: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }>) => {
       setPairConfig(nextCfg);
       const nextLots: Record<string, number> = {};
       for (const [k, v] of Object.entries(nextCfg)) nextLots[k] = v.lot;
@@ -1317,7 +1332,7 @@ export function MemberWorkspace({
                       <div className="grid gap-1 text-[11px] font-semibold text-zinc-300">
                         <span>Lot sizing</span>
                         <span className="flex h-11 items-center rounded-xl border border-white/15 bg-black/80 px-3 text-sm font-semibold text-emerald-200">
-                          Automatic · broker minimum
+                          Set for each pair below
                         </span>
                       </div>
                     ) : (
@@ -1498,7 +1513,11 @@ export function MemberWorkspace({
                                 : `Broker minimum lot detected: ${detectedSpec.minVolume}`}
                           </p>
                         )}
-                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                        <label className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
+                          <input type="checkbox" checked={pairDraftAuto} onChange={(e) => setPairDraftAuto(e.target.checked)} />
+                          Auto lot (sized from balance, equity and free margin)
+                        </label>
+                        <label className={`grid gap-1 text-[10px] font-semibold text-zinc-300 ${pairDraftAuto ? "hidden" : ""}`}>
                           Lot size (leave empty for the broker minimum)
                           <input
                             type="number"
@@ -1520,7 +1539,7 @@ export function MemberWorkspace({
                             if (!sym) return;
                             const spec = await detectBrokerMinLot(sym);
                             if (!spec) return;
-                            const chosen = pairDraftLot.trim()
+                            const chosen = !pairDraftAuto && pairDraftLot.trim()
                               ? Number(pairDraftLot)
                               : normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
                             const problem = brokerLotProblem(chosen ?? 0, spec.minVolume, spec.maxVolume, spec.volumeStep);
@@ -1528,7 +1547,7 @@ export function MemberWorkspace({
                               setWorkerNotice(`${sym} was not added. ${problem ?? "The broker lot step is invalid."}`);
                               return;
                             }
-                            persistPairConfig({ ...pairConfig, [sym]: { lot: chosen, orders: 1, enabled: true } });
+                            persistPairConfig({ ...pairConfig, [sym]: { lot: chosen, orders: 1, enabled: true, ...(pairDraftAuto ? { auto: true } : {}) } });
                             setPairDraftLot("");
                             setPairDraftSymbol("");
                             setDetectedSpec(null);
@@ -1561,7 +1580,18 @@ export function MemberWorkspace({
                                 ? `Min ${pairSpecs[pairName].minVolume}`
                                 : "Checked at Start"}
                             </span>
+                            <button
+                              type="button"
+                              aria-pressed={Boolean(cfg.auto)}
+                              aria-label={`Auto lot for ${pairName}`}
+                              disabled={botRunning}
+                              onClick={() => persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, auto: !cfg.auto } })}
+                              className={`h-8 rounded-lg border px-2 text-[10px] font-bold disabled:opacity-55 ${cfg.auto ? "border-emerald-500/60 bg-emerald-600/25 text-emerald-200" : "border-white/15 bg-black/80 text-zinc-300"}`}
+                            >
+                              Auto {cfg.auto ? "ON" : "OFF"}
+                            </button>
                             <input
+                              hidden={Boolean(cfg.auto)}
                               key={`${pairName}-${cfg.lot}`}
                               type="number"
                               min="0"
@@ -1700,6 +1730,14 @@ export function MemberWorkspace({
                   <p className="mt-3 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-[11px] text-zinc-400">
                     Trading hours and protections follow the switches in Admin.
                   </p>
+                  {ownerAccess && botRunning && tickwireEngine?.session?.lastSignalSummary?.includes("Enabled sessions:") && (
+                    <div className="mt-3 space-y-2 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-[11px] text-amber-100">
+                      <p>Waiting, not trading: it is outside your chosen trading hours.</p>
+                      <button type="button" className="cw-primary h-10 w-full rounded-xl text-xs font-bold" disabled={workerBusy} onClick={() => void tradeAllHours()}>
+                        Trade 24 hours
+                      </button>
+                    </div>
+                  )}
 
                   <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs" role="status">
                     <span className="font-semibold text-zinc-300">Trailing Protection</span>

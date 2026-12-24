@@ -89,3 +89,11 @@ export function sanitizeTickwireWebhookPayload(
     receivedAt: new Date().toISOString(),
   };
 }
+
+let lastRejected: { code: string; at: string } | null = null;
+export function noteRejectedWebhook(code: string): void {
+  lastRejected = { code, at: new Date().toISOString() };
+}
+export function lastRejectedWebhook() {
+  return lastRejected;
+}

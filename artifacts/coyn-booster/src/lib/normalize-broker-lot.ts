@@ -21,3 +21,45 @@ export function brokerLotProblem(lot: number, minVolume: number, maxVolume: numb
   if (Math.abs(steps - Math.round(steps)) > 1e-6) return `Lot ${lot} must be in steps of ${volumeStep}.`;
   return null;
 }
+
+export interface AutoLotInput {
+  balance: number;
+  equity: number;
+  freeMargin: number;
+  leverage: number;
+  /** Share of the account (percent) that all orders of one entry may lose at their stop loss. */
+  riskPercent: number;
+  tickets: number;
+  stopDistance: number;
+  price: number;
+  tickSize: number;
+  /** Account-currency loss of one lot for one tick. */
+  tickValue: number;
+  minVolume: number;
+  maxVolume: number;
+  volumeStep: number;
+}
+
+/**
+ * Sizes each order so the stop losses together cost about riskPercent of the account and
+ * new margin stays under 30% of free margin. Falls back to the broker minimum for small accounts.
+ */
+export function computeAutoLot(input: AutoLotInput): { lot: number; note: string } | { lot: null; note: string } {
+  const { balance, equity, freeMargin, leverage, riskPercent, tickets, stopDistance, price, tickSize, tickValue, minVolume, maxVolume, volumeStep } = input;
+  const positive = [balance, equity, leverage, riskPercent, stopDistance, price, tickSize, tickValue, minVolume, maxVolume, volumeStep];
+  if (!positive.every((n) => Number.isFinite(n) && n > 0) || !Number.isFinite(freeMargin)) {
+    return { lot: null, note: "Auto lot could not read the account or symbol values." };
+  }
+  const orders = Math.max(1, Math.floor(tickets));
+  const lossPerLot = (stopDistance / tickSize) * tickValue;
+  const marginPerLot = ((price / tickSize) * tickValue) / leverage;
+  const byRisk = (Math.min(balance, equity) * (riskPercent / 100)) / orders / lossPerLot;
+  const byMargin = (Math.max(0, freeMargin) * 0.3) / orders / marginPerLot;
+  if (byMargin < minVolume) return { lot: null, note: "Free margin is too low for the broker minimum lot." };
+  const decimals = Math.min(8, (String(volumeStep).split(".")[1] || "").length);
+  const stepped = Number((Math.floor(Math.min(byRisk, byMargin, maxVolume) / volumeStep + 1e-9) * volumeStep).toFixed(decimals));
+  if (stepped < minVolume) {
+    return { lot: minVolume, note: `Auto lot ${minVolume} (broker minimum; its stop loss is above your ${riskPercent}% risk amount).` };
+  }
+  return { lot: stepped, note: `Auto lot ${stepped}.` };
+}
