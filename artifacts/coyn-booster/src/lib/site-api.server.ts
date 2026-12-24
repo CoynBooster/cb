@@ -56,6 +56,7 @@ import {
 } from "./tickwire-accounts.server";
 import { ensureTickwireStream } from "./tickwire-stream.server";
 import type { SanitizedTickwireWebhookEvent } from "./tickwire-webhook.server";
+import { lastRejectedWebhook } from "./tickwire-webhook.server";
 import {
   ensureTickwireWorkerLoop,
   getProcessWorkerId,
@@ -179,6 +180,7 @@ async function tickwireAccountRoutes(request: Request, path: string, env: Record
         url: publicWebhookUrl(env),
         secretConfigured: (env.TICKWIRE_WEBHOOK_SECRET?.trim().length ?? 0) >= 16,
         events: await listWebhookEvents(database()),
+        lastRejected: lastRejectedWebhook(),
       });
     }
     if (request.method !== "POST") return json({ error: "Not found." }, 404);
@@ -478,27 +480,28 @@ export async function siteApi(request: Request): Promise<Response> {
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
             const n = Number(v);
-            if (validSym(sym) && Number.isFinite(n) && n >= 0.001 && n <= 500) {
+            if (validSym(sym) && Number.isFinite(n) && n >= 0.001) {
               out[sym] = Number(n.toFixed(4));
             }
           }
           return Object.keys(out).length > 0 ? out : undefined;
         };
-        const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean }> | undefined => {
+        const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> | undefined => {
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
           if (Object.keys(raw).length === 0) return {};
-          const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+          const out: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
             if (!validSym(sym) || !v || typeof v !== "object") continue;
             const obj = v as Record<string, unknown>;
             const lot = Number(obj.lot);
             const orders = Number(obj.orders);
-            if (Number.isFinite(lot) && lot >= 0.001 && lot <= 500) {
+            if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
                 orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
                 enabled: obj.enabled !== false,
+                ...(obj.auto === true ? { auto: true } : {}),
               };
             }
           }
@@ -519,10 +522,10 @@ export async function siteApi(request: Request): Promise<Response> {
         if (!Object.values(pairConfigSource).some((entry) => entry.enabled)) {
           return json({ error: "Enable at least one pair before starting.", errorCode: "NO_ACTIVE_PAIRS" }, 400);
         }
-        const verifiedPairConfig: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+        const verifiedPairConfig: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
         for (const [sym, entry] of Object.entries(pairConfigSource)) {
           if (entry.enabled === false) {
-            verifiedPairConfig[sym] = { lot: entry.lot, orders: 1, enabled: false };
+            verifiedPairConfig[sym] = { ...entry, orders: 1, enabled: false };
             continue;
           }
           if (!cfg.symbols.includes(sym) && !policy.switches.allowAnyBrokerSymbol) {
@@ -537,6 +540,11 @@ export async function siteApi(request: Request): Promise<Response> {
               error: `Could not verify the broker's volume rules for ${sym}. The bot was not started.`,
               errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
             }, 409);
+          }
+          if (entry.auto) {
+            // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
+            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: 1, enabled: true, auto: true };
+            continue;
           }
           const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
           if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
@@ -637,7 +645,7 @@ export async function siteApi(request: Request): Promise<Response> {
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
             const n = Number(v);
-            if (validSym(sym) && Number.isFinite(n) && n >= 0.001 && n <= 500) {
+            if (validSym(sym) && Number.isFinite(n) && n >= 0.001) {
               out[sym] = Number(n.toFixed(4));
             }
           }
@@ -675,17 +683,18 @@ export async function siteApi(request: Request): Promise<Response> {
           const raw = body.pairConfig;
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return current.pairConfig;
           if (Object.keys(raw).length === 0) return {};
-          const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+          const out: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
             if (!validSym(sym) || !v || typeof v !== "object") continue;
             const obj = v as Record<string, unknown>;
             const lot = Number(obj.lot);
-            if (Number.isFinite(lot) && lot >= 0.001 && lot <= 500) {
+            if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
                 orders: 1,
                 enabled: obj.enabled !== false,
+                ...(obj.auto === true ? { auto: true } : {}),
               };
             }
           }

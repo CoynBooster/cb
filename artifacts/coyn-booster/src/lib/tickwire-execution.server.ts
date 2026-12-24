@@ -60,6 +60,7 @@ export interface TickwireSymbolSpec {
   point: number;
   stopsLevel: number;
   contractSize?: number;
+  tickSize?: number;
 }
 
 export interface TickwireCurrentPrice {
@@ -67,6 +68,8 @@ export interface TickwireCurrentPrice {
   bid: number;
   ask: number;
   spreadPrice: number;
+  /** Account-currency loss of one lot for one tick (REST quotes only). */
+  lossTickValue?: number;
 }
 
 export interface TickwireExecutionConfigStatus {
@@ -568,7 +571,10 @@ export async function fetchDemoSymbolSpec(
   }
   return {
     ok: true,
-    spec: { symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel, contractSize },
+    spec: {
+      symbol, minVolume, maxVolume, volumeStep, digits, point, stopsLevel, contractSize,
+      tickSize: typeof s.tickSize === "number" && s.tickSize > 0 ? s.tickSize : undefined,
+    },
   };
 }
 
@@ -633,7 +639,10 @@ export async function fetchDemoCurrentPrice(
   }
   return {
     ok: true,
-    price: { symbol, bid, ask, spreadPrice: Math.max(0, ask - bid) },
+    price: {
+      symbol, bid, ask, spreadPrice: Math.max(0, ask - bid),
+      lossTickValue: Number(p.lossTickValue) > 0 ? Number(p.lossTickValue) : undefined,
+    },
   };
 }
 
