@@ -377,7 +377,6 @@ async function runSingleTickwireCycle(
   const globalOrderLimit = effectiveOrderLimit(tradePolicy);
   const riskBaseEquity = session.startingBalance > 0 ? session.startingBalance : acct.equity;
   const configuredMaxRisk = effectiveRiskLimitAmount(tradePolicy, riskBaseEquity) ?? Number.POSITIVE_INFINITY;
-  const dailyLossLimitUsd = effectiveRiskLimitAmount(tradePolicy, riskBaseEquity) ?? 0;
   const startingBalance = session.startingBalance > 0 ? session.startingBalance : acct.balance;
   const floatingPnl = acct.equity - acct.balance;
   const realizedPnl = acct.balance - startingBalance;
@@ -473,47 +472,25 @@ async function runSingleTickwireCycle(
     }
   }
 
-  // 1e. Daily Loss Limit & Basket Hard-Cap Auto-Close + Editable Cooldown (bot NEVER sits stuck rejecting orders)
+  // 1e. Per-basket loss cap and cooldown. Realized losses do not lock entries for the rest of the UTC day.
   const utcDayNow = new Date(nowMs).toISOString().slice(0, 10);
   const currentDayLossUsd = session.dailyLossUtcDay === utcDayNow ? Number(session.dailyRealizedLossUsd || 0) : 0;
   const basketLossNowUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
-
-  if (tradePolicy.riskLimitEnabled && dailyLossLimitUsd > 0 && currentDayLossUsd >= dailyLossLimitUsd) {
-    const reason = `Daily loss limit reached (${acct.currency} ${currentDayLossUsd.toFixed(2)} / ${dailyLossLimitUsd.toFixed(2)}). Trading locked until next UTC day.`;
-    await updateTickwireSession(
-      pool,
-      "worker",
-      () => ({
-        running: false,
-        dailyLockedUntilUtcDay: utcDayNow,
-        lastCycleAt: new Date(nowMs).toISOString(),
-        lastSignalSummary: reason,
-        lastReason: reason,
-      }),
-      env,
-    );
-    await recordTickwireEvent(pool, null, "worker", "DAILY_LOSS_LOCK", reason, undefined, env);
-    await releaseTickwireLease(pool, workerId, env).catch(() => {});
-    return { status: "VAULT_FLATTENED", summary: reason };
-  }
 
   if (tradePolicy.riskLimitEnabled && reconciled.positions.length > 0 && basketLossNowUsd >= configuredMaxRisk) {
     const flatten = await flattenAllDemoPositions(env, `capclose-${Math.floor(nowMs / 1000)}`, fetcher, true);
     const nextDayLoss = Number((currentDayLossUsd + basketLossNowUsd).toFixed(2));
     const cooldownMins = Math.max(1, Math.min(120, Number(session.cooldownMinutes || 5)));
-    const hitDaily = dailyLossLimitUsd > 0 && nextDayLoss >= dailyLossLimitUsd;
-    const cooldownUntilIso = hitDaily || !switches.cooldown ? null : new Date(nowMs + cooldownMins * 60_000).toISOString();
-    const capMsg = hitDaily
-      ? `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)}). Closed all positions (${flatten.message}) & hit daily loss limit (${nextDayLoss.toFixed(2)}/${dailyLossLimitUsd.toFixed(2)}). Stopped for today.`
-      : `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)} >= ${configuredMaxRisk.toFixed(2)}). Closed losing basket (${flatten.message}). ${switches.cooldown ? `Cooling down for ${cooldownMins}m before resuming.` : "Cooldown is OFF."}`;
+    const cooldownUntilIso = switches.cooldown ? new Date(nowMs + cooldownMins * 60_000).toISOString() : null;
+    const capMsg = `Basket cap hit (-${acct.currency} ${basketLossNowUsd.toFixed(2)} >= ${configuredMaxRisk.toFixed(2)}). Closed losing basket (${flatten.message}). ${switches.cooldown ? `Cooling down for ${cooldownMins}m before resuming.` : "Cooldown is OFF."}`;
     await updateTickwireSession(
       pool,
       "worker",
       () => ({
-        running: !hitDaily,
+        running: true,
         dailyRealizedLossUsd: nextDayLoss,
         dailyLossUtcDay: utcDayNow,
-        dailyLockedUntilUtcDay: hitDaily ? utcDayNow : null,
+        dailyLockedUntilUtcDay: null,
         cooldownUntil: cooldownUntilIso,
         cooldownReason: capMsg,
         lastCycleAt: new Date(nowMs).toISOString(),
@@ -523,10 +500,6 @@ async function runSingleTickwireCycle(
       env,
     );
     await recordTickwireEvent(pool, null, "worker", "BASKET_CAP_CLOSED", capMsg, undefined, env);
-    if (hitDaily) {
-      await releaseTickwireLease(pool, workerId, env).catch(() => {});
-      return { status: "VAULT_FLATTENED", summary: capMsg };
-    }
     await acquireOrRenewTickwireLease(pool, workerId, 45_000, capMsg, env).catch(() => {});
     return { status: "NO_SIGNAL", summary: capMsg };
   }

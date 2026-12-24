@@ -107,6 +107,21 @@ test("a failed close issues no certificate and stops the bot", async () => {
   assert.ok(db.events.includes("TARGET_CLOSE_INCOMPLETE"));
 });
 
+test("realized daily loss above the former threshold does not lock a demo session for the day", async () => {
+  const db = fakePool({
+    ...running,
+    profitTargetUsd: 0,
+    dailyLossUtcDay: "2026-12-24",
+    dailyRealizedLossUsd: 60,
+  });
+  const broker = fakeBroker({ balance: 940, equity: 940, open: [], closeWorks: true, deals: [] });
+  const result = await cycle(db, broker);
+  assert.equal(result.status, "NO_SIGNAL");
+  assert.equal(db.state.running, true);
+  assert.equal(db.state.dailyLockedUntilUtcDay ?? null, null);
+  assert.ok(!db.events.includes("DAILY_LOSS_LOCK"));
+});
+
 test("history that does not confirm the closed positions issues no certificate", async () => {
   const db = fakePool({ ...running, profitTargetUsd: 100 }, { closeOnEquityTarget: true });
   const broker = fakeBroker({ balance: 1000, equity: 1120, open: [position(120)], closeWorks: true, deals: [] });

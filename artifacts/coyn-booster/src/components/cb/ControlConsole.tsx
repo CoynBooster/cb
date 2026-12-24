@@ -430,7 +430,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF removes the basket loss cap and daily loss limit. Every order still carries a stop loss, but no limit checks how much money your chosen lot puts at risk.</p>
+                  <p className="text-[10px] text-amber-200/80">OFF removes the per-basket loss cap. Broker margin and volume rules, duplicate protection, and a stop loss on every order remain enforced.</p>
               </section>
             </div>
             <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
