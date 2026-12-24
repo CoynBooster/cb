@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  DEFAULT_TRADE_POLICY,
+  effectiveOrderLimit,
+  effectiveRiskLimitAmount,
+  effectiveSpreadLimitPoints,
+  tradePolicyPatchSchema,
+  updateTradePolicy,
+} from "../artifacts/coyn-booster/src/lib/execution-mode.server";
+import { normalizeBrokerMinimumLot } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
+
+test("global order policy uses the configured cap and has no cap when switched off", () => {
+  assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 2 }), 2);
+  assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 100 }), 100);
+  assert.equal(effectiveOrderLimit({ orderLimitEnabled: false, maxOrders: 2 }), Number.POSITIVE_INFINITY);
+});
+
+test("global risk policy is equity-based and OFF bypasses only the soft cap", () => {
+  assert.equal(effectiveRiskLimitAmount({ riskLimitEnabled: true, riskLimitPercent: 1 }, 1000), 10);
+  assert.equal(effectiveRiskLimitAmount({ riskLimitEnabled: true, riskLimitPercent: 2 }, 500), 10);
+  assert.equal(effectiveRiskLimitAmount({ riskLimitEnabled: false, riskLimitPercent: 1 }, 1000), null);
+  assert.equal(effectiveRiskLimitAmount({ riskLimitEnabled: true, riskLimitPercent: 1 }, Number.NaN), null);
+});
+
+test("spread policy selects the asset threshold or bypasses only that threshold", () => {
+  const policy = { spreadFilterEnabled: true, maxSpreadPoints: 120, maxCryptoSpreadPoints: 450 };
+  assert.equal(effectiveSpreadLimitPoints(policy, "XAUUSD"), 120);
+  assert.equal(effectiveSpreadLimitPoints(policy, "BTCUSD"), 450);
+  assert.equal(effectiveSpreadLimitPoints({ ...policy, spreadFilterEnabled: false }, "BTCUSD"), Number.MAX_SAFE_INTEGER);
+});
+
+test("Admin policy schema rejects values beyond the retained operational limits", () => {
+  assert.equal(tradePolicyPatchSchema.safeParse({ maxOrders: 6, riskLimitPercent: 2, spreadFilterEnabled: false }).success, true);
+  assert.equal(tradePolicyPatchSchema.safeParse({ maxOrders: 201 }).success, false);
+  assert.equal(tradePolicyPatchSchema.safeParse({ riskLimitPercent: 5 }).success, false);
+});
+
+test("broker minimum lot normalization follows the broker step and fails closed on invalid specs", () => {
+  assert.equal(normalizeBrokerMinimumLot(0.03, 0.02), 0.04);
+  assert.equal(normalizeBrokerMinimumLot(0.01, 0.01), 0.01);
+  assert.equal(normalizeBrokerMinimumLot(0, 0.01), null);
+  assert.equal(normalizeBrokerMinimumLot(0.01, Number.NaN), null);
+});
+
+test("Admin switch settings persist as one global policy record", async () => {
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  const saved = {
+    default_lot_size: 0.05,
+    max_orders: 3,
+    high_lot_warning_threshold: 0.05,
+    currency_targets: DEFAULT_TRADE_POLICY.currencyTargets,
+    order_limit_enabled: false,
+    risk_limit_enabled: false,
+    risk_limit_percent: 1.5,
+    spread_filter_enabled: false,
+    max_spread_points: 90,
+    max_crypto_spread_points: 300,
+    updated_at: "2026-12-23T10:00:00.000Z",
+  };
+  const pool = {
+    query: async (sql: string, params: unknown[] = []) => {
+      queries.push({ sql, params });
+      return { rows: [saved] };
+    },
+  };
+
+  const result = await updateTradePolicy(pool as never, {
+    orderLimitEnabled: false,
+    riskLimitEnabled: false,
+    riskLimitPercent: 1.5,
+    spreadFilterEnabled: false,
+    maxSpreadPoints: 90,
+    maxCryptoSpreadPoints: 300,
+  });
+
+  assert.equal(queries.length, 2);
+  assert.match(queries[1].sql, /UPDATE public\.cb_site_trade_policy/);
+  assert.equal(result.orderLimitEnabled, false);
+  assert.equal(result.riskLimitEnabled, false);
+  assert.equal(result.riskLimitPercent, 1.5);
+  assert.equal(result.spreadFilterEnabled, false);
+  assert.equal(result.maxSpreadPoints, 90);
+  assert.equal(result.maxCryptoSpreadPoints, 300);
+});

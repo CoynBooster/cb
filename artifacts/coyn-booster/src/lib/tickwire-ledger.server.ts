@@ -101,7 +101,10 @@ export type TickwireSessionRow = {
   highWaterMark: number;
   protectedProfitFloor: number;
   dailyLockedUntilUtcDay: string | null;
-  windowsWorkerStoppedAck: boolean;
+  /** When the current run was started; closed-trade results are counted from here. */
+  sessionStartedAt?: string | null;
+  /** Reset Stats hides older logs and certificates from view. Nothing is deleted. */
+  statsResetAt?: string | null;
   brokerDemoAcceptedAt: string | null;
   brokerDemoAcceptanceSummary: string | null;
   lastReconciledAt: string | null;
@@ -149,7 +152,8 @@ const initialSession = (): TickwireSessionRow => ({
   highWaterMark: 0,
   protectedProfitFloor: 0,
   dailyLockedUntilUtcDay: null,
-  windowsWorkerStoppedAck: false,
+  sessionStartedAt: null,
+  statsResetAt: null,
   brokerDemoAcceptedAt: null,
   brokerDemoAcceptanceSummary: null,
   lastReconciledAt: null,
@@ -170,7 +174,7 @@ export async function getTickwireSession(
     [tickwireAccountRef(env)],
   );
   const merged = { ...initialSession(), ...(res.rows[0]?.state ?? {}) };
-  if (merged.killSwitchActive || merged.unknownReconcileRequired || !merged.brokerDemoAcceptedAt || !merged.windowsWorkerStoppedAck) {
+  if (merged.killSwitchActive || merged.unknownReconcileRequired || !merged.brokerDemoAcceptedAt) {
     merged.running = false;
   }
   return merged;
@@ -201,8 +205,7 @@ export async function updateTickwireSession(
     if (
       next.killSwitchActive ||
       next.unknownReconcileRequired ||
-      !next.brokerDemoAcceptedAt ||
-      !next.windowsWorkerStoppedAck
+      !next.brokerDemoAcceptedAt
     ) {
       next.running = false;
     }
@@ -360,18 +363,20 @@ export async function listTargetCertificates(
   pool: Queryable,
   isAdmin: boolean,
   env: Record<string, string | undefined> = process.env,
+  since: string | null = null,
 ): Promise<TargetCertificateRow[]> {
   const ref = tickwireAccountRef(env);
   const query = isAdmin
     ? `SELECT id, trader_name, symbol, currency, starting_balance, ending_balance, target_amount, profit_made, wins, losses, created_at
        FROM public.cb_target_certificates
-       WHERE account_ref=$1
+       WHERE account_ref=$1 AND ($2::timestamptz IS NULL OR created_at > $2::timestamptz)
        ORDER BY created_at DESC LIMIT 50`
     : `SELECT id, trader_name, symbol, currency, starting_balance, ending_balance, target_amount, profit_made, wins, losses, created_at
        FROM public.cb_target_certificates
        WHERE account_ref=$1 AND created_at >= now() - interval '5 days'
+         AND ($2::timestamptz IS NULL OR created_at > $2::timestamptz)
        ORDER BY created_at DESC LIMIT 30`;
-  const r = await pool.query(query, [ref]);
+  const r = await pool.query(query, [ref, since]);
   return r.rows.map((row) => ({
     id: Number(row.id),
     traderName: String(row.trader_name || "Coyn Booster Trader"),
@@ -387,21 +392,32 @@ export async function listTargetCertificates(
   }));
 }
 
+/**
+ * Clears what is SHOWN only. Order intents, safety locks, profit floors and records are kept.
+ * Refused while the bot is running.
+ */
 export async function resetTickwireStats(
-  pool: Queryable,
+  pool: pg.Pool,
+  actor: string,
   env: Record<string, string | undefined> = process.env,
-): Promise<void> {
-  const ref = tickwireAccountRef(env);
-  await pool.query("DELETE FROM public.cb_tickwire_account_events WHERE account_ref=$1", [ref]);
-  await pool.query("DELETE FROM public.cb_tickwire_account_intents WHERE account_ref=$1", [ref]);
-  await pool.query("DELETE FROM public.cb_target_certificates WHERE account_ref=$1", [ref]);
-  await pool.query(
-    `UPDATE public.cb_tickwire_account_sessions
-     SET state = state || '{"startingBalance":0,"highWaterMark":0,"protectedProfitFloor":0,"lastSignalSummary":"Stats reset. Ready for a fresh session.","lastReason":"Bot stats and trading logs cleared."}'::jsonb,
-         updated_at = now()
-     WHERE account_ref=$1`,
-    [ref],
+): Promise<{ ok: boolean; session: TickwireSessionRow }> {
+  let running = false;
+  const session = await updateTickwireSession(
+    pool,
+    actor,
+    (current) => {
+      running = current.running;
+      if (running) return {};
+      return {
+        statsResetAt: new Date().toISOString(),
+        sessionStartedAt: null,
+        lastSignalSummary: "Stats reset. Ready for a fresh session.",
+        lastReason: "Displayed stats and logs cleared.",
+      };
+    },
+    env,
   );
+  return { ok: !running, session };
 }
 
 export async function listTickwireEvents(
@@ -409,13 +425,15 @@ export async function listTickwireEvents(
   _actor: string,
   limit = 20,
   env: Record<string, string | undefined> = process.env,
+  since: string | null = null,
 ) {
   const result = await pool.query(
     `SELECT event_id AS id,source,event_type AS "eventType",
             message,created_at AS "createdAt"
      FROM public.cb_tickwire_account_events
-     WHERE account_ref=$1 ORDER BY created_at DESC LIMIT $2`,
-    [tickwireAccountRef(env), Math.max(1, Math.min(50, limit))],
+     WHERE account_ref=$1 AND ($3::timestamptz IS NULL OR created_at > $3::timestamptz)
+     ORDER BY created_at DESC LIMIT $2`,
+    [tickwireAccountRef(env), Math.max(1, Math.min(50, limit)), since],
   );
   return result.rows;
 }

@@ -1,5 +1,6 @@
 import { SESSION_DDL } from "./scalping-session.server";
-import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, executionModeSchema, getOwnerExecutionMode, getTradePolicy, setOwnerExecutionMode, tradePolicyPatchSchema, updateTradePolicy } from "./execution-mode.server";
+import { EXECUTION_MODE_DDL, EXECUTION_MODE_PROFILES, effectiveOrderLimit, executionModeSchema, getOwnerExecutionMode, getTradePolicy, setOwnerExecutionMode, tradePolicyPatchSchema, updateTradePolicy } from "./execution-mode.server";
+import { brokerLotProblem } from "./normalize-broker-lot";
 import {
   SUBSCRIPTIONS_DDL,
   confirmPaystackCallback,
@@ -18,6 +19,7 @@ import { tradingAiStatus, validateContext, analyzeTradingContext } from "./tradi
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
 import {
+  fetchClosedSessionResult,
   fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
   flattenAllDemoPositions,
@@ -201,23 +203,26 @@ export async function siteApi(request: Request): Promise<Response> {
           return json({ config: baseConfig, session: null, lease: null, intents: [], events: [] });
         }
         await database().query(TICKWIRE_LEDGER_DDL);
-        const [session, lease, intents, events, certificates] = await Promise.all([
-          getTickwireSession(database(), owner),
+        const session = await getTickwireSession(database(), owner);
+        const since = session.statsResetAt ?? null;
+        const [lease, intents, events, certificates, closedResult] = await Promise.all([
           getTickwireLease(database()),
           listTickwireIntents(database(), owner, 25),
-          listTickwireEvents(database(), owner, 40),
-          listTargetCertificates(database(), true),
+          listTickwireEvents(database(), owner, 40, process.env, since),
+          listTargetCertificates(database(), true, process.env, since),
+          session.sessionStartedAt
+            ? fetchClosedSessionResult(process.env, session.sessionStartedAt, Date.now()).catch(() => null)
+            : Promise.resolve(null),
         ]);
         const config = getTickwireExecutionConfigStatus(process.env, session);
         if (session.running && config.autonomousExecutionReady) {
           ensureTickwireWorkerLoop(database(), process.env);
         }
-        // Honest trade summary: count unique executed trades, unique protected tickets, and target hits (never count repeated SL ticks as fake wins)
+        // Entries come from the bot log; wins and losses only from the broker's closed-trade history.
         let buys = 0;
         let sells = 0;
-        let wins = 0;
-        let losses = 0;
-        const trailedTickets = new Set<string>();
+        const wins = closedResult?.wins ?? 0;
+        const losses = closedResult?.losses ?? 0;
         const strategyCounts = new Map<string, number>();
         for (const ev of events) {
           const msg = String(ev.message || "");
@@ -233,16 +238,6 @@ export async function siteApi(request: Request): Promise<Response> {
                 }
               }
             }
-          } else if (ev.eventType === "TARGET_HIT") {
-            wins += 1;
-          } else if (ev.eventType === "TRAIL_SL_UPDATED") {
-            const ticket = msg.match(/#(\d+)/)?.[1];
-            if (ticket && !trailedTickets.has(ticket)) {
-              trailedTickets.add(ticket);
-              wins += 1;
-            }
-          } else if (ev.eventType === "AUTO_GUARD_PROTECT" || ev.eventType === "PROFIT_VAULT_TRIGGER") {
-            losses += 1;
           }
         }
         const totalTrades = buys + sells;
@@ -346,6 +341,9 @@ export async function siteApi(request: Request): Promise<Response> {
         await database().query(TICKWIRE_LEDGER_DDL);
         const current = await getTickwireSession(database(), owner);
         const cfg = getTickwireExecutionConfigStatus(process.env, current);
+        if (current.running) {
+          return json({ error: "The bot is already running. Stop it before starting a new session.", errorCode: "SESSION_RUNNING" }, 409);
+        }
         if (!cfg.autonomousExecutionReady) {
           return json({
             error: cfg.blockers[0] || "Demo execution prerequisites are incomplete.",
@@ -353,13 +351,6 @@ export async function siteApi(request: Request): Promise<Response> {
           }, 409);
         }
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const windowsStoppedAck = body.windowsWorkerStoppedAck === true || current.windowsWorkerStoppedAck;
-        if (!windowsStoppedAck) {
-          return json({
-            error: "Confirm that your Windows VPS worker is stopped on this Exness demo account before starting Tickwire execution.",
-            errorCode: "WINDOWS_CONFLICT_ACK_REQUIRED",
-          }, 409);
-        }
         const reconciled = await reconcileDemoAccount(process.env);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
@@ -373,6 +364,7 @@ export async function siteApi(request: Request): Promise<Response> {
         const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
         const sanitizePairLots = (raw: unknown): Record<string, number> | undefined => {
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          if (Object.keys(raw).length === 0) return {};
           const out: Record<string, number> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
@@ -385,6 +377,7 @@ export async function siteApi(request: Request): Promise<Response> {
         };
         const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean }> | undefined => {
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          if (Object.keys(raw).length === 0) return {};
           const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
@@ -402,28 +395,55 @@ export async function siteApi(request: Request): Promise<Response> {
           }
           return Object.keys(out).length > 0 ? out : undefined;
         };
-        const pairConfig = sanitizePairConfig(body.pairConfig) ?? current.pairConfig;
-        const pairLots = sanitizePairLots(body.pairLots) ?? (pairConfig ? Object.fromEntries(Object.entries(pairConfig).map(([k, v]) => [k, v.lot])) : current.pairLots) ?? { [current.symbol || "XAUUSD"]: current.maxLotSize || 0.01 };
-        const maxTotalOpenOrders = Number.isFinite(Number(body.maxTotalOpenOrders)) && Number(body.maxTotalOpenOrders) >= 1
-          ? Math.min(20, Math.round(Number(body.maxTotalOpenOrders)))
-          : current.maxTotalOpenOrders || 6;
-        const maxTotalRiskUsd = Number.isFinite(Number(body.maxTotalRiskUsd)) && Number(body.maxTotalRiskUsd) >= 0
-          ? Math.round(Number(body.maxTotalRiskUsd) * 100) / 100
-          : current.maxTotalRiskUsd || 0;
-        const cooldownMinutes = Number.isFinite(Number(body.cooldownMinutes)) && Number(body.cooldownMinutes) >= 1
-          ? Math.min(120, Math.round(Number(body.cooldownMinutes)))
-          : current.cooldownMinutes || 5;
-        const dailyLossLimitUsd = Number.isFinite(Number(body.dailyLossLimitUsd)) && Number(body.dailyLossLimitUsd) >= 0
-          ? Math.round(Number(body.dailyLossLimitUsd) * 100) / 100
-          : current.dailyLossLimitUsd || 0;
-        const aiAutoManage = typeof body.aiAutoManage === "boolean" ? body.aiAutoManage : current.aiAutoManage !== false;
-        const trailTrigger1R = Number.isFinite(Number(body.trailTrigger1R)) && Number(body.trailTrigger1R) >= 0.4
-          ? Number(Number(body.trailTrigger1R).toFixed(2))
-          : current.trailTrigger1R || 1.0;
-        const trailTrigger2R = Number.isFinite(Number(body.trailTrigger2R)) && Number(body.trailTrigger2R) > trailTrigger1R
-          ? Number(Number(body.trailTrigger2R).toFixed(2))
-          : current.trailTrigger2R || 2.0;
-        const riskMode = body.riskMode === "HIGH_RISK_BASKET" ? "HIGH_RISK_BASKET" : "LOW_RISK";
+        const policy = await getTradePolicy(database());
+        const orderLimit = effectiveOrderLimit(policy);
+        // 0 in the saved session means "no configured limit".
+        const maxTotalOpenOrders = Number.isFinite(orderLimit) ? orderLimit : 0;
+        const requestedPairConfig = sanitizePairConfig(body.pairConfig) ?? current.pairConfig;
+        const requestedPairLots = sanitizePairLots(body.pairLots);
+        const pairConfigSource = requestedPairConfig ?? (requestedPairLots
+          ? Object.fromEntries(Object.entries(requestedPairLots).map(([sym, lot]) => [sym, { lot, orders: 1, enabled: true }]))
+          : { [current.symbol || "XAUUSD"]: { lot: current.maxLotSize || 0.01, orders: 1, enabled: true } });
+        if (Object.keys(pairConfigSource).length === 0) {
+          return json({ error: "Add at least one broker-verified pair before starting.", errorCode: "NO_PAIRS_SELECTED" }, 400);
+        }
+        if (!Object.values(pairConfigSource).some((entry) => entry.enabled)) {
+          return json({ error: "Enable at least one pair before starting.", errorCode: "NO_ACTIVE_PAIRS" }, 400);
+        }
+        const verifiedPairConfig: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
+        for (const [sym, entry] of Object.entries(pairConfigSource)) {
+          if (entry.enabled === false) {
+            verifiedPairConfig[sym] = { lot: entry.lot, orders: 1, enabled: false };
+            continue;
+          }
+          if (!cfg.symbols.includes(sym) && !policy.switches.allowAnyBrokerSymbol) {
+            return json({
+              error: `The demo engine has not enabled ${sym}. Turn on "Allow any broker symbol" in Admin, or add it to the server symbol list.`,
+              errorCode: "SYMBOL_NOT_ENABLED",
+            }, 409);
+          }
+          const spec = await fetchDemoSymbolSpec(process.env, sym);
+          if (!spec.ok) {
+            return json({
+              error: `Could not verify the broker's volume rules for ${sym}. The bot was not started.`,
+              errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
+            }, 409);
+          }
+          const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
+          if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
+          verifiedPairConfig[sym] = { lot: entry.lot, orders: 1, enabled: true };
+        }
+        const pairConfig = verifiedPairConfig;
+        const pairLots = Object.fromEntries(
+          Object.entries(pairConfig).map(([sym, config]) => [sym, config.lot]),
+        );
+        const maxTotalRiskUsd = 0;
+        const cooldownMinutes = current.cooldownMinutes || 5;
+        const dailyLossLimitUsd = 0;
+        const aiAutoManage = true;
+        const trailTrigger1R = current.trailTrigger1R || 1.0;
+        const trailTrigger2R = current.trailTrigger2R || 2.0;
+        const riskMode = orderLimit > 1 ? "HIGH_RISK_BASKET" : "LOW_RISK";
         const pairKeys = Object.keys(pairLots);
         const symbol =
           validSym(body.symbol)
@@ -442,17 +462,9 @@ export async function siteApi(request: Request): Promise<Response> {
         const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.001 ? Number(rawLot.toFixed(4)) : current.maxLotSize || 0.01;
         const rawTarget = Number(body.profitTargetUsd);
         const profitTargetUsd = Number.isFinite(rawTarget) && rawTarget >= 0 ? Math.round(rawTarget * 100) / 100 : current.profitTargetUsd || 0;
-        const timezone =
-          typeof body.timezone === "string" && body.timezone.trim().length > 0 && body.timezone.trim().length <= 64
-            ? body.timezone.trim()
-            : current.timezone || "Africa/Johannesburg";
-        const trade24Hours =
-          typeof body.trade24Hours === "boolean" ? body.trade24Hours : Boolean(current.trade24Hours);
-        const enabledSessions = Array.isArray(body.enabledSessions)
-          ? (body.enabledSessions.filter((s): s is BabyPipsSessionId =>
-              typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
-            ))
-          : current.enabledSessions;
+        const timezone = "Africa/Johannesburg";
+        const trade24Hours = !policy.switches.sessionFilter;
+        const enabledSessions: BabyPipsSessionId[] = ["LONDON", "NEW_YORK"];
         const saved = await updateTickwireSession(database(), owner, (cur) => ({
           running: true,
           killSwitchActive: false,
@@ -477,7 +489,7 @@ export async function siteApi(request: Request): Promise<Response> {
           timezone,
           trade24Hours,
           enabledSessions,
-          windowsWorkerStoppedAck: true,
+          sessionStartedAt: new Date().toISOString(),
           // Always snapshot fresh starting balance for this new session so old profits never trigger fake target certificates
           startingBalance: reconciled.account!.balance,
           highWaterMark: reconciled.account!.balance,
@@ -496,13 +508,22 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        const current = await getTickwireSession(database(), owner);
-        const cfg = getTickwireExecutionConfigStatus(process.env, current);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const current = await getTickwireSession(database(), owner);
+        if (
+          current.running &&
+          (Object.prototype.hasOwnProperty.call(body, "pairConfig") || Object.prototype.hasOwnProperty.call(body, "pairLots"))
+        ) {
+          return json({ error: "Stop the demo session before changing its pair list.", errorCode: "SESSION_RUNNING" }, 409);
+        }
+        const policy = await getTradePolicy(database());
+        const orderLimit = effectiveOrderLimit(policy);
+        const maxTotalOpenOrders = Number.isFinite(orderLimit) ? orderLimit : 0;
         const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
         const pairLots = (() => {
           const raw = body.pairLots;
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return current.pairLots;
+          if (Object.keys(raw).length === 0) return {};
           const out: Record<string, number> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
@@ -513,10 +534,7 @@ export async function siteApi(request: Request): Promise<Response> {
           }
           return Object.keys(out).length > 0 ? out : current.pairLots;
         })();
-        const riskMode =
-          body.riskMode === "HIGH_RISK_BASKET" || body.riskMode === "LOW_RISK"
-            ? body.riskMode
-            : current.riskMode;
+        const riskMode = orderLimit > 1 ? "HIGH_RISK_BASKET" : "LOW_RISK";
         const symbol =
           validSym(body.symbol)
             ? body.symbol.trim()
@@ -541,61 +559,35 @@ export async function siteApi(request: Request): Promise<Response> {
           !current.running && Number.isFinite(rawTarget) && rawTarget >= 0
             ? Math.round(rawTarget * 100) / 100
             : current.profitTargetUsd || 0;
-        const timezone =
-          typeof body.timezone === "string" && body.timezone.trim().length > 0 && body.timezone.trim().length <= 64
-            ? body.timezone.trim()
-            : current.timezone || "Africa/Johannesburg";
-        const windowsWorkerStoppedAck =
-          typeof body.windowsWorkerStoppedAck === "boolean"
-            ? body.windowsWorkerStoppedAck
-            : current.windowsWorkerStoppedAck;
-        const trade24Hours =
-          typeof body.trade24Hours === "boolean" ? body.trade24Hours : Boolean(current.trade24Hours);
-        const enabledSessions = Array.isArray(body.enabledSessions)
-          ? body.enabledSessions.filter(
-              (s): s is BabyPipsSessionId =>
-                typeof s === "string" && ALL_BABYPIPS_SESSION_IDS.includes(s as BabyPipsSessionId),
-            )
-          : current.enabledSessions;
+        const timezone = "Africa/Johannesburg";
+        const trade24Hours = !policy.switches.sessionFilter;
+        const enabledSessions: BabyPipsSessionId[] = ["LONDON", "NEW_YORK"];
         const pairConfig = (() => {
           const raw = body.pairConfig;
           if (!raw || typeof raw !== "object" || Array.isArray(raw)) return current.pairConfig;
+          if (Object.keys(raw).length === 0) return {};
           const out: Record<string, { lot: number; orders: number; enabled: boolean }> = {};
           for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
             const sym = k.trim();
             if (!validSym(sym) || !v || typeof v !== "object") continue;
             const obj = v as Record<string, unknown>;
             const lot = Number(obj.lot);
-            const orders = Number(obj.orders);
             if (Number.isFinite(lot) && lot >= 0.001 && lot <= 500) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
-                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
+                orders: 1,
                 enabled: obj.enabled !== false,
               };
             }
           }
           return Object.keys(out).length > 0 ? out : current.pairConfig;
         })();
-        const maxTotalOpenOrders = Number.isFinite(Number(body.maxTotalOpenOrders)) && Number(body.maxTotalOpenOrders) >= 1
-          ? Math.min(20, Math.round(Number(body.maxTotalOpenOrders)))
-          : current.maxTotalOpenOrders;
-        const maxTotalRiskUsd = Number.isFinite(Number(body.maxTotalRiskUsd)) && Number(body.maxTotalRiskUsd) >= 0
-          ? Math.round(Number(body.maxTotalRiskUsd) * 100) / 100
-          : current.maxTotalRiskUsd;
-        const cooldownMinutes = Number.isFinite(Number(body.cooldownMinutes)) && Number(body.cooldownMinutes) >= 1
-          ? Math.min(120, Math.round(Number(body.cooldownMinutes)))
-          : current.cooldownMinutes;
-        const dailyLossLimitUsd = Number.isFinite(Number(body.dailyLossLimitUsd)) && Number(body.dailyLossLimitUsd) >= 0
-          ? Math.round(Number(body.dailyLossLimitUsd) * 100) / 100
-          : current.dailyLossLimitUsd;
-        const aiAutoManage = typeof body.aiAutoManage === "boolean" ? body.aiAutoManage : current.aiAutoManage;
-        const trailTrigger1R = Number.isFinite(Number(body.trailTrigger1R)) && Number(body.trailTrigger1R) >= 0.4
-          ? Number(Number(body.trailTrigger1R).toFixed(2))
-          : current.trailTrigger1R;
-        const trailTrigger2R = Number.isFinite(Number(body.trailTrigger2R)) && Number(body.trailTrigger2R) > (trailTrigger1R || 1.0)
-          ? Number(Number(body.trailTrigger2R).toFixed(2))
-          : current.trailTrigger2R;
+        const maxTotalRiskUsd = 0;
+        const cooldownMinutes = 5;
+        const dailyLossLimitUsd = 0;
+        const aiAutoManage = true;
+        const trailTrigger1R = current.trailTrigger1R || 1.0;
+        const trailTrigger2R = current.trailTrigger2R || 2.0;
         const saved = await updateTickwireSession(database(), owner, () => ({
           riskMode,
           symbol,
@@ -614,21 +606,16 @@ export async function siteApi(request: Request): Promise<Response> {
           timezone,
           trade24Hours,
           enabledSessions,
-          windowsWorkerStoppedAck,
         }));
         return json({ ok: true, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/reset-stats" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
-        await resetTickwireStats(database());
-        const saved = await updateTickwireSession(database(), owner, () => ({
-          startingBalance: 0,
-          highWaterMark: 0,
-          protectedProfitFloor: 0,
-          lastSignalSummary: "Stats reset. Ready for a fresh session.",
-          lastReason: "Bot stats and trading logs cleared.",
-        }));
-        return json({ ok: true, session: saved });
+        const reset = await resetTickwireStats(database(), owner);
+        if (!reset.ok) {
+          return json({ error: "Stop the bot before resetting stats.", errorCode: "SESSION_RUNNING", session: reset.session }, 409);
+        }
+        return json({ ok: true, session: reset.session });
       }
       if (path === "/api/cb/owner/tickwire-engine/stop" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -1008,6 +995,8 @@ if (
   const bootTimer = setTimeout(() => {
     void (async () => {
       try {
+        // Admin switches must exist before a resumed worker reads them.
+        await ensureWebsiteSchema();
         await database().query(TICKWIRE_LEDGER_DDL);
         const session = await getTickwireSession(database(), "boot");
         const cfg = getTickwireExecutionConfigStatus(process.env, session);

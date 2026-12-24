@@ -24,7 +24,7 @@ class Contract:
     source_note: str
 
     def validate(self):
-        if self.symbol not in ('XAUUSD', 'BTCUSD') or self.currency != 'USD' or not self.source_note:
+        if self.symbol not in ('XAUUSD', 'NASDAQ', 'BTCUSD') or self.currency != 'USD' or not self.source_note:
             raise ValueError('Explicit USD CFD symbol/cost provenance required')
         for name in ('usd_per_price_per_lot', 'price_tick_size', 'volume_min', 'volume_max', 'volume_step', 'margin_per_lot'):
             if number(getattr(self, name), name, minimum=0) <= 0: raise ValueError(f'{name} must be positive')

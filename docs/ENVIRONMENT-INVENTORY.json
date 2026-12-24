@@ -13,7 +13,8 @@
   ],
   "APP_URL": [
     "artifacts/api-server/src/app.ts",
-    "artifacts/coyn-booster/src/lib/app-origin.server.ts"
+    "artifacts/coyn-booster/src/lib/app-origin.server.ts",
+    "artifacts/coyn-booster/src/lib/subscriptions-policy.server.ts"
   ],
   "AWS_ACCESS_KEY_ID": [
     "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
@@ -42,6 +43,7 @@
     "artifacts/mockup-sandbox/vite.config.ts"
   ],
   "BASE_URL": [
+    "artifacts/coyn-booster/src/components/cb/AnimatedMascot.tsx",
     "artifacts/coyn-booster/src/components/cb/CBMemberPages.tsx",
     "artifacts/coyn-booster/src/components/cb/CertificateShowcase.tsx",
     "artifacts/coyn-booster/src/components/cb/ClerkAppProvider.tsx",
@@ -54,6 +56,9 @@
     "artifacts/api-server/src/routes/cb-client.ts",
     "workers/mt5-monitor/Start-Personal.ps1"
   ],
+  "CB_DEMO_BASKET": [
+    "workers/mt5-monitor/outbound_worker.py"
+  ],
   "CB_PERSONAL_DEMO_ONLY": [
     "artifacts/api-server/src/app.ts"
   ],
@@ -62,6 +67,9 @@
   ],
   "CB_PREVIEW_SHOWCASE": [
     "artifacts/coyn-booster/src/server.ts"
+  ],
+  "CB_TICKWIRE_OBSERVE_SECONDS": [
+    "workers/tickwire/observer.py"
   ],
   "CB_VPS_WORKER_TOKEN": [
     "workers/mt5-monitor/Start-Outbound.ps1",
@@ -156,10 +164,14 @@
     "artifacts/coyn-booster/src/lib/ai-providers.server.ts"
   ],
   "LOCALAPPDATA": [
+    "workers/mt5-monitor/Configure-Demo.ps1",
     "workers/mt5-monitor/Install-Outbound.ps1",
     "workers/mt5-monitor/Register-OutboundStartup.ps1",
     "workers/mt5-monitor/Start-Outbound.ps1",
-    "workers/mt5-monitor/Start-Personal.ps1"
+    "workers/mt5-monitor/Start-Personal.ps1",
+    "workers/mt5-monitor/Update-Scan-Worker.ps1",
+    "workers/mt5-monitor/update_worker.py",
+    "workers/mt5-monitor/vps_diagnostics.py"
   ],
   "LOG_LEVEL": [
     "artifacts/api-server/src/lib/logger.ts"
@@ -198,6 +210,7 @@
     "artifacts/api-server/src/routes/cb-client.ts",
     "artifacts/coyn-booster/src/lib/app-origin.server.ts",
     "artifacts/coyn-booster/src/lib/backend-proxy.server.ts",
+    "artifacts/coyn-booster/src/lib/site-api.server.ts",
     "artifacts/mockup-sandbox/vite.config.ts",
     "workers/mt5-monitor/Start-Personal.ps1"
   ],
@@ -218,10 +231,12 @@
   ],
   "PAYSTACK_SECRET_KEY": [
     "artifacts/coyn-booster/src/lib/paystack.server.ts",
+    "artifacts/coyn-booster/src/lib/subscriptions-policy.server.ts",
     "artifacts/coyn-booster/src/routes/api/admin-settings.ts"
   ],
   "PAYSTACK_SECRET_KEY_TEST": [
     "artifacts/coyn-booster/src/lib/paystack.server.ts",
+    "artifacts/coyn-booster/src/lib/subscriptions-policy.server.ts",
     "artifacts/coyn-booster/src/routes/api/admin-settings.ts"
   ],
   "PAYSTACK_WEBHOOK_SECRET": [
@@ -282,6 +297,16 @@
   ],
   "TELEGRAM_CHANNEL_CHAT_ID": [
     "artifacts/coyn-booster/src/lib/telegram.server.ts"
+  ],
+  "TICKWIRE_ACCOUNT_ID": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts",
+    "artifacts/coyn-booster/src/routes/api/tickwire-webhook.ts"
+  ],
+  "TICKWIRE_TRADING_API_KEY": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
+  "TICKWIRE_WEBHOOK_SECRET": [
+    "artifacts/coyn-booster/src/routes/api/tickwire-webhook.ts"
   ],
   "TOGETHER_API_KEY": [
     "artifacts/coyn-booster/src/lib/ai-providers.server.ts"

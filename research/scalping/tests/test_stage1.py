@@ -27,11 +27,11 @@ def once(side='BUY',stop=2,target=2):
 def ticks(*prices):return [Tick(i*1000,float(v),float(v)+.2) for i,v in enumerate(prices)]
 
 
-def save(root,rows,synthetic=True):
+def save(root,rows,synthetic=True,symbol='XAUUSD'):
     f=root/'ticks.csv'
     with f.open('w',newline='') as s:
         w=csv.writer(s);w.writerow(['time_ms','bid','ask']);w.writerows(rows)
-    m=dict(symbol='XAUUSD',source='SYNTHETIC UNIT FIXTURE',source_url='test-fixture:not-market-data',
+    m=dict(symbol=symbol,source='SYNTHETIC UNIT FIXTURE',source_url='test-fixture:not-market-data',
            retrieved_at='2026-12-21T00:00:00Z',license_note='Synthetic engineering test',synthetic=synthetic,
            coverage_reviewed=False,shards=[dict(path=f.name,sha256=digest(f))])
     path=root/'manifest.json';path.write_text(json.dumps(m));return path
@@ -52,6 +52,13 @@ class DataTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             m=save(Path(d),[(0,1,2)]);(Path(d)/'ticks.csv').write_text('bad')
             self.assertRaises(ValueError,load_dataset,m)
+    def test_nasdaq_canonical_fixture_and_contract_are_supported(self):
+        with TemporaryDirectory() as d:
+            m=save(Path(d),[(0,1,2)],symbol='NASDAQ')
+            manifest,_,_=load_dataset(m)
+            self.assertEqual(manifest['symbol'],'NASDAQ')
+        Contract('NASDAQ','USD',1,.01,.01,10,.01,.01,100,0,
+                 'SYNTHETIC unit contract NOT broker settings').validate()
     def test_cross_shard_duplicates_and_gaps_not_repaired(self):
         with TemporaryDirectory() as d:
             save(Path(d),[(0,1,2),(120000,1,2)]);p=Path(d)/'ticks.csv'
@@ -183,6 +190,14 @@ class ExportTests(unittest.TestCase):
             m=(out/'manifest.json').read_text();self.assertNotIn('LOGIN',m);self.assertNotIn('APP_URL',m)
             loaded,paths,h=load_dataset(out/'manifest.json');self.assertFalse(loaded['coverage_reviewed'])
             self.assertEqual(audit(paths)['ticks'],1)
+    def test_nasdaq_export_uses_exact_terminal_symbol_and_canonical_label(self):
+        with TemporaryDirectory() as d:
+            out=Path(d)/'private'
+            export(self.fake(),{'LOGIN':'1','SERVER':'TEST'},'USTEC','NASDAQ',
+                   datetime.fromtimestamp(0,timezone.utc),datetime.fromtimestamp(2,timezone.utc),out)
+            manifest=json.loads((out/'manifest.json').read_text())
+            self.assertEqual(manifest['symbol'],'NASDAQ')
+            self.assertEqual(manifest['broker_symbol'],'USTEC')
     def test_export_wrong_account_and_empty_history_rejected(self):
         with TemporaryDirectory() as d:
             args=('XAUUSD','XAUUSD',datetime.fromtimestamp(0,timezone.utc),datetime.fromtimestamp(2,timezone.utc),Path(d)/'private')

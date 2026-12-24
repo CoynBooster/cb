@@ -105,7 +105,7 @@ def load_dataset(manifest_path):
     m = json.loads(p.read_text(encoding='utf-8-sig'))
     for key in ('symbol', 'source', 'source_url', 'retrieved_at', 'license_note', 'shards', 'synthetic'):
         if key not in m or m[key] is None: raise ValueError(f'Dataset provenance missing: {key}')
-    if m['symbol'] not in ('XAUUSD', 'BTCUSD') or type(m['synthetic']) is not bool:
+    if m['symbol'] not in ('XAUUSD', 'NASDAQ', 'BTCUSD') or type(m['synthetic']) is not bool:
         raise ValueError('Supported canonical symbol and explicit synthetic flag required')
     if not isinstance(m['shards'], list) or not m['shards']: raise ValueError('No tick shards')
     paths = []

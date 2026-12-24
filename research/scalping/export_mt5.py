@@ -14,7 +14,7 @@ from .data import audit, digest, utc_ms
 
 
 def export(mt5, config, symbol, canonical, start, end, directory):
-    if canonical not in ('XAUUSD','BTCUSD') or not symbol or not start<end:
+    if canonical not in ('XAUUSD','NASDAQ','BTCUSD') or not symbol or not start<end:
         raise ValueError('Exact broker symbol, canonical name and valid dates required')
     account=mt5.account_info()
     if account is None or account.trade_mode!=mt5.ACCOUNT_TRADE_MODE_DEMO or str(account.login)!=str(config['LOGIN']) or account.server!=config['SERVER']:
@@ -61,7 +61,7 @@ def export(mt5, config, symbol, canonical, start, end, directory):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config',required=True);p.add_argument('--symbol',required=True)
-    p.add_argument('--canonical',required=True,choices=['XAUUSD','BTCUSD'])
+    p.add_argument('--canonical',required=True,choices=['XAUUSD','NASDAQ','BTCUSD'])
     p.add_argument('--from-utc',required=True);p.add_argument('--until-utc',required=True);p.add_argument('--out',required=True)
     a=p.parse_args()
     config=json.loads(Path(a.config).read_text(encoding='utf-8-sig'))

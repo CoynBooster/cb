@@ -1,0 +1,65 @@
+import { z } from "zod";
+
+/**
+ * Admin on/off controls for the Tickwire DEMO engine. The worker reads them on every cycle.
+ * Not switchable (always enforced): demo-only account binding, a stop loss on every order,
+ * broker volume/margin rules, the duplicate-order ledger and the single-executor lease.
+ */
+export const BOT_TOGGLES = [
+  ["newEntries", "Open new trades", "OFF keeps managing open trades but opens nothing new.", true],
+  ["sessionFilter", "Trading session filter", "OFF trades 24 hours.", true],
+  ["sessionSydney", "Sydney session", "Used when the session filter is ON.", false],
+  ["sessionTokyo", "Tokyo session", "Used when the session filter is ON.", false],
+  ["sessionLondon", "London session", "Used when the session filter is ON.", true],
+  ["sessionNewYork", "New York session", "Used when the session filter is ON.", true],
+  ["volatilityFilter", "Volatility spike filter", "Pauses entries during sudden large candles.", true],
+  ["strategyCouncil", "Multi-strategy confluence", "Entries from the combined strategy vote.", true],
+  ["strategySrRetest", "Support/resistance retest", "Backup setup when the vote has no signal.", true],
+  ["strategyReversal", "Reversal at support/resistance", "Backup setup when the vote has no signal.", true],
+  ["strategyMomentum", "Momentum continuation", "Backup EMA momentum setup.", true],
+  ["oneDirection", "One direction per pair", "OFF allows buys and sells open on the same pair.", true],
+  ["trailing", "Trailing stop", "Moves the stop to lock in profit.", true],
+  ["autoProtectManual", "Protect manual trades", "Adds a stop and target to trades that have none.", true],
+  ["basketProfitClose", "Close all at basket profit", "Closes every open trade once total open profit reaches the amount below.", false],
+  ["closeOnEquityTarget", "Count open profit toward target", "OFF uses closed profit only. ON also closes all when open plus closed profit reaches the target.", false],
+  ["cooldown", "Cooldown after loss cap", "Waits before trading again after the basket loss cap.", true],
+  ["marginGuard", "Margin guard", "Closes the worst losing trade when free margin gets low.", true],
+  ["profitLock", "Profit lock floor", "Stops the bot if too much of the peak profit is given back.", true],
+  ["dailyDrawdownStop", "Daily drawdown stop", "Stops the bot for the day after a large drawdown.", true],
+  ["volatilitySizing", "Reduce size in wide spread", "May lower your chosen lot. OFF uses your lot exactly.", false],
+  ["allowAnyBrokerSymbol", "Allow any broker symbol", "OFF limits pairs to the server's symbol list.", false],
+] as const;
+
+export type BotToggle = (typeof BOT_TOGGLES)[number][0];
+export type BotSwitches = Record<BotToggle, boolean> & {
+  /** Orders opened per signal. 0 = fill up to the order limit (1 when the limit is OFF). */
+  ordersPerSignal: number;
+  /** Open profit, in account currency, that closes the whole basket. 0 = not set. */
+  basketProfitAmount: number;
+};
+
+export const DEFAULT_BOT_SWITCHES = {
+  ...Object.fromEntries(BOT_TOGGLES.map(([key, , , value]) => [key, value])),
+  ordersPerSignal: 0,
+  basketProfitAmount: 0,
+} as BotSwitches;
+
+export const botSwitchesSchema = z
+  .object({
+    ...(Object.fromEntries(BOT_TOGGLES.map(([key]) => [key, z.boolean().optional()])) as Record<BotToggle, z.ZodOptional<z.ZodBoolean>>),
+    ordersPerSignal: z.number().int().min(0).max(100).optional(),
+    basketProfitAmount: z.number().min(0).max(10_000_000).optional(),
+  })
+  .strict();
+
+export function normalizeBotSwitches(raw: unknown): BotSwitches {
+  const result = { ...DEFAULT_BOT_SWITCHES };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+  const source = raw as Record<string, unknown>;
+  for (const [key] of BOT_TOGGLES) if (typeof source[key] === "boolean") result[key] = source[key] as boolean;
+  for (const key of ["ordersPerSignal", "basketProfitAmount"] as const) {
+    const value = Number(source[key]);
+    if (Number.isFinite(value) && value >= 0) result[key] = value;
+  }
+  return result;
+}

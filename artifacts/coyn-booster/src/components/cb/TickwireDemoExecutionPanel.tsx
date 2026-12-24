@@ -30,7 +30,6 @@ type EngineSession = {
   highWaterMark: number;
   protectedProfitFloor: number;
   dailyLockedUntilUtcDay: string | null;
-  windowsWorkerStoppedAck: boolean;
   brokerDemoAcceptedAt: string | null;
   brokerDemoAcceptanceSummary: string | null;
   lastReconciledAt: string | null;
@@ -95,7 +94,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
   const [timezone, setTimezone] = useState("Africa/Johannesburg");
   const [trade24Hours, setTrade24Hours] = useState(false);
   const [enabledSessions, setEnabledSessions] = useState<BabyPipsSessionId[]>(["LONDON", "NEW_YORK"]);
-  const [windowsStoppedAck, setWindowsStoppedAck] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState("");
@@ -120,7 +118,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
       if (typeof data.session?.timezone === "string" && data.session.timezone) setTimezone(data.session.timezone);
       if (typeof data.session?.trade24Hours === "boolean") setTrade24Hours(data.session.trade24Hours);
       if (Array.isArray(data.session?.enabledSessions)) setEnabledSessions(data.session.enabledSessions);
-      if (data.session?.windowsWorkerStoppedAck) setWindowsStoppedAck(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Tickwire demo engine state.");
     }
@@ -147,7 +144,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
     timezone?: string;
     trade24Hours?: boolean;
     enabledSessions?: BabyPipsSessionId[];
-    windowsWorkerStoppedAck?: boolean;
   }) {
     if (preview) return;
     try {
@@ -218,7 +214,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
   );
   const canStart = Boolean(
     config?.autonomousExecutionReady &&
-      windowsStoppedAck &&
       !session?.running &&
       !session?.killSwitchActive &&
       !session?.unknownReconcileRequired,
@@ -293,23 +288,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
         </div>
       )}
 
-      <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-200">
-        <input
-          type="checkbox"
-          checked={windowsStoppedAck}
-          disabled={busy}
-          onChange={(e) => {
-            const checked = e.target.checked;
-            setWindowsStoppedAck(checked);
-            void savePreferences({ windowsWorkerStoppedAck: checked });
-          }}
-          className="h-4 w-4 accent-red-500"
-        />
-        <span>
-          I confirm my Windows VPS worker is stopped on this Exness MT5 Demo account so only Tickwire controls orders.
-        </span>
-      </label>
-
       <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
@@ -359,7 +337,6 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
                   timezone,
                   trade24Hours,
                   enabledSessions,
-                  windowsWorkerStoppedAck: windowsStoppedAck,
                 },
                 "Tickwire demo worker started.",
               )
