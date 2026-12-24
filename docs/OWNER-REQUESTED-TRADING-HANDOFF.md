@@ -1,98 +1,82 @@
-# Owner-requested trading handoff for Copilot
+# Owner request for Copilot — trading robot and Admin controls
 
-**Purpose:** Carry the owner's current requests into a GitHub checkout so Copilot and other coding assistants can read them without this Replit chat. This is a requirements and status handoff, not a claim that the robot has been implemented.
+This is the owner’s direct handoff for the next coding agent. Read it with `replit.md`, `AGENTS.md`, `START-HERE.md`, `NEXT-STEPS.md`, `FINISH-COYN-BOOSTER.md`, `HFT-STRATEGY-REQUIREMENTS.md`, and `docs/SCALPING-ACCEPTANCE-SPEC.md`. Do not make the owner repeat details already recorded here or in the supplied project references.
 
-**Read first:** `AGENTS.md`, `FINISH-COYN-BOOSTER.md`, `NEXT-STEPS.md`, `HFT-STRATEGY-REQUIREMENTS.md`, `research/scalping/README.md`, and `docs/SCALPING-ACCEPTANCE-SPEC.md`. The current Replit task plan files are under ignored `.local/tasks/`; they do not appear in GitHub. This tracked document mirrors their current scope.
+## What the owner wants
 
-## Current state snapshot
+The owner says the current robot is not doing what they need and wants Copilot to take over the unfinished work. They want a useful, explainable, trend-aware scalping system that can stay available, take valid market entries, manage each open position predictably, and make its controls understandable in the Admin portal. These are requested outcomes, not claims about current capabilities or guaranteed market results.
 
-- The owner explicitly asked to build the HFT/exit work, but its Replit task is blocked by the risk-budget/Admin task.
-- The risk-budget/Admin task is in progress but currently waiting for input.
-- The certificate-symbol task is proposed and ordered after the HFT/exit task.
-- Pull request [#51](https://github.com/CoynBooster/cb/pull/51) is still open; GitHub last reported its merge status as `UNSTABLE`. Check its live status before editing the worker or saying it is ready to merge.
-- No trading-code changes or pull request for the HFT/exit, certificate-symbol, or Admin-control requests have been completed as of this handoff.
-- Recheck Replit task states and GitHub status when starting; these status notes can become stale.
+### Strategy and order execution
 
-## Owner's HFT and exit requirements
+- Treat the two owner-supplied legacy text specifications as **examples of desired trading style and order management only**. Their entry/exit logic is not the current bot’s specification.
+- In particular, the owner explicitly rejected the old pending buy-stop/sell-stop straddle and wants **market execution**. Do not copy its pending-order chasing, grid, or pyramiding. Do not add to a losing position.
+- Prefer trades aligned with a defined M5 trend and M1 entry timing. Explore liquidity sweeps, confirmed highs/lows, rejection, and opposing liquidity targets only as deterministic, testable rules. Specify pivot confirmation and avoid repainting or future-bar data.
+- Keep the service available to scan when it is authorized and healthy; do not force trades just to appear active. Respect broker sessions, rate limits, spread/cost checks, stale feeds, disconnections, and account authorization. Measure the real worker-to-broker latency; do not label a web/polling system institutional HFT or promise a fill speed.
+- Use plain status and event messages so the owner can tell why the robot is waiting, entering, modifying a stop, closing, or pausing.
 
-The two supplied legacy files explain the desired operating style. They are not the active strategy specification and their entry logic must not be copied.
+### Position management and close behavior
 
-- Use market execution, not the old pending-stop straddle or continuously chased pending orders. Do not copy pyramid entries or add to losing positions.
-- Build a deterministic, trend-aware and liquidity-aware candidate. Define confirmed swing/equal-high/equal-low levels, sweep and rejection evidence, the opposing liquidity target, invalidation, initial stop, and take-profit without repainting or using future bars. Use M5 context with M1 timing where validated.
-- The requested profit exit is a market-close request on the first fresh observation of **positive net floating profit after known costs**, rather than waiting for a fixed take-profit. The broker fill can still be delayed or slip and can finish negative; never promise an instant or guaranteed profitable fill. Measure worker polling, network, and broker execution latency.
-- Record a clear reason for every close and show it to the owner. Do not disable hard stops or risk controls to make positions wait longer.
-- Do not claim high-frequency performance, profitability, or an entry guarantee without realistic replay and actual demo evidence.
+- Attach and verify a broker-valid initial stop at entry. Preserve the fixed TP option the owner chose; any additional dollar exits must be separately configurable and must not silently remove the TP.
+- The owner wants profit-taking promptly: issue a close as soon as the configured condition is first observed on fresh data. They described both closing as soon as a trade is net-positive and setting a dollar target. Provide explicit, understandable settings for these behaviors rather than silently choosing one. Net means after known commission/swap and other modeled costs. Polling, network delay, broker execution, and slippage mean a close cannot be guaranteed to be instantaneous or profitable.
+- The owner selected **same-symbol basket** scope for the dollar group target. When enabled, calculate the same symbol’s combined net floating result and close that symbol’s basket at its configured target; do not close unrelated symbols. Keep any per-position target distinct and visible.
+- Add a configurable dollar-denominated break-even rule. Example requested: after a position reaches +$1 net, move its stop to lock about +$0.50 relative to entry. Convert dollars using the verified account currency, volume, tick value, and price grid. Move a stop only in the protective direction, verify broker acceptance, and explain that gaps/slippage can still produce a different result.
+- The owner also requested a configurable dollar loss boundary (example: stop a same-symbol basket near -$10 rather than allow a much larger loss). Define whether each setting is per-position or same-symbol basket in the UI, and keep the mandatory broker stop and account-level drawdown/margin safeguards. Never promise an exact maximum loss through a gap or slippage.
+- Audit every position-close path before changing exit logic. Store and show a specific close reason, timestamp, requested price, broker-confirmed price, and result. Match unexplained closures to broker history; do not guess that an individual historical trade closed at its stop.
 
-## Known early-close paths to audit
+### Lot sizing and account safety
 
-In the current worker source, positions can close before their individual stop is reached for explicit reasons:
+- The owner does not want an arbitrary application-side lot ceiling. Do not present an invented universal cap as a broker rule.
+- Fixed-lot mode should accept any size the **verified broker contract and account policy** allow; validate min/max/step, stop distance, costs, account currency, margin/free margin, equity/balance, and aggregate exposure before sending. Reject an invalid or unaffordable order with the exact reason.
+- Auto-lot mode should calculate from current equity (and show balance, equity, free margin, estimated stop loss, and resulting lot). Include commission and verified contract/tick-value conversion. Round down to a valid lot step. If necessary account/specification data is missing or stale, fail closed rather than inventing a size.
+- Removing a UI cap does not mean bypassing broker limits, mandatory stops, margin checks, account authorization, or verified risk controls.
 
-- **Margin Guard:** closes the worst losing position when free margin is below 20% of equity or margin level is below 150%.
-- **Basket loss cap:** flattens positions when combined floating basket loss reaches the configured risk cap.
-- **Profit Vault / daily drawdown:** can flatten positions and stop the session.
-- **Session profit target / basket profit target:** can close open positions after their target condition is met.
-- **Manual flatten / emergency stop:** owner-triggered close paths.
-- **Broker stop, take-profit, or external/manual action:** must be distinguished using broker history, not guessed from the website event alone.
+### Admin controls, cooldown, and “Kill Switch”
 
-The exact cause of a particular historical close cannot be asserted without matching its worker event to broker trade history. Preserve the margin, drawdown, broker, unknown-outcome, and emergency protections while making each close reason explicit.
+- The owner dislikes the “Kill Switch” label and routine controls that unexpectedly stop the robot. Replace confusing wording with plain labels, grouped under an Admin **Safety & Recovery** area, and explain for every control what it changes, what can stop new entries, whether it can close positions, and how recovery works.
+- The owner asked for routine cooldowns to be paused by default and for an Admin option to control them. Keep routine post-loss cooldown distinct from hard account protections.
+- The owner wants the service to remain active rather than silently turn itself off. Make the armed/paused/stopped state durable, show the exact pause reason, and provide a safe, auditable recovery path.
+- Do **not** permanently remove emergency-stop capability or disable daily-loss/drawdown, broker margin, mandatory stop-loss, stale-feed, authentication, or unknown-order protections. A user-facing wording change is not permission to remove these controls. When a hard protection trips, explain the measured trigger and required recovery; do not silently resume or claim uninterrupted trading.
+- Any policy intended to apply to all members belongs in the Admin/global policy design, but current project authorization is only for manually activated testing on the owner’s personal Exness DEMO account. Do not enable multi-member or real-money execution without new explicit authorization and completed security/reconciliation gates.
 
-Primary source files:
-- `artifacts/coyn-booster/src/lib/tickwire-worker.server.ts`
-- `artifacts/coyn-booster/src/lib/tickwire-execution.server.ts`
-- `artifacts/coyn-booster/src/lib/tickwire-ledger.server.ts`
-- `artifacts/coyn-booster/src/lib/bot-switches.ts`
-- `tests/tickwire-bot-controls.test.ts`
-- `tests/tickwire-execution.test.ts`
+### Certificates and symbol names
 
-## Risk budget and Admin safety controls
+- Certificates must identify the instrument from verified position/closed-trade history, not from the current chart selection or a gold fallback.
+- Show the broker’s exact ticker plus a readable name (for example BTCUSD / Bitcoin or the verified NASDAQ ticker / NASDAQ); list all symbols for a multi-symbol result. If source history cannot prove the instrument, label it unknown instead of inventing gold.
+- Do not rewrite old certificates without evidence that establishes their original instrument.
 
-The owner wants risk budgets enforced before each demo order, and an Admin safety section that plainly explains which controls pause entries, which may close a position, and what resets each state.
+### Tickwire webhook and payments
 
-- Put cooldown and protective controls together under an Admin “Safety & Recovery” section with simple explanations and accurate current states.
-- The **routine post-loss timer cooldown** should be paused by default (OFF), but Admin must be able to turn it on. Turning it off must not bypass basket loss limits, daily drawdown protection, margin checks, broker limits, or unknown-outcome safeguards.
-- Use **Emergency Stop** as the user-facing term where “Kill Switch” appears. It should be inactive by default and available for an authorized Admin to activate.
-- Keep hard emergency, daily drawdown, mandatory stop-loss, broker-margin, and unresolved-order protections enforced. Do not add a control that permanently disables them or clears them without verified reconciliation.
-- For fixed lots and auto lots, validate estimated loss at broker-confirmed stops, all existing and proposed order exposure, account currency, costs, and margin. Auto sizing may reduce size only when auto mode is selected; reject unaffordable fixed size. Slippage and gaps can exceed estimated loss.
+- The previously supplied webhook endpoint was `https://cb-3gcb.onrender.com/api/tickwire-webhook`; verify that it is still the current deployed endpoint before relying on it.
+- In Tickwire, the **endpoint URL** field receives the webhook URL. The **signing secret** belongs only in server-side secret storage and must match the provider’s signature configuration. They are different values. Never put the secret in the URL, client code, logs, or Git.
+- The owner observed HTTP 400 from Tickwire. Diagnose the exact request validation/signature/payload mismatch by comparing Tickwire’s current documented headers and payload with the server handler. Log only a safe error code and request ID, never the signing secret or sensitive account payload. A 400 alone does not prove which field is wrong.
+- Stripe was requested as **Coming Soon** after the connection card was dismissed. Do not activate checkout or payments without a later request and completed payment/security work.
 
-Relevant code:
-- `artifacts/coyn-booster/src/components/cb/ControlConsole.tsx`
-- `artifacts/coyn-booster/src/components/cb/TickwireDemoExecutionPanel.tsx`
-- `artifacts/coyn-booster/src/lib/bot-switches.ts`
-- `artifacts/coyn-booster/src/lib/execution-mode.server.ts`
+## Legacy reference warning
 
-## Certificate instrument attribution
+The old prompt described trend-aligned short trades, protective stops/trailing, explicit close reasons, honest cost-aware testing, clear statistics, and a simple panel. The old MT5 specification also described a pending-order straddle, repeated order modification, adding positions as price moved, aggressive trailing, and dramatic video claims. The owner supplied these files to explain the desired style and handling, **not to copy their strategy**. The owner later explicitly asked for market orders and no pending-stop straddle. The video’s profit/trade-frequency claims are unverified and must not be repeated.
 
-The owner reports BTC and NASDAQ trades receiving certificates labeled as gold.
+The original uploaded files are under ignored `attached_assets/` and are not available in a GitHub checkout. This handoff captures their relevant intent and conflict warnings so Copilot does not need those ignored uploads.
 
-- The target-worker path currently falls back to `XAUUSD`; the ledger insert and read paths also have gold fallbacks.
-- The downloadable certificate can use the current chart selection instead of the symbol that produced the verified target.
-- Derive certificate instruments from reconciled positions and verified closed-trade history. Show the exact broker ticker plus a readable instrument name; list every symbol for a multi-symbol session.
-- Never replace known BTC/NASDAQ symbols with gold. If history cannot establish a symbol, show it as unknown rather than inventing one.
-- Do not rewrite old certificate rows without verified original evidence.
+## Current implementation truth and non-negotiable gates
 
-Relevant code:
-- `artifacts/coyn-booster/src/lib/tickwire-worker.server.ts`
-- `artifacts/coyn-booster/src/lib/tickwire-ledger.server.ts`
-- `artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx`
-- `artifacts/coyn-booster/src/components/cb/TargetHitCertificate.tsx`
+- Current project instructions say the website and read-only MT5 monitoring exist, but automated trading is unfinished and real-money activation is not authorized. Some demo execution components and bounded-scan work exist in source; source or fake-broker tests are not proof of a live broker order.
+- The installed chart EA is telemetry-only. Do not present it as an order executor. Do not assume a separate Windows worker, old Exness API, Render process, or stale endpoint is the active path; inspect current source, deployment, and authorized account status first.
+- The project’s current approved sequence is **data/backtester → exact strategies → independent confluence → demo bot → prop section**, with an explicit owner approval after each stage. No AI API key may make trade decisions. The recorded-gold sample lost money; multi-year Gold/BTC/NASDAQ acceptance is incomplete. Preserve negative results.
+- Existing project instructions authorize only manually activated tests on one personal Exness DEMO account. Do not send real-money orders, activate other members, change credentials, rotate tokens, install on a VPS, or alter production without separate authorization.
+- Preserve broker stop validation, authenticated durable/idempotent commands, fill and restart reconciliation, margin/exposure controls, and unknown-outcome lockouts. A timeout is not proof an order failed; never blindly retry an uncertain order.
+- Never promise profitability, uninterrupted operation, an exact dollar maximum loss, zero delay, or that price will not revisit a stop.
 
-## Required stage order and evidence limits
+## Copilot work order
 
-Follow the owner's approved sequence: **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an owner approval gate after each stage and no AI API key for trade decisions. Do not skip a stage because the user wants the work finished quickly.
+1. Verify current branch, open PRs, deployment/version status, and authorized scope. Read the project guides above. Do not assume old PR or task-panel status is current.
+2. Report the actual current execution path and enumerate every close/pause/stop path in code, with the reason recorded or missing. Distinguish source behavior from verified broker behavior.
+3. Fix observability and mismatched/ambiguous Admin wording first, without weakening authorization or hard protections.
+4. Implement requested position-management settings only in the approved demo path: first-observed net-positive/dollar close choices, same-symbol basket target, fixed TP, dollar break-even, dollar loss boundary, broker-valid sizing, and exact event reasons. Add unit tests for each setting, adverse paths, partial/unknown results, and restart recovery.
+5. Keep strategy research deterministic and cost-aware. Define and test trend/liquidity entry rules on chronological out-of-sample data; do not activate unaccepted rules in the demo executor.
+6. Fix certificate instrument attribution using verified history. Test BTC, NASDAQ, gold, multi-symbol, and unknown-history cases.
+7. For Tickwire, verify endpoint and signature contract against the provider’s current documentation and add safe failure diagnostics; never expose secrets.
+8. Run the relevant test suites and report what remains unverified externally. Make a focused pull request with the code and tests. Do not merge or deploy without the owner’s authorization.
 
-- Stage 1's existing recorded-gold sample lost money: 26 trades, 8 wins / 18 losses, net `-$13.74` at baseline and `-$16.44` with doubled slippage in its $500 scenario. The $10 scenario took no trades under the modeled costs.
-- The sample is partial, not a full multi-year/out-of-sample acceptance. Multi-year Gold/BTC coverage, verified historical costs, and later-stage backtests are incomplete.
-- Synthetic tests verify engineering only; they are not market-performance evidence.
-- Do not activate a strategy in the demo worker until the documented acceptance gates and owner approval are met. No live-money trading is authorized.
+## User-facing instructions after work
 
-## Work order
-
-1. Resolve the risk-budget/Admin prerequisite and verify PR #51's current status before touching conflicting worker code.
-2. Audit all close paths, make reasons visible and test the first-net-positive close behavior with realistic costs and latency.
-3. Define and evaluate liquidity-aware entries using exact, non-repainting rules and valid chronological holdouts.
-4. Only after stage evidence and owner approval, integrate qualified logic into the demo route.
-5. After the HFT/exit worker changes settle, fix certificate symbol attribution using verified instruments.
-
-## Handoff limits
-
-This document does not contain credentials, broker account numbers, private tokens, or personal data. It does not authorize a real-money order, remove risk controls, merge a pull request, or deploy the app. Replit task IDs are not required to understand the work; verify task-panel blockers before acting.
+Use plain language and give the owner one clear next action. Do not ask them to repeat information already in this handoff, re-enter credentials, or run another setup loop unless a specific verified external blocker makes that necessary. State clearly if the task is blocked by an approval gate or unavailable broker evidence.
