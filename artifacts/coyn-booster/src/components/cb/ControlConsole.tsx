@@ -163,7 +163,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       setExecMode(data.mode);
       setExecModeNote(
         data.mode === "hft_tick"
-          ? "Saved demo tick mode. The updated worker checks for breakouts during authorized scans."
+          ? "Saved Fast Market Mode. A confirmed setup is sent as a market order during the next worker scan."
           : "Saved preference: Standard Scalping. Starting a session still requires the matching connected worker and verified account state.",
       );
     } catch (err) {
@@ -288,7 +288,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             <span className="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-300">Deterministic · $0 AI API Credits</span>
           </div>
           <h2>Robot Execution Mode</h2>
-          <p className="cw-help">Switch your execution profile below. Clients never see mode switches or HFT labels. Both modes run the local All-Bundle multi-strategy engine with zero AI API credits.</p>
+          <p className="cw-help">Switch your execution profile below. Clients never see these owner-only mode switches. Both modes use the local multi-strategy engine with zero AI API credits.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -311,12 +311,12 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               className={`rounded-xl border p-4 text-left transition ${execMode === "hft_tick" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-white">HFT Tick Mode</strong>
+                <strong className="text-sm text-white">Fast Market Mode</strong>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
                   {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Places pending buy-stop / sell-stop breakout orders (expire after 60s) and adds a micro-breakout setup. Signals use closed 1-minute candles and the engine scans about every 10 seconds. This is not true tick-level HFT.</p>
+              <p className="mt-2 text-xs text-zinc-300">Adds a confirmed micro-breakout setup and sends it as an immediate market order. Signals use closed 1-minute candles; the engine scans about every 10 seconds. This is not true tick-level HFT.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}

@@ -5,7 +5,7 @@ import { DEFAULT_TRADE_POLICY } from "../artifacts/coyn-booster/src/lib/executio
 import { brokerLotProblem } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
 import { summarizeClosedDeals } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
 import { resetTickwireStats } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
-import { runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
+import { buildMarketEntryOrder, runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 
 const env = {
   TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
@@ -143,6 +143,16 @@ test("chosen lot must match broker minimum, step and maximum and is never adjust
   assert.match(brokerLotProblem(0.005, 0.01, 100, 0.01)!, /minimum/);
   assert.match(brokerLotProblem(200, 0.01, 100, 0.01)!, /maximum/);
   assert.match(brokerLotProblem(0.015, 0.01, 100, 0.01)!, /steps/);
+});
+
+test("fast market entries always use an immediate market order, never pending buy or sell stops", () => {
+  for (const side of ["BUY", "SELL"] as const) {
+    const order = buildMarketEntryOrder("XAUUSD", side, 0.01, side === "BUY" ? 1990 : 2010, side === "BUY" ? 2020 : 1980);
+    assert.equal(order.orderType, "MARKET");
+    assert.equal(order.actionType, side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL");
+    assert.ok(!("openPrice" in order));
+    assert.ok(!order.actionType.includes("STOP"));
+  }
 });
 
 test("closed-trade summary ignores deposits and still-open positions", () => {
