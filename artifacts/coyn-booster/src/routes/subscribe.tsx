@@ -214,8 +214,8 @@ function SubscribePage() {
       </label>
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-xs text-muted-foreground">
-        Payments are processed securely by Paystack. You'll be redirected to Paystack's checkout
-        page to complete payment, then brought back here.
+        Paystack is available now. Stripe payments are coming soon and are not available at checkout
+        yet. You'll be redirected to Paystack to complete payment, then brought back here.
       </p>
     </main>
   );
