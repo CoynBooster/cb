@@ -14,6 +14,7 @@ import { OwnerManagement } from "./OwnerManagement";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
 import { CBMark } from "./shared";
 import "./workspace.css";
+import { BOT_TOGGLES, DEFAULT_BOT_SWITCHES, normalizeBotSwitches, type BotSwitches } from "../../lib/bot-switches";
 
 type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "connection";
 const tabs = [
@@ -37,6 +38,7 @@ type TradePolicy = {
   spreadFilterEnabled: boolean;
   maxSpreadPoints: number;
   maxCryptoSpreadPoints: number;
+  switches: BotSwitches;
   updatedAt?: string | null;
 };
 const POLICY_CURRENCIES = ["USD", "ZAR", "INR", "NGN", "GBP", "EUR"] as const;
@@ -51,6 +53,7 @@ const DEFAULT_POLICY: TradePolicy = {
   spreadFilterEnabled: true,
   maxSpreadPoints: 120,
   maxCryptoSpreadPoints: 450,
+  switches: DEFAULT_BOT_SWITCHES,
 };
 export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const { user } = useSiteAuth();
@@ -71,7 +74,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       const [modeRes, policyRes, twRes] = await Promise.all([
         memberFetch("/api/cb/owner/execution-mode"),
         memberFetch("/api/cb/owner/trade-policy"),
-        memberFetch("/api/cb/owner/tickwire-engine/status"),
+        memberFetch("/api/cb/owner/tickwire-engine"),
       ]);
       const data = await modeRes.json();
       if (modeRes.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
@@ -88,6 +91,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           spreadFilterEnabled: pData.spreadFilterEnabled !== false,
           maxSpreadPoints: Number(pData.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
           maxCryptoSpreadPoints: Number(pData.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
+          switches: normalizeBotSwitches(pData.switches),
           updatedAt: pData.updatedAt ?? null,
         });
         setPolicyLoaded(true);
@@ -117,6 +121,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           spreadFilterEnabled: policy.spreadFilterEnabled,
           maxSpreadPoints: policy.maxSpreadPoints,
           maxCryptoSpreadPoints: policy.maxCryptoSpreadPoints,
+          switches: policy.switches,
         }),
       });
       const data = await response.json();
@@ -132,6 +137,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         spreadFilterEnabled: data.spreadFilterEnabled !== false,
         maxSpreadPoints: Number(data.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
         maxCryptoSpreadPoints: Number(data.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
+        switches: normalizeBotSwitches(data.switches),
         updatedAt: data.updatedAt ?? null,
       });
       setPolicyLoaded(true);
@@ -310,7 +316,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Demo tick breakouts after a closed-candle signal. Splits the approved total lot size across up to six market orders on hedging accounts. Requires local basket authorization. No pending orders or guaranteed speed.</p>
+              <p className="mt-2 text-xs text-zinc-300">Places pending buy-stop / sell-stop breakout orders (expire after 60s) and adds a micro-breakout setup. Signals use closed 1-minute candles and the engine scans about every 10 seconds. This is not true tick-level HFT.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
@@ -319,7 +325,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             <div>
               <h3 className="text-base font-bold text-white">Global Trading Policies</h3>
               <p className="mt-1 text-xs text-zinc-400">
-                These settings apply to the owner-bound Tickwire demo engine, not separate member broker terminals. The outbound Windows worker keeps its own one-position-at-a-time safety limit.
+                These settings apply to the owner-bound Tickwire demo engine, not separate member broker terminals.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -338,7 +344,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     {policy.spreadFilterEnabled ? "ON" : "OFF"}
                   </button>
                 </div>
-                <p className="text-[10px] text-amber-200/80">OFF bypasses this spread threshold only. Invalid data, volatility spikes, and session rules still block entries.</p>
+                <p className="text-[10px] text-amber-200/80">OFF ignores spread completely. Other filters have their own switches below.</p>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
                   Gold, forex &amp; indices (points)
                   <input
@@ -382,19 +388,19 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   </button>
                 </div>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
-                  Configured limit (1–6)
+                  Maximum open orders (1–200)
                   <input
                     type="number"
                     min="1"
-                    max="6"
+                    max="200"
                     step="1"
                     disabled={!policy.orderLimitEnabled}
                     value={policy.maxOrders}
-                    onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(6, Math.round(Number(e.target.value) || 1))) }))}
+                    onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(200, Math.round(Number(e.target.value) || 1))) }))}
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF bypasses this setting only; the demo engine still has a fixed six-order ceiling.</p>
+                <p className="text-[10px] text-amber-200/80">OFF removes the bot's order cap. Your broker's margin and volume rules still apply.</p>
               </section>
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -424,9 +430,59 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF bypasses the Admin basket cap only. Per-trade risk, mandatory stops, margin, and the hard drawdown guard remain.</p>
+                <p className="text-[10px] text-amber-200/80">OFF removes the basket loss cap and daily loss limit. Every order still carries a stop loss, but no limit checks how much money your chosen lot puts at risk.</p>
               </section>
             </div>
+            <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
+              <div>
+                <h4 className="text-xs font-bold text-white">Bot switches</h4>
+                <p className="text-[10px] text-zinc-400">
+                  Tap to turn on or off, then press Save. Always on: demo account only, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
+                </p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {BOT_TOGGLES.map(([key, label, help]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="switch"
+                    aria-checked={policy.switches[key]}
+                    onClick={() => setPolicy((p) => ({ ...p, switches: { ...p.switches, [key]: !p.switches[key] } }))}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/60 p-2.5 text-left"
+                  >
+                    <span>
+                      <span className="block text-xs font-bold text-white">{label}</span>
+                      <span className="block text-[10px] text-zinc-400">{help}</span>
+                    </span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${policy.switches[key] ? "bg-emerald-500/20 text-emerald-200" : "bg-white/10 text-zinc-300"}`}>
+                      {policy.switches[key] ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {([
+                  ["ordersPerSignal", "Orders per entry (0 = fill the order limit)", 100],
+                  ["basketProfitAmount", "Basket profit amount to close all", 10000000],
+                ] as const).map(([key, label, max]) => (
+                  <label key={key} className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                    {label}
+                    <input
+                      type="number"
+                      min="0"
+                      max={max}
+                      step={key === "ordersPerSignal" ? 1 : "any"}
+                      value={policy.switches[key]}
+                      onChange={(e) => {
+                        const value = Math.max(0, Math.min(max, Number(e.target.value) || 0));
+                        setPolicy((p) => ({ ...p, switches: { ...p.switches, [key]: key === "ordersPerSignal" ? Math.round(value) : value } }));
+                      }}
+                      className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
             <label className="grid max-w-sm gap-1 text-xs font-semibold text-zinc-300">
               <span>High-lot warning above</span>
               <input

@@ -2,7 +2,7 @@ import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
 import type { ExecutionBlock } from "../../lib/vps-start-status";
-import { normalizeBrokerMinimumLot } from "../../lib/normalize-broker-lot";
+import { brokerLotProblem, normalizeBrokerMinimumLot } from "../../lib/normalize-broker-lot";
 import {
   type BabyPipsSessionId,
 } from "../../lib/babypips-timezones";
@@ -373,8 +373,9 @@ export function MemberWorkspace({
     } catch {}
     return { XAUUSD: { lot: 0.01, orders: 1, enabled: true } };
   });
-  const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; contractSize: number; price: number; leverage: number; point: number }>>({});
+  const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; maxVolume: number; volumeStep: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
+  const [pairDraftLot, setPairDraftLot] = useState<string>("");
   const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number | null; volumeStep: number | null; loading: boolean; error?: string } | null>(null);
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
@@ -383,7 +384,7 @@ export function MemberWorkspace({
   const [showCertGallery, setShowCertGallery] = useState<boolean>(false);
   const [scanCountdown, setScanCountdown] = useState<number>(10);
   const [tickwireEngine, setTickwireEngine] = useState<{
-    config: { autonomousExecutionReady: boolean; symbols: string[] };
+    config: { autonomousExecutionReady: boolean; accountBindingConfigured?: boolean; blockers?: string[]; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
     tradeSummary?: { totalTrades: number; buys: number; sells: number; wins: number; losses: number; winRatePct: number };
     executionMode?: "hft_tick" | "standard";
@@ -417,9 +418,6 @@ export function MemberWorkspace({
   } | null>(null);
   const tickwireHydrated = useRef(false);
   const [accountProfile, setAccountProfile] = useState<"personal" | "prop">("personal");
-  const [sessionStartEquity, setSessionStartEquity] = useState<number | null>(null);
-  const [targetHitBanner, setTargetHitBanner] = useState<string>("");
-  const [savedCerts, setSavedCerts] = useState<Array<{ id: string; profit: number; target: number; symbol: string; achievedAt: string }>>([]);
   const [certModal, setCertModal] = useState<null | {
     profit: number;
     target: number;
@@ -430,7 +428,6 @@ export function MemberWorkspace({
     isPreview: boolean;
     achievedAt: string;
   }>(null);
-  const targetStopFired = useRef(false);
 
   // Live worker & billing state
   const [workerState, setWorkerState] = useState<WorkerState | null>(null);
@@ -457,25 +454,6 @@ export function MemberWorkspace({
       const savedSym = window.localStorage.getItem(`cb-sym-v1:${user.id}`);
       const savedBroker = window.localStorage.getItem(`cb-broker-v1:${user.id}`);
       const savedTarget = window.localStorage.getItem(`cb-target-v1:${user.id}`);
-      const savedCertRaw = window.localStorage.getItem(`cb-certs-v1:${user.id}`);
-      if (savedLot && Number.isFinite(Number(savedLot)) && Number(savedLot) >= 0.01) {
-        setLotSize(Number(savedLot));
-        setLotDraft(String(Number(savedLot)));
-      }
-      const savedAcctType = window.localStorage.getItem(`cb-account-profile-picked-v1:${user.id}`);
-      if (savedAcctType === "personal" || savedAcctType === "prop") {
-        setAccountProfile(savedAcctType);
-        setShowAccountTypePicker(false);
-      } else if (!preview) {
-        setShowAccountTypePicker(true);
-      }
-      if (savedSym) setSymbol(savedSym);
-      if (savedBroker) setBroker(savedBroker);
-      if (savedTarget !== null) setProfitTargetInput(savedTarget);
-      if (savedCertRaw) {
-        const parsed = JSON.parse(savedCertRaw);
-        if (Array.isArray(parsed)) setSavedCerts(parsed);
-      }
       if (window.localStorage.getItem(`cb-high-lot-ok-v1:${user.id}`) === "1") {
         setHighLotAccepted(true);
       }
@@ -680,7 +658,7 @@ export function MemberWorkspace({
 
   const saveTickwirePrefs = useCallback(
     async (patch: Record<string, unknown>) => {
-      if (preview || !ownerAccess || !tickwireEngine?.config?.autonomousExecutionReady) return;
+      if (preview || !ownerAccess || !tickwireEngine?.config?.accountBindingConfigured) return;
       try {
         const r = await memberFetch(api("/owner/tickwire-engine/preferences"), {
           method: "POST",
@@ -697,7 +675,7 @@ export function MemberWorkspace({
         // non-fatal
       }
     },
-    [preview, ownerAccess, tickwireEngine?.config?.autonomousExecutionReady],
+    [preview, ownerAccess, tickwireEngine?.config?.accountBindingConfigured],
   );
 
   useEffect(() => {
@@ -714,7 +692,7 @@ export function MemberWorkspace({
   const workerOnline = workerConnection.online;
   const tickwireReady = Boolean(ownerAccess && tickwireEngine?.config?.autonomousExecutionReady);
   const isConnected = connected || workerOnline || tickwireReady;
-  const botRunning = tickwireReady
+  const botRunning = ownerAccess
     ? Boolean(tickwireEngine?.session?.running)
     : scanSessionActive(workerState?.scanSession,workerOnline,workerState?.serverTimeMs === undefined ? clock : workerState.serverTimeMs + monotonicNow - (workerRequest.current ?? monotonicNow));
   const workerCompatible = report?.capabilities?.includes("bounded-scan-v1") === true;
@@ -725,8 +703,7 @@ export function MemberWorkspace({
       !workerBusy &&
       !botRunning &&
       !tickwireEngine?.session?.killSwitchActive &&
-      !tickwireEngine?.session?.unknownReconcileRequired &&
-      lotSize >= 0.01
+      !tickwireEngine?.session?.unknownReconcileRequired
     : !preview &&
       !workerBusy &&
       !botRunning &&
@@ -804,7 +781,7 @@ export function MemberWorkspace({
   }
 
   const detectBrokerMinLot = useCallback(
-    async (rawSym: string): Promise<{ minVolume: number; volumeStep: number } | null> => {
+    async (rawSym: string): Promise<{ minVolume: number; maxVolume: number; volumeStep: number } | null> => {
       const cleaned = rawSym.trim();
       if (!cleaned || cleaned.length < 2 || preview || !ownerAccess) return null;
       setDetectedSpec({ symbol: cleaned, minVolume: null, volumeStep: null, loading: true });
@@ -825,16 +802,17 @@ export function MemberWorkspace({
         }
         const minVol = data.minVolume;
         const step = data.volumeStep;
+        const maxVol = Number(data.maxVolume) > 0 ? Number(data.maxVolume) : minVol;
         const price = Number(data.ask || data.bid || 0);
         const contractSize = Number(data.contractSize || 0);
         const leverage = Number(data.leverage || 0);
         const point = Number(data.point || 0);
         setPairSpecs((prev) => ({
           ...prev,
-          [cleaned]: { minVolume: minVol, contractSize, price, leverage, point },
+          [cleaned]: { minVolume: minVol, maxVolume: maxVol, volumeStep: step, contractSize, price, leverage, point },
         }));
         setDetectedSpec({ symbol: cleaned, minVolume: minVol, volumeStep: step, loading: false });
-        return { minVolume: minVol, volumeStep: step };
+        return { minVolume: minVol, maxVolume: maxVol, volumeStep: step };
       } catch {
         setDetectedSpec({
           symbol: cleaned,
@@ -908,7 +886,7 @@ export function MemberWorkspace({
     setWorkerBusy(true);
     setWorkerNotice("");
     try {
-      if (tickwireReady) {
+      if (ownerAccess) {
         const endpoint = kind === "session" ? "/owner/tickwire-engine/start" : "/owner/tickwire-engine/stop";
         const enabledEntries = Object.entries(pairConfig).filter(([, v]) => v.enabled);
         const activeConfig = Object.fromEntries(enabledEntries);
@@ -939,7 +917,6 @@ export function MemberWorkspace({
                   timezone: "Africa/Johannesburg",
                   trade24Hours: false,
                   enabledSessions: ["LONDON", "NEW_YORK"],
-                  windowsWorkerStoppedAck: true,
                 }
               : {},
           ),
@@ -969,22 +946,15 @@ export function MemberWorkspace({
       });
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
-      if (kind === "session") {
-        targetStopFired.current = false;
-        const eq = workerOnline ? report?.snapshot?.equity : account.equity;
-        setSessionStartEquity(typeof eq === "number" && Number.isFinite(eq) ? eq : null);
-      } else {
-        setSessionStartEquity(null);
-      }
       setWorkerNotice(kind === "session" ? "" : "Stop requested. Existing positions are not closed.");
       await refreshWorker();
     } catch (err) {
       setWorkerNotice(
-        tickwireReady && err instanceof Error
+        ownerAccess && err instanceof Error
           ? err.message
           : "The request was not confirmed. Trading has not been enabled; please contact support.",
       );
-      if (tickwireReady) await refreshTickwire();
+      if (ownerAccess) await refreshTickwire();
       else await refreshWorker();
     } finally {
       setWorkerBusy(false);
@@ -997,7 +967,11 @@ export function MemberWorkspace({
       void triggerBot("stop");
       return;
     }
-    if (tickwireReady) {
+    if (ownerAccess) {
+      if (!tickwireReady) {
+        setWorkerNotice(tickwireEngine?.config?.blockers?.[0] || "The demo engine status is still loading.");
+        return;
+      }
       void triggerBot("session");
       return;
     }
@@ -1033,31 +1007,6 @@ export function MemberWorkspace({
   }, [tickwireEngine?.session?.running]);
   const parsedProfitTarget = Number(profitTargetInput);
   const activeProfitTarget = Number.isFinite(parsedProfitTarget) && parsedProfitTarget > 0 ? parsedProfitTarget : 0;
-  const sessionProfit =
-    botRunning && sessionStartEquity !== null && displayedSnapshot && typeof displayedSnapshot.equity === "number"
-      ? displayedSnapshot.equity - sessionStartEquity
-      : null;
-
-  useEffect(() => {
-    if (!botRunning || activeProfitTarget <= 0 || sessionProfit === null || targetStopFired.current) return;
-    if (sessionProfit >= activeProfitTarget) {
-      targetStopFired.current = true;
-      const entry = {
-        id: `cert-${Date.now()}`,
-        profit: sessionProfit,
-        target: activeProfitTarget,
-        symbol: w?.symbol || symbol,
-        achievedAt: new Date().toISOString(),
-      };
-      setSavedCerts((prev) => {
-        const next = [entry, ...prev].slice(0, 20);
-        try { window.localStorage.setItem(`cb-certs-v1:${user.id}`, JSON.stringify(next)); } catch {}
-        return next;
-      });
-      setTargetHitBanner(`Target $${activeProfitTarget.toFixed(2)} hit! Go check your Certificates.`);
-      void triggerBot("stop");
-    }
-  }, [botRunning, activeProfitTarget, sessionProfit, w?.symbol, symbol, user.id]);
   const money = (value: number | null) =>
     isConnected && value !== null && Number.isFinite(value)
       ? `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${(workerOnline ? report?.snapshot?.currency : account.currency) ?? "USD"}`
@@ -1510,7 +1459,7 @@ export function MemberWorkspace({
                       </div>
                     </div>
                     <span className="rounded-full border border-red-500/30 bg-red-950/40 px-2.5 py-0.5 text-[10px] font-semibold text-red-200">
-                      {tickwireReady ? "DEMO ENGINE" : "WINDOWS WORKER"}
+                      {tickwireReady ? "DEMO ENGINE" : ownerAccess ? "DEMO SETUP NEEDED" : "WINDOWS WORKER"}
                     </span>
                   </div>
 
@@ -1545,6 +1494,17 @@ export function MemberWorkspace({
                                 : `Broker minimum lot detected: ${detectedSpec.minVolume}`}
                           </p>
                         )}
+                        <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                          Lot size (leave empty for the broker minimum)
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={pairDraftLot}
+                            onChange={(e) => setPairDraftLot(e.target.value)}
+                            className="h-10 w-full rounded-xl border border-white/10 bg-black/75 px-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
+                          />
+                        </label>
                         <button
                           type="button"
                           disabled={
@@ -1556,12 +1516,16 @@ export function MemberWorkspace({
                             if (!sym) return;
                             const spec = await detectBrokerMinLot(sym);
                             if (!spec) return;
-                            const automaticLot = normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
-                            if (automaticLot === null) {
-                              setWorkerNotice(`Could not calculate a valid broker lot step for ${sym}. Pair was not added.`);
+                            const chosen = pairDraftLot.trim()
+                              ? Number(pairDraftLot)
+                              : normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
+                            const problem = brokerLotProblem(chosen ?? 0, spec.minVolume, spec.maxVolume, spec.volumeStep);
+                            if (chosen === null || problem) {
+                              setWorkerNotice(`${sym} was not added. ${problem ?? "The broker lot step is invalid."}`);
                               return;
                             }
-                            persistPairConfig({ ...pairConfig, [sym]: { lot: automaticLot, orders: 1, enabled: true } });
+                            persistPairConfig({ ...pairConfig, [sym]: { lot: chosen, orders: 1, enabled: true } });
+                            setPairDraftLot("");
                             setPairDraftSymbol("");
                             setDetectedSpec(null);
                           }}
@@ -1588,11 +1552,35 @@ export function MemberWorkspace({
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] text-zinc-400">
                               {!cfg.enabled
-                                ? "Paused · remove and re-add to enable"
+                                ? "Paused"
                                 : pairSpecs[pairName]?.minVolume
-                                ? `Broker minimum: ${pairSpecs[pairName].minVolume} lot`
-                                : "Broker minimum checked at Start"}
+                                ? `Min ${pairSpecs[pairName].minVolume}`
+                                : "Checked at Start"}
                             </span>
+                            <input
+                              key={`${pairName}-${cfg.lot}`}
+                              type="number"
+                              min="0"
+                              step="any"
+                              aria-label={`Lot size for ${pairName}`}
+                              defaultValue={cfg.lot}
+                              disabled={botRunning}
+                              onBlur={(e) => {
+                                const next = Number(e.target.value);
+                                if (next === cfg.lot) return;
+                                const spec = pairSpecs[pairName];
+                                const problem = spec
+                                  ? brokerLotProblem(next, spec.minVolume, spec.maxVolume, spec.volumeStep)
+                                  : next > 0 ? null : "Enter a lot above zero.";
+                                if (problem) {
+                                  setWorkerNotice(`${pairName}: ${problem}`);
+                                  e.target.value = String(cfg.lot);
+                                  return;
+                                }
+                                persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: next } });
+                              }}
+                              className="h-8 w-20 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-55"
+                            />
                             {!botRunning && (
                               <button
                                 type="button"
@@ -1613,7 +1601,7 @@ export function MemberWorkspace({
                     </div>
 
                     <p className="rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-[10px] text-zinc-400">
-                      Lot size is detected from the connected broker. Admin policies set spread, risk, and order limits automatically.
+                      Choose a lot for each pair. It is checked against your broker's minimum, step and maximum, and used exactly as set.
                     </p>
 
                     <datalist id="cb-symbols-datalist">
@@ -1700,13 +1688,13 @@ export function MemberWorkspace({
                     </div>
                     <p className="text-[11px] text-zinc-400">
                       {botRunning
-                        ? "Target is locked for this session. Auto-flattens, stops, and issues a verified certificate only when reached."
+                        ? "Target is locked for this session. When closed profit reaches it, the bot closes everything and stops. A certificate is issued only after broker history confirms it."
                         : "Set your profit target and tap Set & Lock. Once the bot starts, the target stays locked until you stop."}
                     </p>
                   </div>
 
                   <p className="mt-3 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-[11px] text-zinc-400">
-                    Automatic schedule: Johannesburg timezone, London and New York sessions. Technical protections are applied by the demo engine.
+                    Trading hours and protections follow the switches in Admin.
                   </p>
 
                   <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs" role="status">
@@ -1732,24 +1720,6 @@ export function MemberWorkspace({
                             } as Record<string, string>)[report?.trailStatus ?? ""] ?? "Standby"}
                     </strong>
                   </div>
-                  {botRunning && activeProfitTarget > 0 && sessionProfit !== null && (
-                    <p className="mt-2 font-mono text-[11px] font-semibold text-emerald-300">
-                      Target progress: {sessionProfit >= 0 ? "+" : ""}${sessionProfit.toFixed(2)} / ${activeProfitTarget.toFixed(2)}
-                    </p>
-                  )}
-                  {targetHitBanner && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTargetHitBanner("");
-                        go("account");
-                      }}
-                      className="mt-3 flex w-full items-center justify-between rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-3.5 py-2.5 text-left text-xs font-bold text-emerald-100 transition hover:bg-emerald-600/30"
-                    >
-                      <span>{targetHitBanner}</span>
-                      <span>View →</span>
-                    </button>
-                  )}
                   {/* Live Scanning & Execution Countdown Panel */}
                   <div className="mt-3 rounded-xl border border-white/10 bg-black/55 p-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1797,7 +1767,7 @@ export function MemberWorkspace({
                           ? "border border-red-500/60 bg-red-600/20 text-red-100 hover:bg-red-600/35"
                           : "cw-secondary opacity-65"
                       }`}
-                      disabled={workerBusy || preview || (tickwireReady ? !botRunning : !w)}
+                      disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
                       onClick={() => void triggerBot("stop")}
                     >
                       {workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Bot Stopped"}
@@ -1922,7 +1892,7 @@ export function MemberWorkspace({
                         </span>
                         <button
                           type="button"
-                          disabled={resetBusy || preview}
+                          disabled={resetBusy || preview || botRunning}
                           onClick={async () => {
                             if (preview) return;
                             setResetBusy(true);
@@ -1941,7 +1911,7 @@ export function MemberWorkspace({
                                       }
                                     : prev,
                                 );
-                                setWorkerNotice("Stats, logs, and old certificates cleared to zero.");
+                                setWorkerNotice("Displayed stats and logs cleared. Records are kept.");
                                 void refreshTickwire();
                               } else {
                                 setWorkerNotice("Could not reset stats right now. Please try again.");
@@ -2142,42 +2112,30 @@ export function MemberWorkspace({
                       Downloadable achievement certificates earned when your profit targets are hit.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCertModal({
-                        profit: activeProfitTarget > 0 ? activeProfitTarget : 50,
-                        target: activeProfitTarget > 0 ? activeProfitTarget : 50,
-                        isPreview: true,
-                        achievedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="shrink-0 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-[11px] font-bold text-red-200 hover:bg-red-500/20"
-                  >
-                    Preview
-                  </button>
                 </div>
 
-                {savedCerts.length > 0 ? (
+                {(tickwireEngine?.certificates || []).length > 0 ? (
                   <div className="mt-4 max-h-72 divide-y divide-white/10 overflow-y-auto pr-1">
-                    {savedCerts.map((c) => (
+                    {(tickwireEngine?.certificates || []).map((c) => (
                       <div key={c.id} className="flex items-center justify-between gap-3 py-2.5">
                         <div>
                           <p className="text-xs font-bold text-white">
-                            +${c.profit.toFixed(2)} Target Achieved · {c.symbol}
+                            +{c.currency} {c.profitMade.toFixed(2)} Target Achieved · {c.symbol}
                           </p>
-                          <p className="text-[11px] text-zinc-400">
-                            {new Date(c.achievedAt).toLocaleDateString()}
-                          </p>
+                          <p className="text-[11px] text-zinc-400">{new Date(c.createdAt).toLocaleDateString()}</p>
                         </div>
                         <button
                           type="button"
                           onClick={() =>
                             setCertModal({
-                              profit: c.profit,
-                              target: c.target,
+                              profit: c.profitMade,
+                              target: c.targetAmount,
+                              startingBalance: c.startingBalance,
+                              endingBalance: c.endingBalance,
+                              wins: c.wins,
+                              losses: c.losses,
                               isPreview: false,
-                              achievedAt: c.achievedAt,
+                              achievedAt: c.createdAt,
                             })
                           }
                           className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-500"
@@ -2211,8 +2169,8 @@ export function MemberWorkspace({
       <TargetHitCertificate
         open={Boolean(certModal)}
         traderName={user.displayName || "Coyn Booster Trader"}
-        profitAmount={certModal?.profit ?? 50}
-        targetAmount={certModal?.target ?? 50}
+        profitAmount={certModal?.profit ?? 0}
+        targetAmount={certModal?.target ?? 0}
         startingBalance={certModal?.startingBalance}
         endingBalance={certModal?.endingBalance}
         currency={displayedSnapshot?.currency || "USD"}

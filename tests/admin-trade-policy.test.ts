@@ -10,10 +10,10 @@ import {
 } from "../artifacts/coyn-booster/src/lib/execution-mode.server";
 import { normalizeBrokerMinimumLot } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
 
-test("global order policy uses the configured cap and keeps the fixed six-order ceiling", () => {
+test("global order policy uses the configured cap and has no cap when switched off", () => {
   assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 2 }), 2);
-  assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 99 }), 6);
-  assert.equal(effectiveOrderLimit({ orderLimitEnabled: false, maxOrders: 2 }), 6);
+  assert.equal(effectiveOrderLimit({ orderLimitEnabled: true, maxOrders: 100 }), 100);
+  assert.equal(effectiveOrderLimit({ orderLimitEnabled: false, maxOrders: 2 }), Number.POSITIVE_INFINITY);
 });
 
 test("global risk policy is equity-based and OFF bypasses only the soft cap", () => {
@@ -32,7 +32,7 @@ test("spread policy selects the asset threshold or bypasses only that threshold"
 
 test("Admin policy schema rejects values beyond the retained operational limits", () => {
   assert.equal(tradePolicyPatchSchema.safeParse({ maxOrders: 6, riskLimitPercent: 2, spreadFilterEnabled: false }).success, true);
-  assert.equal(tradePolicyPatchSchema.safeParse({ maxOrders: 7 }).success, false);
+  assert.equal(tradePolicyPatchSchema.safeParse({ maxOrders: 201 }).success, false);
   assert.equal(tradePolicyPatchSchema.safeParse({ riskLimitPercent: 5 }).success, false);
 });
 

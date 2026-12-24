@@ -167,7 +167,7 @@ function readExecutionConfig(env: Env) {
 
 export function getTickwireExecutionConfigStatus(
   env: Env,
-  session?: { brokerDemoAcceptedAt?: string | null; windowsWorkerStoppedAck?: boolean } | null,
+  session?: { brokerDemoAcceptedAt?: string | null } | null,
 ): TickwireExecutionConfigStatus {
   const cfg = readExecutionConfig(env);
   const readOnlyKeyConfigured = /^tw_ro_[A-Za-z0-9_-]+$/.test(cfg.readKey);
@@ -478,6 +478,66 @@ export async function reconcileDemoAccount(
     pendingOrderCount,
     message: `Reconciled Exness demo account: ${positions.length} open position(s), ${pendingOrderCount} pending order(s).`,
   };
+}
+
+export type ClosedSessionResult = {
+  /** Closed profit since the session started, including commission and swap. Excludes deposits. */
+  netProfit: number;
+  wins: number;
+  losses: number;
+  closedPositionIds: string[];
+};
+
+/** Sums broker trade deals into realised results per closed position. Open positions never count. */
+export function summarizeClosedDeals(deals: unknown[]): ClosedSessionResult {
+  const positions = new Map<string, { net: number; closed: boolean }>();
+  let netProfit = 0;
+  for (const raw of deals) {
+    if (!raw || typeof raw !== "object") continue;
+    const deal = raw as Record<string, unknown>;
+    if (deal.type !== "DEAL_TYPE_BUY" && deal.type !== "DEAL_TYPE_SELL") continue;
+    const net = [deal.profit, deal.commission, deal.swap].reduce<number>(
+      (sum, value) => sum + (typeof value === "number" && Number.isFinite(value) ? value : 0),
+      0,
+    );
+    netProfit += net;
+    const key = typeof deal.positionId === "string" ? deal.positionId : String(deal.id);
+    const entry = positions.get(key) ?? { net: 0, closed: false };
+    entry.net += net;
+    if (String(deal.entryType).startsWith("DEAL_ENTRY_OUT")) entry.closed = true;
+    positions.set(key, entry);
+  }
+  const closed = [...positions].filter(([, p]) => p.closed);
+  return {
+    netProfit: Math.round(netProfit * 100) / 100,
+    wins: closed.filter(([, p]) => p.net > 0).length,
+    losses: closed.filter(([, p]) => p.net < 0).length,
+    closedPositionIds: closed.map(([id]) => id),
+  };
+}
+
+/** Returns null when the broker history cannot be read completely. Callers must not assume zero. */
+export async function fetchClosedSessionResult(
+  env: Env,
+  sinceIso: string,
+  nowMs: number,
+  fetcher: typeof fetch = fetch,
+): Promise<ClosedSessionResult | null> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return null;
+  const range = [sinceIso, new Date(nowMs + 60_000).toISOString()].map(encodeURIComponent).join("/");
+  const deals: unknown[] = [];
+  for (let page = 0; page < 20; page++) {
+    const res = await fetchJsonStrict(
+      `${verified.baseUrl}/history-deals/time/${range}?offset=${page * 1000}&limit=1000`,
+      { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+      fetcher,
+    );
+    if (!res.ok || !Array.isArray(res.body)) return null;
+    deals.push(...res.body);
+    if (res.body.length < 1000) return summarizeClosedDeals(deals);
+  }
+  return null;
 }
 
 export async function fetchDemoSymbolSpec(
