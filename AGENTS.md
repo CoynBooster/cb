@@ -2,6 +2,8 @@
 
 **Latest owner-requested handoff:** [FINISH-COYN-BOOSTER.md](FINISH-COYN-BOOSTER.md). Read it first for verified connection evidence, current offline/version-mismatch blocker, exact missing work, negative recorded-price results and next-developer instructions. Where older status text conflicts, use its dated evidence carefully and verify the current installed/deployed versions. This is a documentation handoff, not a completed robot.
 
+**Cross-agent handoff for the current HFT request:** [docs/OWNER-REQUESTED-TRADING-HANDOFF.md](docs/OWNER-REQUESTED-TRADING-HANDOFF.md). The Replit task plans live under ignored `.local/` files and are not present in a GitHub checkout; this tracked document preserves the owner's current exit, liquidity-entry, certificate, and Admin-control requirements for Copilot and other coding assistants. Recheck task and pull-request status before acting.
+
 ## Latest owner correction — no Windows VPS
 
 The owner says not to use the Windows VPS and clarifies that the current product has two distinct routes: read-only access and a Replit/Render-hosted Tickwire executor for the pinned Exness DEMO account. Target the existing demo-execution route, not the Windows worker. Keep read-only and trading credentials distinct. The chart-monitor route remains telemetry-only; do not mistake it for the executor. The demo executor is implemented in source but must not be called verified until its actual configuration and broker acceptance are confirmed. Preserve any existing VPS files/state; do not install, update, operate, or request exports from it unless the owner changes scope.
