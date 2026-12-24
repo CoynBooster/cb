@@ -887,6 +887,7 @@ export async function siteApi(request: Request): Promise<Response> {
         }
       }
       if (path === "/api/cb/owner/trade-policy") {
+        if (!permanentOwner) return json({ error: "Only the verified owner can manage global demo trading policy." }, 403);
         if (request.method === "GET") {
           return json(await getTradePolicy(database()));
         }
@@ -994,7 +995,12 @@ export async function siteApi(request: Request): Promise<Response> {
   }
   if (path === "/api/cb/client/trade-policy" && request.method === "GET") {
     try {
-      return json(await getTradePolicy(database()));
+      const policy = await getTradePolicy(database());
+      return json({
+        defaultLotSize: policy.defaultLotSize,
+        highLotWarningThreshold: policy.highLotWarningThreshold,
+        currencyTargets: policy.currencyTargets,
+      });
     } catch { return json({ error: "Trade policy is temporarily unavailable." }, 503); }
   }
   if (path === "/api/cb/billing/checkout" && request.method === "POST") {

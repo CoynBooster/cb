@@ -230,6 +230,57 @@ test("Fail-closed Pre-Trade Hook enforces hard SL, Low-Risk no-stacking, and Hig
     killSwitchActive: false,
   });
   assert.equal(valid.decision, "allow");
+
+  const perTradeHardCap = evaluatePreTradeHook({
+    riskMode: "HIGH_RISK_BASKET",
+    vault,
+    regime,
+    openPositionCount: 0,
+    baseLotSize: 0.02,
+    requestedLotSize: 0.02,
+    proposedStopLossPrice: 3588,
+    entryPrice: 3590,
+    side: "BUY",
+    estimatedTradeRiskUsd: 10.02,
+    currentBasketFloatingLossUsd: 0,
+    killSwitchActive: false,
+    maxOpenPositions: Number.POSITIVE_INFINITY,
+  });
+  assert.equal(perTradeHardCap.code, "PER_TRADE_RISK_EXCEEDED");
+
+  const basketHardCap = evaluatePreTradeHook({
+    riskMode: "HIGH_RISK_BASKET",
+    vault,
+    regime,
+    openPositionCount: 0,
+    baseLotSize: 0.02,
+    requestedLotSize: 0.02,
+    proposedStopLossPrice: 3588,
+    entryPrice: 3590,
+    side: "BUY",
+    estimatedTradeRiskUsd: 1,
+    currentBasketFloatingLossUsd: 20,
+    killSwitchActive: false,
+    maxOpenPositions: Number.POSITIVE_INFINITY,
+  });
+  assert.equal(basketHardCap.code, "BASKET_MAX_LOSS_REACHED");
+
+  const hardPositionCeiling = evaluatePreTradeHook({
+    riskMode: "HIGH_RISK_BASKET",
+    vault,
+    regime,
+    openPositionCount: 6,
+    baseLotSize: 0.02,
+    requestedLotSize: 0.02,
+    proposedStopLossPrice: 3588,
+    entryPrice: 3590,
+    side: "BUY",
+    estimatedTradeRiskUsd: 1,
+    currentBasketFloatingLossUsd: 0,
+    killSwitchActive: false,
+    maxOpenPositions: Number.POSITIVE_INFINITY,
+  });
+  assert.equal(hardPositionCeiling.code, "MAX_POSITIONS_REACHED");
 });
 
 test("Sandbox engine executes breakout trailing, rapid basket mode, and Emergency Flatten All deterministically", () => {

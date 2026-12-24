@@ -14,8 +14,11 @@ import {
   TICKWIRE_LEDGER_DDL,
 } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
 import {
+  calculateUsdLockStop,
+  closeDemoSymbolBasket,
   flattenAllDemoPositions,
   modifyDemoPositionStopLoss,
+  modifyDemoPositionStopLossTo,
   reconcileDemoAccount,
   submitDemoOrder,
 } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
@@ -355,4 +358,134 @@ test("Accepted demo flatten verifies post-close /positions readback and determin
     enabledBabyPipsSessions: [],
   });
   assert.equal(allowed24h.allowNewEntries, true);
+});
+
+test("USD lock conversion uses broker tick values and refuses unsupported or invalid stop prices", () => {
+  const base = {
+    side: "BUY" as const,
+    accountCurrency: "USD",
+    openPrice: 100,
+    currentStopLoss: 99,
+    bid: 101,
+    ask: 101.01,
+    volume: 0.1,
+    profitUsd: 1.2,
+    triggerUsd: 1,
+    lockUsd: 0.5,
+    tickSize: 0.01,
+    lossTickValue: 1,
+    digits: 2,
+    point: 0.01,
+    stopsLevel: 10,
+    stopsLevelVerified: true,
+  };
+  const calculated = calculateUsdLockStop(base);
+  assert.equal(calculated.ok, true);
+  if (!calculated.ok) return;
+  assert.equal(calculated.stopLoss, 100.05);
+  const sellLock = calculateUsdLockStop({
+    ...base,
+    side: "SELL",
+    currentStopLoss: 101,
+    bid: 99,
+    ask: 99.01,
+  });
+  assert.equal(sellLock.ok, true);
+  if (sellLock.ok) assert.equal(sellLock.stopLoss, 99.95);
+
+  assert.equal(calculateUsdLockStop({ ...base, accountCurrency: "ZAR" }).ok, false);
+  assert.equal(calculateUsdLockStop({ ...base, lossTickValue: undefined }).ok, false);
+  assert.equal(calculateUsdLockStop({ ...base, stopsLevelVerified: false }).ok, false);
+  assert.equal(calculateUsdLockStop({ ...base, bid: 100.1 }).ok, false, "broker stop distance blocks a stop too close to bid");
+  const alreadyProtected = calculateUsdLockStop({ ...base, currentStopLoss: 100.06 });
+  assert.equal(alreadyProtected.ok, true);
+  if (alreadyProtected.ok) {
+    assert.equal(alreadyProtected.updateRequired, false, "the stop never moves away from profit");
+    assert.equal(alreadyProtected.stopLoss, 100.06);
+  }
+  assert.equal(calculateUsdLockStop({ ...base, profitUsd: 0.99 }).ok, false, "the trigger is per-position USD profit");
+});
+
+test("USD stop modification preserves fixed take-profit and reports broker reject, partial, and unknown outcomes", async () => {
+  for (const [outcome, expected] of [
+    ["rejected", "REJECTED"],
+    ["partial", "PARTIAL"],
+    ["unknown", "UNKNOWN"],
+  ] as const) {
+    let request: Record<string, unknown> | null = null;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/account-information")) return Response.json({
+        platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: 486509839,
+        server: "Exness-MT5Trial10", broker: "Exness", currency: "USD",
+        balance: 100, equity: 100, margin: 0, freeMargin: 100,
+      });
+      if (url.endsWith("/trade")) {
+        request = JSON.parse(String(init?.body));
+        return Response.json({ outcome, numericCode: outcome === "rejected" ? 10016 : outcome === "partial" ? 10010 : 10031 });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+    const result = await modifyDemoPositionStopLossTo(demoEnv, "pos-stop", `mod-${outcome}`, 100.05, 105, fetcher, true);
+    assert.equal(result.status, expected);
+    assert.equal(request?.stopLoss, 100.05);
+    assert.equal(request?.takeProfit, 105);
+  }
+});
+
+test("symbol basket close submits only matching positions and verifies remaining positions", async () => {
+  let positions: Array<{ id: string; symbol: string }> = [
+    { id: "gold-win", symbol: "XAUUSD" },
+    { id: "gold-loss", symbol: "XAUUSD" },
+    { id: "silver", symbol: "XAGUSD" },
+  ];
+  const submitted: Array<Record<string, unknown>> = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith("/account-information")) return Response.json({
+      platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: 486509839,
+      server: "Exness-MT5Trial10", broker: "Exness", currency: "USD",
+      balance: 100, equity: 100, margin: 0, freeMargin: 100,
+    });
+    if (url.endsWith("/positions")) return Response.json(positions);
+    if (url.endsWith("/orders")) return Response.json([]);
+    if (url.endsWith("/trade")) {
+      const body = JSON.parse(String(init?.body));
+      submitted.push(body);
+      positions = positions.filter((position) => position.id !== body.positionId);
+      return Response.json({ outcome: "applied", numericCode: 10009 });
+    }
+    return new Response("Not found", { status: 404 });
+  };
+  const result = await closeDemoSymbolBasket(demoEnv, "XAUUSD", "basket-check", fetcher, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.closedCount, 2);
+  assert.deepEqual(submitted.map((body) => body.positionId), ["gold-win", "gold-loss"]);
+  assert.ok(positions.some((position) => position.symbol === "XAGUSD"));
+});
+
+test("symbol basket close stops on broker reject, partial, and unknown outcomes", async () => {
+  for (const outcome of ["rejected", "partial", "unknown"] as const) {
+    const position = { id: "gold", symbol: "XAUUSD" };
+    const submitted: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/account-information")) return Response.json({
+        platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: 486509839,
+        server: "Exness-MT5Trial10", broker: "Exness", currency: "USD",
+        balance: 100, equity: 100, margin: 0, freeMargin: 100,
+      });
+      if (url.endsWith("/positions")) return Response.json([position]);
+      if (url.endsWith("/orders")) return Response.json([]);
+      if (url.endsWith("/trade")) {
+        submitted.push(JSON.parse(String(init?.body)));
+        return Response.json({ outcome, numericCode: outcome === "rejected" ? 10016 : outcome === "partial" ? 10010 : 10031 });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+    const result = await closeDemoSymbolBasket(demoEnv, "XAUUSD", `basket-${outcome}`, fetcher, true);
+    assert.equal(result.ok, false);
+    assert.equal(result.remainingCount, 1);
+    assert.equal(submitted.length, 1);
+  }
 });

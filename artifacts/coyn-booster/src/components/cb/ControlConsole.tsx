@@ -38,6 +38,9 @@ type TradePolicy = {
   spreadFilterEnabled: boolean;
   maxSpreadPoints: number;
   maxCryptoSpreadPoints: number;
+  breakEvenTriggerUsd: number;
+  breakEvenLockUsd: number;
+  basketCloseTargets: Record<string, number>;
   switches: BotSwitches;
   updatedAt?: string | null;
 };
@@ -53,6 +56,9 @@ const DEFAULT_POLICY: TradePolicy = {
   spreadFilterEnabled: true,
   maxSpreadPoints: 120,
   maxCryptoSpreadPoints: 450,
+  breakEvenTriggerUsd: 1,
+  breakEvenLockUsd: 0.5,
+  basketCloseTargets: {},
   switches: DEFAULT_BOT_SWITCHES,
 };
 export function ControlConsole({ preview = false }: { preview?: boolean }) {
@@ -68,6 +74,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const [policyLoaded, setPolicyLoaded] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyNote, setPolicyNote] = useState("");
+  const [basketSymbolDraft, setBasketSymbolDraft] = useState("");
+  const [basketTargetDraft, setBasketTargetDraft] = useState("");
   async function loadExecutionMode() {
     if (preview) return;
     try {
@@ -91,6 +99,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           spreadFilterEnabled: pData.spreadFilterEnabled !== false,
           maxSpreadPoints: Number(pData.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
           maxCryptoSpreadPoints: Number(pData.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
+          breakEvenTriggerUsd: Number(pData.breakEvenTriggerUsd) || DEFAULT_POLICY.breakEvenTriggerUsd,
+          breakEvenLockUsd: Number(pData.breakEvenLockUsd) || DEFAULT_POLICY.breakEvenLockUsd,
+          basketCloseTargets: pData.basketCloseTargets && typeof pData.basketCloseTargets === "object" ? pData.basketCloseTargets : {},
           switches: normalizeBotSwitches(pData.switches),
           updatedAt: pData.updatedAt ?? null,
         });
@@ -121,6 +132,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           spreadFilterEnabled: policy.spreadFilterEnabled,
           maxSpreadPoints: policy.maxSpreadPoints,
           maxCryptoSpreadPoints: policy.maxCryptoSpreadPoints,
+          breakEvenTriggerUsd: policy.breakEvenTriggerUsd,
+          breakEvenLockUsd: policy.breakEvenLockUsd,
+          basketCloseTargets: policy.basketCloseTargets,
           switches: policy.switches,
         }),
       });
@@ -137,11 +151,14 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         spreadFilterEnabled: data.spreadFilterEnabled !== false,
         maxSpreadPoints: Number(data.maxSpreadPoints) || DEFAULT_POLICY.maxSpreadPoints,
         maxCryptoSpreadPoints: Number(data.maxCryptoSpreadPoints) || DEFAULT_POLICY.maxCryptoSpreadPoints,
+        breakEvenTriggerUsd: Number(data.breakEvenTriggerUsd) || DEFAULT_POLICY.breakEvenTriggerUsd,
+        breakEvenLockUsd: Number(data.breakEvenLockUsd) || DEFAULT_POLICY.breakEvenLockUsd,
+        basketCloseTargets: data.basketCloseTargets && typeof data.basketCloseTargets === "object" ? data.basketCloseTargets : {},
         switches: normalizeBotSwitches(data.switches),
         updatedAt: data.updatedAt ?? null,
       });
       setPolicyLoaded(true);
-      setPolicyNote("Saved global trade policies. The demo worker applies them on its next cycle.");
+      setPolicyNote(`Saved global trade policies${data.updatedAt ? ` at ${new Date(data.updatedAt).toLocaleString()}` : ""}. The demo worker applies them on its next cycle.`);
     } catch (err) {
       setPolicyNote(err instanceof Error ? err.message : "Could not save trade settings.");
     } finally {
@@ -400,13 +417,13 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF removes the bot's order cap. Your broker's margin and volume rules still apply.</p>
+                <p className="text-[10px] text-amber-200/80">OFF removes this Admin cap only. The hard risk-mode open-position ceiling (up to 6) and broker, margin, and stop-loss checks remain.</p>
               </section>
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h4 className="text-xs font-bold text-white">Risk limit</h4>
-                    <p className="text-[10px] text-zinc-400">Soft basket-loss cap as equity percentage.</p>
+                    <p className="text-[10px] text-zinc-400">Configurable stop-risk budget for new orders.</p>
                   </div>
                   <button
                     type="button"
@@ -418,7 +435,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   </button>
                 </div>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
-                  Maximum basket loss (% of equity; hard ceiling 2%)
+                  Maximum stop-risk budget (% of session starting balance)
                   <input
                     type="number"
                     min="0.1"
@@ -430,14 +447,14 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                  <p className="text-[10px] text-amber-200/80">OFF removes the per-basket loss cap. Broker margin and volume rules, duplicate protection, and a stop loss on every order remain enforced.</p>
+                  <p className="text-[10px] text-amber-200/80">OFF disables only this configurable budget. Hard per-trade and risk-mode basket limits, demo-only checks, broker rules, and Stop Loss remain enforced. Gaps or slippage can exceed thresholds.</p>
               </section>
             </div>
             <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
               <div>
                 <h4 className="text-xs font-bold text-white">Bot switches</h4>
                 <p className="text-[10px] text-zinc-400">
-                  Tap to turn on or off, then press Save. Always on: demo account only, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
+                  Tap to turn on or off, then press Save. Always on: demo account only, hard per-trade and basket risk limits, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
                 </p>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -463,7 +480,6 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 {([
                   ["ordersPerSignal", "Orders per entry (0 = fill the order limit)", 100],
-                  ["basketProfitAmount", "Basket profit amount to close all", 10000000],
                 ] as const).map(([key, label, max]) => (
                   <label key={key} className="grid gap-1 text-[10px] font-semibold text-zinc-300">
                     {label}
@@ -482,6 +498,113 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   </label>
                 ))}
               </div>
+            </section>
+            <section className="grid gap-3 rounded-xl border border-white/10 bg-black/45 p-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <h4 className="text-xs font-bold text-white">USD break-even protection</h4>
+                <p className="text-[10px] text-zinc-400">
+                  Applies per position. The worker uses verified USD account currency, broker tick value, tick size, quote, and stop-distance rules. Unsupported data blocks new entries and never loosens an existing stop. Fixed take-profit stays unchanged.
+                </p>
+              </div>
+              <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                Profit trigger per position (USD)
+                <input
+                  type="number"
+                  min="0.01"
+                  max="1000000"
+                  step="0.01"
+                  value={policy.breakEvenTriggerUsd}
+                  onChange={(e) => setPolicy((p) => ({ ...p, breakEvenTriggerUsd: Math.max(0.01, Math.min(1_000_000, Number(e.target.value) || 0.01)) }))}
+                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                />
+                <span className="font-normal text-zinc-500">Default: $1.00</span>
+              </label>
+              <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                Minimum profit to lock in (USD)
+                <input
+                  type="number"
+                  min="0.01"
+                  max="1000000"
+                  step="0.01"
+                  value={policy.breakEvenLockUsd}
+                  onChange={(e) => setPolicy((p) => ({ ...p, breakEvenLockUsd: Math.max(0.01, Math.min(1_000_000, Number(e.target.value) || 0.01)) }))}
+                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                />
+                <span className="font-normal text-zinc-500">Default: $0.50</span>
+              </label>
+            </section>
+            <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
+              <div>
+                <h4 className="text-xs font-bold text-white">Per-symbol basket close targets</h4>
+                <p className="text-[10px] text-zinc-400">
+                  When one symbol’s combined open profit reaches its USD target, the worker closes and verifies only that symbol’s positions and pending orders. Other symbols remain untouched. A zero target disables that symbol.
+                </p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Symbol
+                  <input
+                    value={basketSymbolDraft}
+                    onChange={(e) => setBasketSymbolDraft(e.target.value.toUpperCase())}
+                    maxLength={32}
+                    placeholder="XAUUSD"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                  />
+                </label>
+                <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
+                  Combined open-profit target (USD)
+                  <input
+                    type="number"
+                    min="0.01"
+                    max="10000000"
+                    step="0.01"
+                    value={basketTargetDraft}
+                    onChange={(e) => setBasketTargetDraft(e.target.value)}
+                    placeholder="Example: 10.00"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="cw-secondary self-end"
+                  onClick={() => {
+                    const sym = basketSymbolDraft.trim().toUpperCase();
+                    const target = Number(basketTargetDraft);
+                    if (!/^[A-Z0-9._\-\s]{2,32}$/.test(sym) || !Number.isFinite(target) || target <= 0 || target > 10_000_000) {
+                      setPolicyNote("Enter a valid symbol and a USD target greater than zero.");
+                      return;
+                    }
+                    setPolicy((p) => ({ ...p, basketCloseTargets: { ...p.basketCloseTargets, [sym]: Math.round(target * 100) / 100 } }));
+                    setBasketSymbolDraft("");
+                    setBasketTargetDraft("");
+                    setPolicyNote("");
+                  }}
+                >
+                  Add target
+                </button>
+              </div>
+              {Object.entries(policy.basketCloseTargets).length > 0 ? (
+                <div className="space-y-2">
+                  {Object.entries(policy.basketCloseTargets).sort(([a], [b]) => a.localeCompare(b)).map(([sym, target]) => (
+                    <div key={sym} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/60 px-3 py-2">
+                      <strong className="text-xs text-white">{sym}</strong>
+                      <span className="text-xs text-zinc-300">${Number(target).toFixed(2)} USD</span>
+                      <button
+                        type="button"
+                        className="text-xs font-semibold text-red-300 hover:text-red-200"
+                        aria-label={`Remove ${sym} basket target`}
+                        onClick={() => setPolicy((p) => {
+                          const basketCloseTargets = { ...p.basketCloseTargets };
+                          delete basketCloseTargets[sym];
+                          return { ...p, basketCloseTargets };
+                        })}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-[10px] text-zinc-500">No per-symbol basket targets are configured.</p>}
             </section>
             <label className="grid max-w-sm gap-1 text-xs font-semibold text-zinc-300">
               <span>High-lot warning above</span>
@@ -505,6 +628,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               </button>
               <Link to="/home" className="cw-secondary">Open /home Bot Controls →</Link>
             </div>
+            {policy.updatedAt && <p className="text-[10px] text-zinc-500">Last saved: {new Date(policy.updatedAt).toLocaleString()}</p>}
             {!policyLoaded && <p role="status" className="cw-notice">Saved global policies have not loaded. Saving is disabled to avoid overwriting the current settings.</p>}
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>

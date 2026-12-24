@@ -5,7 +5,7 @@ import { DEFAULT_TRADE_POLICY } from "../artifacts/coyn-booster/src/lib/executio
 import { brokerLotProblem } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
 import { summarizeClosedDeals } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
 import { resetTickwireStats } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
-import { buildMarketEntryOrder, runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
+import { buildMarketEntryOrder, runTickwireWorkerCycle, trendAlignmentBlockReason } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 
 const env = {
   TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
@@ -17,7 +17,7 @@ const env = {
   CB_TICKWIRE_SYMBOLS: "XAUUSD",
 };
 
-function fakePool(session: Record<string, unknown>, switches: Record<string, unknown> = {}) {
+function fakePool(session: Record<string, unknown>, switches: Record<string, unknown> = {}, policy: Record<string, unknown> = {}) {
   const db = {
     state: { brokerDemoAcceptedAt: "2026-12-01T00:00:00Z", ...session } as Record<string, any>,
     sql: [] as string[],
@@ -31,7 +31,14 @@ function fakePool(session: Record<string, unknown>, switches: Record<string, unk
       if (/INSERT INTO public\.cb_tickwire_account_events/.test(sql)) db.events.push(params[2]);
       if (/INSERT INTO public\.cb_tickwire_worker_leases/.test(sql)) return { rows: [{ worker_id: params[1] }] };
       if (/FROM public\.cb_site_trade_policy/.test(sql)) {
-        return { rows: [{ ...{ max_orders: 1 }, switches: { ...DEFAULT_BOT_SWITCHES, ...switches } }] };
+        return { rows: [{
+          max_orders: 1,
+          break_even_trigger_usd: 1,
+          break_even_lock_usd: 0.5,
+          basket_close_targets: {},
+          switches: { ...DEFAULT_BOT_SWITCHES, ...switches },
+          ...policy,
+        }] };
       }
       return { rows: [] };
     },
@@ -47,7 +54,15 @@ const position = (profit: number) => ({
   openPrice: 2000, currentPrice: 2001, stopLoss: 1990, takeProfit: 2030, profit,
 });
 
-function fakeBroker(options: { balance: number; equity: number; open: ReturnType<typeof position>[]; closeWorks: boolean; deals: unknown[] }) {
+function fakeBroker(options: {
+  balance: number;
+  equity: number;
+  open: ReturnType<typeof position>[];
+  closeWorks: boolean;
+  deals: unknown[];
+  valuationData?: boolean;
+  outcome?: "rejected" | "partial" | "unknown";
+}) {
   let open = options.open;
   const trades: any[] = [];
   const fetcher: typeof fetch = async (input, init) => {
@@ -61,10 +76,27 @@ function fakeBroker(options: { balance: number; equity: number; open: ReturnType
     if (url.endsWith("/positions")) return Response.json(open);
     if (url.endsWith("/orders")) return Response.json([]);
     if (url.includes("/history-deals/")) return Response.json(options.deals);
+    if (url.includes("/symbols/") && url.endsWith("/specification") && options.valuationData) {
+      return Response.json({ minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, digits: 2, point: 0.01, stopsLevel: 10, tickSize: 0.01 });
+    }
+    if (url.includes("/symbols/") && url.endsWith("/current-price") && options.valuationData) {
+      return Response.json({ bid: 2001, ask: 2001.1, lossTickValue: 1 });
+    }
     if (url.endsWith("/trade")) {
-      trades.push(JSON.parse(String(init?.body)));
+      const body = JSON.parse(String(init?.body));
+      trades.push(body);
+      if (options.outcome) {
+        return Response.json({
+          outcome: options.outcome,
+          numericCode: options.outcome === "rejected" ? 10016 : options.outcome === "partial" ? 10010 : 10031,
+        });
+      }
       if (!options.closeWorks) return Response.json({ outcome: "rejected", numericCode: 10018 });
-      open = [];
+      if (body.actionType === "POSITION_MODIFY") {
+        open = open.map((p) => p.id === body.positionId ? { ...p, stopLoss: body.stopLoss, takeProfit: body.takeProfit ?? p.takeProfit } : p);
+      } else if (body.actionType === "POSITION_CLOSE_ID") {
+        open = open.filter((p) => p.id !== body.positionId);
+      }
       return Response.json({ outcome: "applied", numericCode: 10009 });
     }
     return Response.json({ message: "no market data" }, { status: 404 });
@@ -130,13 +162,15 @@ test("history that does not confirm the closed positions issues no certificate",
   assert.ok(db.events.includes("TARGET_HISTORY_UNVERIFIED"));
 });
 
-test("basket close switch closes all open trades only when it is ON", async () => {
-  for (const [on, expected] of [[false, 0], [true, 1]] as const) {
-    const db = fakePool({ ...running, profitTargetUsd: 0 }, { basketProfitClose: on, basketProfitAmount: 20 });
-    const broker = fakeBroker({ balance: 1000, equity: 1025, open: [position(25)], closeWorks: true, deals: [] });
-    await cycle(db, broker);
-    assert.equal(broker.trades.filter((t) => t.actionType === "POSITION_CLOSE_ID").length, expected);
-  }
+test("per-symbol basket target closes only that symbol's winning and losing positions", async () => {
+  const xauWinner = position(20);
+  const xauLoser = { ...position(-5), id: "p2" };
+  const xag = { ...position(100), id: "p3", symbol: "XAGUSD" };
+  const db = fakePool({ ...running, profitTargetUsd: 0 }, {}, { basket_close_targets: { XAUUSD: 10 } });
+  const broker = fakeBroker({ balance: 1000, equity: 1115, open: [xauWinner, xauLoser, xag], closeWorks: true, deals: [] });
+  await cycle(db, broker);
+  assert.deepEqual(broker.trades.filter((t) => t.actionType === "POSITION_CLOSE_ID").map((t) => t.positionId), ["p1", "p2"]);
+  assert.ok(!broker.trades.some((t) => t.positionId === "p3"));
 });
 
 test("reset stats is refused while running and never deletes orders, records or locks", async () => {
@@ -167,7 +201,68 @@ test("fast market entries always use an immediate market order, never pending bu
     assert.equal(order.actionType, side === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL");
     assert.ok(!("openPrice" in order));
     assert.ok(!order.actionType.includes("STOP"));
+    assert.ok(order.stopLoss > 0);
+    assert.ok(order.takeProfit > 0, "fixed take-profit remains mandatory on entries");
   }
+});
+
+test("worker moves USD break-even stop monotonically and preserves the fixed take-profit", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0 });
+  const broker = fakeBroker({
+    balance: 1000, equity: 1001.5, open: [position(1.5)], closeWorks: true, deals: [], valuationData: true,
+  });
+  await cycle(db, broker);
+  await cycle(db, broker);
+  const modify = broker.trades.find((trade) => trade.actionType === "POSITION_MODIFY");
+  assert.equal(modify?.stopLoss, 2000.5);
+  assert.equal(modify?.takeProfit, 2030);
+  assert.equal(broker.trades.filter((trade) => trade.actionType === "POSITION_MODIFY").length, 1);
+  assert.ok(db.events.includes("USD_BREAK_EVEN_UPDATED"));
+});
+
+test("worker keeps existing protection and blocks new entries after rejected break-even modification", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0 });
+  const broker = fakeBroker({
+    balance: 1000, equity: 1001.5, open: [position(1.5)], closeWorks: true, deals: [],
+    valuationData: true, outcome: "rejected",
+  });
+  const result = await cycle(db, broker);
+  assert.equal(result.status, "NO_SIGNAL");
+  assert.ok(db.events.includes("USD_BREAK_EVEN_REJECTED"));
+  assert.equal(broker.trades.filter((trade) => trade.actionType === "POSITION_MODIFY").length, 1);
+  assert.equal(broker.trades.filter((trade) => trade.actionType === "ORDER_TYPE_BUY" || trade.actionType === "ORDER_TYPE_SELL").length, 0);
+});
+
+test("worker locks the session after an unknown break-even modification outcome", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0 });
+  const broker = fakeBroker({
+    balance: 1000, equity: 1001.5, open: [position(1.5)], closeWorks: true, deals: [],
+    valuationData: true, outcome: "unknown",
+  });
+  const result = await cycle(db, broker);
+  assert.equal(result.status, "ORDER_BLOCKED");
+  assert.equal(db.state.running, false);
+  assert.equal(db.state.unknownReconcileRequired, true);
+  assert.ok(db.events.includes("USD_BREAK_EVEN_UNKNOWN"));
+});
+
+test("trend alignment requires fresh M15 direction and agreeing M5/M1 confirmation", () => {
+  const nowMs = Date.UTC(2026, 11, 24, 10);
+  const nowSec = Math.floor(nowMs / 1000);
+  const rising = (count: number, interval: number, lastAt: number) => Array.from({ length: count }, (_, index) => {
+    const open = 100 + index;
+    return { time: lastAt - (count - index - 1) * interval, open, high: open + 1, low: open - 0.2, close: open + 0.8 };
+  });
+  const m1 = rising(50, 60, nowSec - 60);
+  const m5 = rising(50, 300, nowSec - 300);
+  const m15 = rising(40, 900, nowSec - 900);
+  const buy = { side: "BUY" as const, setupType: "SR_RETEST" as const, score: 90, reason: "test" };
+  const sell = { ...buy, side: "SELL" as const };
+  assert.equal(trendAlignmentBlockReason(buy, m1, m5, m15, nowMs), null);
+  assert.match(trendAlignmentBlockReason(sell, m1, m5, m15, nowMs) || "", /opposes the M15/);
+  assert.match(trendAlignmentBlockReason(buy, m1, m5, rising(40, 900, nowSec - 5000), nowMs) || "", /stale/);
+  const flat = m15.map((c) => ({ ...c, open: 100, high: 101, low: 99, close: 100 }));
+  assert.match(trendAlignmentBlockReason(buy, m1, m5, flat, nowMs) || "", /unclear/);
 });
 
 test("closed-trade summary ignores deposits and still-open positions", () => {

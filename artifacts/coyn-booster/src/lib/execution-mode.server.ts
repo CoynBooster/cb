@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS public.cb_site_trade_policy (
   spread_filter_enabled boolean NOT NULL DEFAULT true,
   max_spread_points integer NOT NULL DEFAULT 120 CHECK (max_spread_points BETWEEN 1 AND 10000),
   max_crypto_spread_points integer NOT NULL DEFAULT 450 CHECK (max_crypto_spread_points BETWEEN 1 AND 10000),
+  break_even_trigger_usd numeric(10, 2) NOT NULL DEFAULT 1.00 CHECK (break_even_trigger_usd BETWEEN 0.01 AND 1000000),
+  break_even_lock_usd numeric(10, 2) NOT NULL DEFAULT 0.50 CHECK (break_even_lock_usd BETWEEN 0.01 AND 1000000),
+  basket_close_targets jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now());
 INSERT INTO public.cb_site_trade_policy(id) VALUES(1) ON CONFLICT DO NOTHING;
 ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS order_limit_enabled boolean NOT NULL DEFAULT true;
@@ -37,6 +40,9 @@ ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS spread_filter_e
 ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS max_spread_points integer NOT NULL DEFAULT 120 CHECK (max_spread_points BETWEEN 1 AND 10000);
 ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS max_crypto_spread_points integer NOT NULL DEFAULT 450 CHECK (max_crypto_spread_points BETWEEN 1 AND 10000);
 ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS switches jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS break_even_trigger_usd numeric(10, 2) NOT NULL DEFAULT 1.00 CHECK (break_even_trigger_usd BETWEEN 0.01 AND 1000000);
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS break_even_lock_usd numeric(10, 2) NOT NULL DEFAULT 0.50 CHECK (break_even_lock_usd BETWEEN 0.01 AND 1000000);
+ALTER TABLE public.cb_site_trade_policy ADD COLUMN IF NOT EXISTS basket_close_targets jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.cb_site_trade_policy DROP CONSTRAINT IF EXISTS cb_site_trade_policy_max_orders_check;
 ALTER TABLE public.cb_site_trade_policy ADD CONSTRAINT cb_site_trade_policy_max_orders_check CHECK (max_orders BETWEEN 1 AND 200);
 ALTER TABLE public.cb_site_trade_policy ENABLE ROW LEVEL SECURITY;
@@ -62,6 +68,9 @@ export interface TradePolicy {
   spreadFilterEnabled: boolean;
   maxSpreadPoints: number;
   maxCryptoSpreadPoints: number;
+  breakEvenTriggerUsd: number;
+  breakEvenLockUsd: number;
+  basketCloseTargets: Record<string, number>;
   switches: BotSwitches;
   updatedAt: string | null;
 }
@@ -77,6 +86,9 @@ export const DEFAULT_TRADE_POLICY: TradePolicy = {
   spreadFilterEnabled: true,
   maxSpreadPoints: 120,
   maxCryptoSpreadPoints: 450,
+  breakEvenTriggerUsd: 1,
+  breakEvenLockUsd: 0.5,
+  basketCloseTargets: {},
   switches: { ...DEFAULT_BOT_SWITCHES },
   updatedAt: null,
 };
@@ -93,6 +105,9 @@ export const tradePolicyPatchSchema = z.object({
   spreadFilterEnabled: z.boolean().optional(),
   maxSpreadPoints: z.number().int().min(1).max(10000).optional(),
   maxCryptoSpreadPoints: z.number().int().min(1).max(10000).optional(),
+  breakEvenTriggerUsd: z.number().min(0.01).max(1_000_000).optional(),
+  breakEvenLockUsd: z.number().min(0.01).max(1_000_000).optional(),
+  basketCloseTargets: z.record(z.string().trim().regex(/^[A-Za-z0-9._\-\s]{2,32}$/), z.number().min(0).max(10_000_000)).optional(),
 }).strict();
 
 function normalizeCurrencyTargets(raw: unknown): Record<string, number> {
@@ -109,11 +124,25 @@ function normalizeCurrencyTargets(raw: unknown): Record<string, number> {
   return merged;
 }
 
+function normalizeBasketCloseTargets(raw: unknown): Record<string, number> {
+  const normalized: Record<string, number> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return normalized;
+  for (const [rawSymbol, rawTarget] of Object.entries(raw as Record<string, unknown>)) {
+    const symbol = rawSymbol.trim().toUpperCase();
+    const target = Number(rawTarget);
+    if (/^[A-Z0-9._\-\s]{2,32}$/.test(symbol) && Number.isFinite(target) && target >= 0 && target <= 10_000_000) {
+      normalized[symbol] = Math.round(target * 100) / 100;
+    }
+  }
+  return normalized;
+}
+
 export async function getTradePolicy(pool: pg.Pool): Promise<TradePolicy> {
   const res = await pool.query(
     `SELECT default_lot_size, max_orders, high_lot_warning_threshold, currency_targets,
             order_limit_enabled, risk_limit_enabled, risk_limit_percent,
-            spread_filter_enabled, max_spread_points, max_crypto_spread_points, updated_at, switches
+            spread_filter_enabled, max_spread_points, max_crypto_spread_points,
+            break_even_trigger_usd, break_even_lock_usd, basket_close_targets, updated_at, switches
      FROM public.cb_site_trade_policy WHERE id=1`,
   );
   const row = res.rows[0];
@@ -128,6 +157,9 @@ export async function getTradePolicy(pool: pg.Pool): Promise<TradePolicy> {
     spreadFilterEnabled: row?.spread_filter_enabled !== false,
     maxSpreadPoints: Number(row?.max_spread_points) || DEFAULT_TRADE_POLICY.maxSpreadPoints,
     maxCryptoSpreadPoints: Number(row?.max_crypto_spread_points) || DEFAULT_TRADE_POLICY.maxCryptoSpreadPoints,
+    breakEvenTriggerUsd: Number(row?.break_even_trigger_usd) || DEFAULT_TRADE_POLICY.breakEvenTriggerUsd,
+    breakEvenLockUsd: Number(row?.break_even_lock_usd) || DEFAULT_TRADE_POLICY.breakEvenLockUsd,
+    basketCloseTargets: normalizeBasketCloseTargets(row?.basket_close_targets),
     switches: normalizeBotSwitches(row?.switches),
     updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
   };
@@ -155,6 +187,15 @@ export async function updateTradePolicy(
   const spreadFilterEnabled = patch.spreadFilterEnabled ?? cur.spreadFilterEnabled;
   const maxSpreadPoints = patch.maxSpreadPoints ?? cur.maxSpreadPoints;
   const maxCryptoSpreadPoints = patch.maxCryptoSpreadPoints ?? cur.maxCryptoSpreadPoints;
+  const breakEvenTriggerUsd = patch.breakEvenTriggerUsd !== undefined
+    ? Math.round(patch.breakEvenTriggerUsd * 100) / 100
+    : cur.breakEvenTriggerUsd;
+  const breakEvenLockUsd = patch.breakEvenLockUsd !== undefined
+    ? Math.round(patch.breakEvenLockUsd * 100) / 100
+    : cur.breakEvenLockUsd;
+  const basketCloseTargets = patch.basketCloseTargets
+    ? normalizeBasketCloseTargets(patch.basketCloseTargets)
+    : cur.basketCloseTargets;
 
   const switches = normalizeBotSwitches({ ...cur.switches, ...patch.switches });
 
@@ -170,13 +211,17 @@ export async function updateTradePolicy(
           spread_filter_enabled=$8,
           max_spread_points=$9,
           max_crypto_spread_points=$10,
-         switches=$11::jsonb,
-         updated_at=now()
+          break_even_trigger_usd=$11,
+          break_even_lock_usd=$12,
+          basket_close_targets=$13::jsonb,
+          switches=$14::jsonb,
+          updated_at=now()
      WHERE id=1
       RETURNING default_lot_size, max_orders, high_lot_warning_threshold, currency_targets,
                 order_limit_enabled, risk_limit_enabled, risk_limit_percent,
-                spread_filter_enabled, max_spread_points, max_crypto_spread_points, updated_at, switches`,
-    [nextLot, nextMaxOrders, nextThreshold, JSON.stringify(nextTargets), orderLimitEnabled, riskLimitEnabled, riskLimitPercent, spreadFilterEnabled, maxSpreadPoints, maxCryptoSpreadPoints, JSON.stringify(switches)],
+                 spread_filter_enabled, max_spread_points, max_crypto_spread_points,
+                 break_even_trigger_usd, break_even_lock_usd, basket_close_targets, updated_at, switches`,
+    [nextLot, nextMaxOrders, nextThreshold, JSON.stringify(nextTargets), orderLimitEnabled, riskLimitEnabled, riskLimitPercent, spreadFilterEnabled, maxSpreadPoints, maxCryptoSpreadPoints, breakEvenTriggerUsd, breakEvenLockUsd, JSON.stringify(basketCloseTargets), JSON.stringify(switches)],
   );
   const row = res.rows[0];
   return {
@@ -190,6 +235,9 @@ export async function updateTradePolicy(
     spreadFilterEnabled: row?.spread_filter_enabled !== false,
     maxSpreadPoints: Number(row?.max_spread_points) || maxSpreadPoints,
     maxCryptoSpreadPoints: Number(row?.max_crypto_spread_points) || maxCryptoSpreadPoints,
+    breakEvenTriggerUsd: Number(row?.break_even_trigger_usd) || breakEvenTriggerUsd,
+    breakEvenLockUsd: Number(row?.break_even_lock_usd) || breakEvenLockUsd,
+    basketCloseTargets: normalizeBasketCloseTargets(row?.basket_close_targets ?? basketCloseTargets),
     switches: normalizeBotSwitches(row?.switches),
     updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
   };
