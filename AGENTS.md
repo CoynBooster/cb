@@ -4,7 +4,7 @@
 
 ## Latest owner correction — no Windows VPS
 
-The owner says not to use the Windows VPS and to keep using the MT5 connection path that currently works. Do not install, update, operate, or request exports from the VPS unless the owner changes this scope. Preserve any existing VPS files/state; do not delete them. The existing chart-monitor route is read-only telemetry for account snapshots, positions, and closed-trade history; it does not provide historical bid/ask ticks or place orders. Verify any other provider-backed data source before relying on it.
+The owner says not to use the Windows VPS and clarifies that the current product has two distinct routes: read-only access and a Replit/Render-hosted Tickwire executor for the pinned Exness DEMO account. Target the existing demo-execution route, not the Windows worker. Keep read-only and trading credentials distinct. The chart-monitor route remains telemetry-only; do not mistake it for the executor. The demo executor is implemented in source but must not be called verified until its actual configuration and broker acceptance are confirmed. Preserve any existing VPS files/state; do not install, update, operate, or request exports from it unless the owner changes scope.
 
 ## Latest scope — staged deterministic scalping research
 
