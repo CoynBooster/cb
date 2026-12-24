@@ -240,12 +240,12 @@ export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {
   },
   hft_tick: {
     id: "hft_tick",
-    label: "HFT Tick Mode",
+    label: "Fast Market Mode",
     badge: "ADMIN / MENTOR ONLY",
-    cadence: "Sub-second local tick scan on VPS (1s command check-in)",
+    cadence: "Worker scans about every 10 seconds using closed M1 candles",
     engine: "Deterministic local Python rules · $0 AI API credits",
-    description: "High-responsiveness tick & micro-structure execution profile restricted strictly to Admins & Mentors. Never shown on client dashboards.",
-    riskNote: "Remains demo-protected and requires Stage 4 strategy PDF confluence + backtest validation before autonomous live deployment.",
+    description: "Adds a confirmed micro-breakout setup. Entries execute immediately as market orders. This is not true tick-level HFT.",
+    riskNote: "Demo-only. Broker volume, margin, spread and stop-loss checks remain enforced.",
   },
 };
 

@@ -113,18 +113,37 @@ function computeEma(values: number[], period: number): number {
 
 export interface SignalDecision {
   side: "BUY" | "SELL";
-  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "HFT_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
+  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "FAST_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
   score: number;
   reason: string;
 }
 
+/** Every new entry is sent as a market order; strategy mode never changes the order type. */
+export function buildMarketEntryOrder(
+  symbol: string,
+  side: "BUY" | "SELL",
+  volume: number,
+  stopLoss: number,
+  takeProfit: number,
+) {
+  return {
+    actionType: side === "BUY" ? "ORDER_TYPE_BUY" as const : "ORDER_TYPE_SELL" as const,
+    orderType: "MARKET" as const,
+    symbol,
+    volume,
+    stopLoss,
+    takeProfit,
+    comment: "COYN BOOSTER 1.0",
+  };
+}
+
 /**
- * Deterministic M1 Structure Strategy (Support/Resistance Retest, Completed Reversal, & HFT Micro-Breakout):
+ * Deterministic M1 Structure Strategy (Support/Resistance Retest, Completed Reversal, & Fast Micro-Breakout):
  * - Never chases mid-air spikes or enters out of nowhere.
  * - Requires price to interact with a real 15-bar Support/Resistance zone and complete
  *   either a Break-and-Retest rejection or a 2-bar Completed Reversal candle.
- * - In HFT Tick Mode (`executionMode = "hft_tick"`), also scores confirmed 8-bar micro-structure
- *   breakout-pullback completions so high-probability A+ scalps trigger without unnecessary delay.
+ * - In Fast Market Mode (`executionMode = "hft_tick"`), also scores confirmed 8-bar micro-structure
+ *   breakout-pullback completions. Valid setups still use market execution.
  * - Returns a deterministic 0..100 confluence score so multi-symbol watchlist scans pick the best A+ pair.
  */
 export function evaluateDeterministicM1Signal(
@@ -222,7 +241,7 @@ export function evaluateDeterministicM1Signal(
     };
   }
 
-  // 3. HFT Tick Mode: confirmed 8-bar micro-structure breakout + strong momentum close (never mid-air)
+  // 3. Fast Market Mode: confirmed 8-bar micro-structure breakout + strong momentum close (never mid-air)
   if (options.executionMode === "hft_tick" && bodyRatio >= 0.55) {
     const microWindow = candles.slice(-10, -2);
     const microHigh = Math.max(...microWindow.map((c) => c.high));
@@ -237,9 +256,9 @@ export function evaluateDeterministicM1Signal(
       const score = Math.min(90, 72 + bodyBonus);
       return {
         side: "BUY",
-        setupType: "HFT_MICRO_BREAKOUT",
+        setupType: "FAST_MICRO_BREAKOUT",
         score,
-        reason: `${tag}: HFT A+ micro-breakout above ${microHigh.toFixed(2)} (score ${score}/100).`,
+        reason: `${tag}: fast-mode A+ micro-breakout above ${microHigh.toFixed(2)} (score ${score}/100).`,
       };
     }
     if (
@@ -251,9 +270,9 @@ export function evaluateDeterministicM1Signal(
       const score = Math.min(90, 72 + bodyBonus);
       return {
         side: "SELL",
-        setupType: "HFT_MICRO_BREAKOUT",
+        setupType: "FAST_MICRO_BREAKOUT",
         score,
-        reason: `${tag}: HFT A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
+        reason: `${tag}: fast-mode A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
       };
     }
   }
@@ -860,7 +879,7 @@ async function runSingleTickwireCycle(
     .sort((a, b) => b.signal.score - a.signal.score)[0];
 
   if (!best) {
-    const modeTag = executionMode === "hft_tick" ? "HFT" : "Scalping";
+    const modeTag = executionMode === "hft_tick" ? "Fast market" : "Scalping";
     const listSummary = allowedScans
       .map((s) => {
         const c = s.council;
@@ -912,17 +931,8 @@ async function runSingleTickwireCycle(
         ? 3.0
         : 2.0;
   const tpDist = slDist * rewardMultiple;
-  // HFT Tick Mode uses pending BUY STOP / SELL STOP breakout orders; Standard Scalping uses instant market positions
-  const useHftStopOrders = executionMode === "hft_tick";
-  const stopTriggerOffset = Math.max(spreadPrice * 2.5, spec.point * Math.max(spec.stopsLevel + 40, 80));
-  const orderOpenPrice = useHftStopOrders
-    ? roundToDigits(
-        signal.side === "BUY"
-          ? Math.max(entryPrice + stopTriggerOffset, latestBar.high + spec.point * 10)
-          : Math.min(entryPrice - stopTriggerOffset, latestBar.low - spec.point * 10),
-        spec.digits,
-      )
-    : entryPrice;
+  // Both strategy modes execute immediately at the available market price.
+  const orderOpenPrice = entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
   // Re-verify operator did not press Stop while market data was loading
@@ -995,21 +1005,7 @@ async function runSingleTickwireCycle(
       ticketIdx === 1
         ? `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`
         : `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}-${ticketIdx}`;
-    const orderPayload = {
-      actionType: useHftStopOrders
-        ? signal.side === "BUY"
-          ? "ORDER_TYPE_BUY_STOP"
-          : "ORDER_TYPE_SELL_STOP"
-        : signal.side === "BUY"
-          ? "ORDER_TYPE_BUY"
-          : "ORDER_TYPE_SELL",
-      symbol: chosenSymbol,
-      volume: roundedVolume,
-      ...(useHftStopOrders ? { openPrice: orderOpenPrice } : {}),
-      stopLoss,
-      takeProfit,
-      comment: "COYN BOOSTER 1.0",
-    };
+    const orderPayload = buildMarketEntryOrder(chosenSymbol, signal.side, roundedVolume, stopLoss, takeProfit);
 
     if (ticketIdx > 1) {
       // Stay inside the provider's trade rate limit, keep the lease, and obey Stop between orders.
@@ -1034,8 +1030,7 @@ async function runSingleTickwireCycle(
         idempotencyKey,
         symbol: chosenSymbol,
         side: signal.side,
-        orderType: useHftStopOrders ? "STOP" : "MARKET",
-        openPrice: useHftStopOrders ? orderOpenPrice : undefined,
+        orderType: orderPayload.orderType,
         volume: roundedVolume,
         stopLoss,
         takeProfit,
