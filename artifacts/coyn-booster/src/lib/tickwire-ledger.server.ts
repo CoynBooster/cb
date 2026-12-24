@@ -90,6 +90,11 @@ export type TickwireSessionRow = {
   dailyLossLimitUsd?: number;
   dailyRealizedLossUsd?: number;
   dailyLossUtcDay?: string | null;
+  /** UTC day the daily loss pause measures from, and the closed balance at its first cycle. */
+  dayStartUtcDay?: string | null;
+  dayStartBalance?: number;
+  /** New entries stay paused until this UTC day after the daily loss limit was reached. */
+  dailyLossPausedUntilUtcDay?: string | null;
   aiAutoManage?: boolean;
   trailTrigger1R?: number;
   trailTrigger2R?: number;
@@ -141,6 +146,9 @@ const initialSession = (): TickwireSessionRow => ({
   dailyLossLimitUsd: 0,
   dailyRealizedLossUsd: 0,
   dailyLossUtcDay: null,
+  dayStartUtcDay: null,
+  dayStartBalance: 0,
+  dailyLossPausedUntilUtcDay: null,
   aiAutoManage: true,
   trailTrigger1R: 1.0,
   trailTrigger2R: 2.0,

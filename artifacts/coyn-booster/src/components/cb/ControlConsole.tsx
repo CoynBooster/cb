@@ -480,17 +480,20 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 {([
                   ["ordersPerSignal", "Orders per entry (0 = fill the order limit)", 100],
+                  ["dailyLossLimitPercent", "Daily loss limit (% of today's opening balance)", 20],
+                  ["symbolBasketLossUsd", "Per-symbol loss limit in USD (closes that symbol's trades, 0 = off)", 10000000],
                 ] as const).map(([key, label, max]) => (
                   <label key={key} className="grid gap-1 text-[10px] font-semibold text-zinc-300">
                     {label}
                     <input
                       type="number"
-                      min="0"
+                      min={key === "dailyLossLimitPercent" ? 0.5 : 0}
                       max={max}
                       step={key === "ordersPerSignal" ? 1 : "any"}
                       value={policy.switches[key]}
                       onChange={(e) => {
-                        const value = Math.max(0, Math.min(max, Number(e.target.value) || 0));
+                        const min = key === "dailyLossLimitPercent" ? 0.5 : 0;
+                        const value = Math.max(min, Math.min(max, Number(e.target.value) || min));
                         setPolicy((p) => ({ ...p, switches: { ...p.switches, [key]: key === "ordersPerSignal" ? Math.round(value) : value } }));
                       }}
                       className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"

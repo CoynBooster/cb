@@ -283,3 +283,85 @@ test("switch defaults keep protections ON and ignore invalid stored values", () 
   assert.equal(switches.ordersPerSignal, 0);
   assert.equal(DEFAULT_TRADE_POLICY.switches.closeOnEquityTarget, false);
 });
+
+test("daily loss pause closes the robot's trades and pauses new entries until the next UTC day", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000 });
+  // Earlier closed losses (balance 965) plus a small open loss stay under the basket cap but reach 3% today.
+  const broker = fakeBroker({ balance: 965, equity: 960, open: [position(-5)], closeWorks: true, deals: [] });
+  const result = await cycle(db, broker);
+  assert.equal(result.status, "NO_SIGNAL");
+  assert.match(result.summary, /Daily loss limit reached/);
+  assert.equal(db.state.running, true);
+  assert.equal(db.state.dailyLossPausedUntilUtcDay, "2026-12-25");
+  assert.ok(db.events.includes("DAILY_LOSS_PAUSE"));
+  assert.equal(broker.trades.filter((t) => t.actionType === "POSITION_CLOSE_ID").length, 1);
+});
+
+test("daily loss pause blocks entries for the rest of the day without stopping the robot", async () => {
+  const db = fakePool({
+    ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000,
+    dailyLossPausedUntilUtcDay: "2026-12-25",
+  });
+  const broker = fakeBroker({ balance: 960, equity: 960, open: [], closeWorks: true, deals: [] });
+  const result = await cycle(db, broker);
+  assert.equal(db.state.running, true);
+  assert.equal(broker.trades.filter((t) => t.actionType !== "POSITION_MODIFY").length, 0);
+  assert.ok(!db.events.includes("DAILY_LOSS_PAUSE"));
+  assert.notEqual(result.status, "VAULT_FLATTENED");
+});
+
+test("a new UTC day resets the daily loss pause and the day's opening balance", async () => {
+  const db = fakePool({
+    ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-23", dayStartBalance: 1200,
+    dailyLossPausedUntilUtcDay: "2026-12-24",
+  });
+  const broker = fakeBroker({ balance: 960, equity: 960, open: [], closeWorks: true, deals: [] });
+  await cycle(db, broker);
+  assert.equal(db.state.dayStartUtcDay, "2026-12-24");
+  assert.equal(db.state.dayStartBalance, 960);
+  assert.equal(db.state.dailyLossPausedUntilUtcDay ?? null, null);
+  assert.ok(!db.events.includes("DAILY_LOSS_PAUSE"));
+});
+
+test("Admin can switch the daily loss pause off", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000 }, { dailyLossLock: false });
+  const broker = fakeBroker({ balance: 960, equity: 960, open: [], closeWorks: true, deals: [] });
+  await cycle(db, broker);
+  assert.ok(!db.events.includes("DAILY_LOSS_PAUSE"));
+  assert.equal(db.state.dailyLossPausedUntilUtcDay ?? null, null);
+});
+
+test("a failed daily-loss close stops the robot for reconciliation", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000 });
+  const broker = fakeBroker({ balance: 965, equity: 960, open: [position(-5)], closeWorks: false, deals: [] });
+  await cycle(db, broker);
+  assert.equal(db.state.running, false);
+  assert.ok(db.events.includes("DAILY_LOSS_CLOSE_INCOMPLETE"));
+});
+
+test("daily loss limit uses the Admin percent of the day's opening balance", async () => {
+  const { dailyLossLimitAmount } = await import("../artifacts/coyn-booster/src/lib/tickwire-worker.server");
+  assert.equal(dailyLossLimitAmount({}, { dailyLossLimitPercent: 3 }, 1000), 30);
+  assert.equal(dailyLossLimitAmount({ dailyLossLimitUsd: 12 }, { dailyLossLimitPercent: 3 }, 1000), 12);
+  assert.equal(dailyLossLimitAmount({}, { dailyLossLimitPercent: 50 }, 1000), 200);
+  assert.equal(dailyLossLimitAmount({}, { dailyLossLimitPercent: 3 }, 0), 0);
+  assert.equal(normalizeBotSwitches({ dailyLossLimitPercent: 0.1 }).dailyLossLimitPercent, 0.5);
+  assert.equal(DEFAULT_BOT_SWITCHES.dailyLossLock, true);
+});
+
+test("per-symbol loss limit closes only that symbol's basket", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000 }, { symbolBasketLossUsd: 5 });
+  const broker = fakeBroker({ balance: 1000, equity: 994, open: [position(-6)], closeWorks: true, deals: [] });
+  const result = await cycle(db, broker);
+  assert.match(result.summary, /XAUUSD loss limit reached/);
+  assert.ok(db.events.includes("SYMBOL_LOSS_LIMIT_CLOSED"));
+  assert.equal(db.state.running, true);
+});
+
+test("per-symbol loss limit is off at 0 and ignores trades still above it", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0, dayStartUtcDay: "2026-12-24", dayStartBalance: 1000 }, { symbolBasketLossUsd: 10 });
+  const broker = fakeBroker({ balance: 1000, equity: 996, open: [position(-4)], closeWorks: true, deals: [] });
+  await cycle(db, broker);
+  assert.ok(!db.events.includes("SYMBOL_LOSS_LIMIT_CLOSED"));
+  assert.equal(DEFAULT_BOT_SWITCHES.symbolBasketLossUsd, 0);
+});
