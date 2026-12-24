@@ -56,10 +56,11 @@ export function computeAutoLot(input: AutoLotInput): { lot: number; note: string
   const byRisk = (Math.min(balance, equity) * (riskPercent / 100)) / orders / lossPerLot;
   const byMargin = (Math.max(0, freeMargin) * 0.3) / orders / marginPerLot;
   if (byMargin < minVolume) return { lot: null, note: "Free margin is too low for the broker minimum lot." };
+  if (byRisk < minVolume) {
+    return { lot: null, note: `The broker minimum lot would exceed the ${riskPercent}% stop-loss risk limit.` };
+  }
   const decimals = Math.min(8, (String(volumeStep).split(".")[1] || "").length);
   const stepped = Number((Math.floor(Math.min(byRisk, byMargin, maxVolume) / volumeStep + 1e-9) * volumeStep).toFixed(decimals));
-  if (stepped < minVolume) {
-    return { lot: minVolume, note: `Auto lot ${minVolume} (broker minimum; its stop loss is above your ${riskPercent}% risk amount).` };
-  }
+  if (stepped < minVolume) return { lot: null, note: "No broker-valid lot fits the current balance and margin limits." };
   return { lot: stepped, note: `Auto lot ${stepped}.` };
 }

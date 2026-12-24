@@ -21,8 +21,8 @@ test("auto lot respects free margin and says when only the minimum or nothing fi
   assert.equal(computeAutoLot({ ...gold, leverage: 100, freeMargin: 100 }).lot, null);
   assert.equal(computeAutoLot({ ...gold, leverage: 100, freeMargin: 200 }).lot, 0.01);
   const small = computeAutoLot({ ...gold, balance: 50, equity: 50 });
-  assert.equal(small.lot, 0.01);
-  assert.match(small.note, /minimum/);
+  assert.equal(small.lot, null);
+  assert.match(small.note, /minimum lot would exceed/);
   assert.equal(computeAutoLot({ ...gold, tickValue: Number.NaN }).lot, null);
   assert.equal(computeAutoLot({ ...gold, balance: 1e9, equity: 1e9, freeMargin: 1e9 }).lot, 200);
 });
@@ -33,24 +33,29 @@ const env = {
   APP_URL: "https://example.onrender.com",
 };
 function provider(revealed: string, rotateStatus = 200) {
-  const posts: string[] = [];
+  const requests: { method: string; path: string; hasApiKey: boolean }[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input);
-    if (init?.method !== "POST") return Response.json([{ id: "wh_1", url: "https://example.onrender.com/api/tickwire-webhook", active: true }]);
-    posts.push(url.split("/").at(-1)!);
+    requests.push({
+      method: init?.method || "GET",
+      path: url.split("/").at(-1)!,
+      hasApiKey: new Headers(init?.headers).has("X-API-Key"),
+    });
     if (url.endsWith("reveal-secret")) return Response.json({ secret: revealed });
+    if (url.endsWith("/v1/webhooks")) return Response.json([{ id: "wh_1", url: "https://example.onrender.com/api/tickwire-webhook", active: true }]);
     if (url.endsWith("rotate-secret") && rotateStatus !== 200) {
       return Response.json({ code: "invalid_request", message: `bad ${env.TICKWIRE_WEBHOOK_SECRET}` }, { status: rotateStatus });
     }
     return Response.json({});
   };
-  return { posts, fetcher };
+  return { requests, fetcher };
 }
 
 test("activating an endpoint that already has this secret changes nothing", async () => {
   const hook = provider(env.TICKWIRE_WEBHOOK_SECRET);
   assert.deepEqual(await activateWebhook(env, hook.fetcher), { url: "https://example.onrender.com/api/tickwire-webhook", updated: false });
-  assert.deepEqual(hook.posts, ["reveal-secret"]);
+  assert.deepEqual(hook.requests.map((request) => [request.method, request.path]), [["GET", "webhooks"], ["GET", "reveal-secret"]]);
+  assert.ok(hook.requests.every((request) => request.hasApiKey));
 });
 
 test("a refused secret change explains why without echoing the secret", async () => {

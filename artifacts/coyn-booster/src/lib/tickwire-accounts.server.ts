@@ -81,7 +81,7 @@ async function call(
     const response = await fetcher(`${BASE}${path}`, {
       method: init.method || "GET",
       headers: {
-        "auth-token": key,
+        ...(keyMode === "manage" ? { "X-API-Key": key } : { "auth-token": key }),
         accept: "application/json",
         ...(init.body ? { "content-type": "application/json" } : {}),
         ...(init.idempotencyKey ? { "Idempotency-Key": init.idempotencyKey } : {}),
@@ -296,11 +296,17 @@ export async function activateWebhook(env: Env, fetcher: typeof fetch = fetch) {
   if (!url) throw new AccountError("Run this from your live Render website (APP_URL must be its https address).");
   if (secret.length < 16) throw new AccountError("Add TICKWIRE_WEBHOOK_SECRET (16 or more random characters) in Render first.");
   const existing = await call(env, "manage", "/v1/webhooks", fetcher);
-  const hooks: any[] = Array.isArray(existing.body) ? existing.body : existing.body?.data;
+  const hooks: any[] = Array.isArray(existing.body)
+    ? existing.body
+    : existing.body?.data ?? existing.body?.webhooks ?? existing.body?.items;
   if (!ok(existing.status) || !Array.isArray(hooks)) throw new AccountError(`Tickwire did not list webhooks (HTTP ${existing.status}).`, 502);
   const matches = hooks.filter((hook) => hook.url === url);
-  const step = (path: string, body?: unknown) =>
-    call(env, "manage", path, fetcher, { method: "POST", body, idempotencyKey: `cb-hook-${randomUUID()}` });
+  const step = (path: string, body?: unknown, method = "POST") =>
+    call(env, "manage", path, fetcher, {
+      method,
+      body,
+      ...(method === "POST" ? { idempotencyKey: `cb-hook-${randomUUID()}` } : {}),
+    });
   // The provider's error text, never our secret.
   const fail = (res: { status: number; body: any }, what: string) => {
     const reason = [res.body?.code, res.body?.message].filter((v) => typeof v === "string").join(": ").split(secret).join("•••").slice(0, 200);
@@ -313,7 +319,7 @@ export async function activateWebhook(env: Env, fetcher: typeof fetch = fetch) {
   }
   // An endpoint made in the Tickwire dashboard may already use this secret: then nothing needs changing.
   for (const hook of matches) {
-    const revealed = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/reveal-secret`);
+    const revealed = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/reveal-secret`, undefined, "GET");
     if (ok(revealed.status) && [revealed.body?.secret, revealed.body?.standardSecret].includes(secret)) {
       if (hook.active === false) {
         const enabled = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/enable`);

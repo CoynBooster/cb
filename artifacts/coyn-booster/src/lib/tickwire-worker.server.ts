@@ -955,7 +955,7 @@ async function runSingleTickwireCycle(
       balance: acct.balance,
       equity: acct.equity,
       freeMargin: acct.freeMargin,
-      leverage: acct.leverage || 100,
+      leverage: typeof acct.leverage === "number" && acct.leverage > 0 ? acct.leverage : Number.NaN,
       riskPercent: tradePolicy.riskLimitEnabled ? tradePolicy.riskLimitPercent : 1,
       tickets: targetTickets,
       stopDistance: slDist,

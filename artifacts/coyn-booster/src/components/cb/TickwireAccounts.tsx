@@ -57,6 +57,7 @@ export function TickwireAccounts({ userId }: { userId: string }) {
   const [canManage, setCanManage] = useState(false);
   const [stream, setStream] = useState<Stream | null>(null);
   const [webhook, setWebhook] = useState<Webhook | null>(null);
+  const [webhookOpen, setWebhookOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ login: "", password: "", server: "" });
@@ -98,6 +99,12 @@ export function TickwireAccounts({ userId }: { userId: string }) {
       window.clearInterval(refresh);
     };
   }, [loadAccounts, loadWebhook]);
+
+  useEffect(() => {
+    if (!webhookOpen) return;
+    const timer = window.setInterval(() => void loadWebhook(), 5000);
+    return () => window.clearInterval(timer);
+  }, [webhookOpen, loadWebhook]);
 
   async function change(action: "select" | "connect" | "disconnect", account: Account, confirmed = false) {
     if (action === "disconnect" && !confirmed && !window.confirm(`Disconnect ${account.login}? Its terminal stops. No trades are closed.`)) return;
@@ -226,11 +233,18 @@ export function TickwireAccounts({ userId }: { userId: string }) {
         </details>
       )}
 
-      <details className="rounded-xl border border-white/10 bg-black/40 p-3" onToggle={() => void loadWebhook()}>
+      <details className="rounded-xl border border-white/10 bg-black/40 p-3" onToggle={(event) => {
+        const open = event.currentTarget.open;
+        setWebhookOpen(open);
+        if (open) void loadWebhook();
+      }}>
         <summary className="cursor-pointer text-xs font-bold text-white">Tickwire webhook</summary>
         <div className="mt-3 space-y-2 text-[11px] text-zinc-300">
           <p className="break-all font-mono">{webhook?.url ?? "Open your live Render website to see the webhook address."}</p>
           <p>Signing secret on server: {webhook?.secretConfigured ? "set" : "missing"}</p>
+          {webhook?.events.some((event) => event.type === "webhook.test" && event.processed) && (
+            <p className="text-emerald-300">Webhook verified: Tickwire's test event reached this server.</p>
+          )}
           {webhook?.lastRejected && (
             <p className="text-amber-200">
               A signed delivery was rejected at {new Date(webhook.lastRejected.at).toLocaleString()} ({webhook.lastRejected.code}).
@@ -238,27 +252,6 @@ export function TickwireAccounts({ userId }: { userId: string }) {
             </p>
           )}
           <button type="button" className={button} onClick={() => void loadWebhook()}>Refresh events</button>
-          {canManage && (
-            <button
-              type="button"
-              className={button}
-              disabled={busy || !webhook?.url || !webhook.secretConfigured}
-              onClick={async () => {
-                setBusy(true);
-                setNotice("");
-                try {
-                  await api("webhook", {});
-                  setNotice("Webhook is set up with Tickwire. Send a test event from Tickwire, then press Refresh events.");
-                } catch (error) {
-                  setNotice((error as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Activate webhook
-            </button>
-          )}
           {webhook?.events.length ? (
             <ul className="space-y-1">
               {webhook.events.map((e, i) => (
