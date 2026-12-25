@@ -69,6 +69,8 @@ export interface TickwireCurrentPrice {
   bid: number;
   ask: number;
   spreadPrice: number;
+  /** Provider time when available; otherwise the server receipt time for a REST quote. */
+  timeMs?: number;
   /** Account-currency loss of one lot for one tick (REST quotes only). */
   lossTickValue?: number;
 }
@@ -698,6 +700,7 @@ export async function fetchDemoCurrentPrice(
   env: Env,
   symbol: string,
   fetcher: typeof fetch = fetch,
+  observedAtMs = Date.now(),
 ): Promise<{ ok: true; price: TickwireCurrentPrice } | { ok: false; message: string }> {
   const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return { ok: false, message: verified.message };
@@ -715,10 +718,15 @@ export async function fetchDemoCurrentPrice(
   if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) {
     return { ok: false, message: `Live price quote for ${symbol} is invalid.` };
   }
+  const rawTime = p.timeMs ?? p.timestampMs ?? p.time ?? p.timestamp;
+  const providerTime = typeof rawTime === "number"
+    ? rawTime > 1e12 ? rawTime : rawTime * 1000
+    : typeof rawTime === "string" ? Date.parse(rawTime) : Number.NaN;
   return {
     ok: true,
     price: {
       symbol, bid, ask, spreadPrice: Math.max(0, ask - bid),
+      timeMs: Number.isFinite(providerTime) ? providerTime : observedAtMs,
       lossTickValue: Number(p.lossTickValue) > 0 ? Number(p.lossTickValue) : undefined,
     },
   };

@@ -302,10 +302,10 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           <section className="cw-panel space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="cw-tag">ADMIN / MENTOR ONLY</span>
-            <span className="rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1 text-xs font-semibold text-red-300">Deterministic · $0 AI API Credits</span>
+            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">Local-first · optional RouterLab review</span>
           </div>
           <h2>Robot Execution Mode</h2>
-          <p className="cw-help">Switch your execution profile below. Clients never see these owner-only mode switches. Both modes use the local multi-strategy engine with zero AI API credits.</p>
+          <p className="cw-help">Both profiles keep the local multi-strategy engine and its risk checks. When enabled, RouterLab reviews only a locally qualified demo candidate; it cannot place orders or bypass the execution rules.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"

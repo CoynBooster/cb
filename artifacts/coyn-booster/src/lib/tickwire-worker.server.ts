@@ -28,6 +28,7 @@ import {
   recordTickwireEvent,
   releaseTickwireLease,
   reserveTickwireIntent,
+  tickwireAccountRef,
   TICKWIRE_LEDGER_DDL,
   updateTickwireSession,
   type TickwireSessionRow,
@@ -38,8 +39,7 @@ import {
 } from "./scalper-engine/profit-vault";
 import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
 import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
-import { evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
-import { evaluateHtfBias } from "./scalper-engine/playbook-strategies";
+import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
 import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
@@ -51,6 +51,12 @@ import {
 import { resolveTickwireEnv } from "./tickwire-accounts.server";
 import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
 import { brokerLotProblem, computeAutoLot, estimateStopRiskAmount } from "./normalize-broker-lot";
+import {
+  buildRouterlabSnapshot,
+  routerlabWorkerMode,
+  runRouterlabCandidateReview,
+  shouldBlockRouterlabCandidate,
+} from "./routerlab-trading.server";
 
 export interface WorkerCycleResult {
   status:
@@ -417,6 +423,7 @@ async function runSingleTickwireCycle(
   workerId = PROCESS_WORKER_ID,
   fetcher: typeof fetch = fetch,
   nowMs = Date.now(),
+  routerlabFetcher: typeof fetch = fetch,
 ): Promise<WorkerCycleResult> {
   const session = await getTickwireSession(pool, "worker", env);
   const cfg = getTickwireExecutionConfigStatus(env, session);
@@ -837,6 +844,8 @@ async function runSingleTickwireCycle(
   type CandidateScan = {
     symbol: string;
     candles: TickwireCandle[];
+    m5Candles: TickwireCandle[];
+    m15Candles: TickwireCandle[];
     spec: { minVolume: number; maxVolume: number; volumeStep: number; digits: number; point: number; stopsLevel: number; stopsLevelVerified: boolean; tickSize?: number };
     atr: number;
     adx: number;
@@ -845,6 +854,8 @@ async function runSingleTickwireCycle(
     priceOk: boolean;
     bid: number;
     ask: number;
+    quoteTimeMs: number;
+    quoteSource: "STREAM" | "REST";
     lossTickValue: number | null;
     regime: ReturnType<typeof evaluateMarketRegime>;
     signal: SignalDecision | null;
@@ -863,8 +874,8 @@ async function runSingleTickwireCycle(
         streamedCandles(env, sym, "5m", 50, fetcher),
         streamedCandles(env, sym, "15m", 40, fetcher),
         fetchDemoSymbolSpec(env, sym, fetcher),
-        streamedPrice(env, sym, fetcher),
-        fetchDemoCurrentPrice(env, sym, fetcher),
+        streamedPrice(env, sym, fetcher, nowMs),
+        fetchDemoCurrentPrice(env, sym, fetcher, nowMs),
       ]);
       if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) return null;
 
@@ -1070,6 +1081,8 @@ async function runSingleTickwireCycle(
       return {
         symbol: sym,
         candles,
+        m5Candles: m5Res.ok ? m5Res.candles : [],
+        m15Candles: m15Res.ok ? m15Res.candles : [],
         spec,
         atr,
         adx,
@@ -1078,6 +1091,8 @@ async function runSingleTickwireCycle(
         priceOk: priceRes.ok,
         bid: priceRes.ok ? priceRes.price.bid : candles[candles.length - 1].close,
         ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
+        quoteTimeMs: priceRes.ok ? priceRes.price.timeMs ?? nowMs : nowMs,
+        quoteSource: priceRes.ok ? priceRes.source : "REST",
         lossTickValue:
           valuationPriceRes.ok && typeof valuationPriceRes.price.lossTickValue === "number"
             ? valuationPriceRes.price.lossTickValue
@@ -1371,6 +1386,159 @@ async function runSingleTickwireCycle(
     );
   }
 
+  // RouterLab is only an optional review after local signal, broker, margin and risk checks.
+  // The model can reject a candidate, but it cannot change the local order or place one.
+  const configuredAiMode = routerlabWorkerMode(env);
+  let aiReview: Awaited<ReturnType<typeof runRouterlabCandidateReview>> | null = null;
+  if (configuredAiMode === "HYBRID_AI") {
+    const quoteFresh = best.priceOk && nowMs - best.quoteTimeMs <= 10_000 &&
+      best.quoteTimeMs <= nowMs + 1_000;
+    if (quoteFresh && best.lossTickValue !== null && best.spec.tickSize) {
+      const candidateId = hashTradeIntent({
+        engine: "tickwire-playbook-council-v1",
+        symbol: chosenSymbol,
+        timeframe: "M1",
+        completedBarTime: latestBar.time,
+        side: signal.side,
+        setupType: signal.setupType,
+      });
+      const m5Bias = evaluateHtfBias(best.m5Candles).bias;
+      const m15Bias = evaluateHtfBias(best.m15Candles).bias;
+      const riskHighWater = Math.max(startingBalance, Number(session.highWaterMark) || startingBalance);
+      const snapshot = {
+        observedAtMs: nowMs,
+        instrument: chosenSymbol,
+        timeframe: "M1" as const,
+        contextTimeframes: ["M5", "M15"] as const,
+        quote: {
+          timeMs: best.quoteTimeMs,
+          source: best.quoteSource,
+          bid: best.bid,
+          ask: best.ask,
+          spread: best.spreadPrice,
+        },
+        candles: { m1: best.candles, m5: best.m5Candles, m15: best.m15Candles },
+        spec,
+        tickValueLoss: best.lossTickValue,
+        strategy: {
+          side: signal.side,
+          reason: signal.reason,
+          setupType: signal.setupType,
+          score: signal.score,
+          matchedStrategies: best.council
+            ? signal.side === "BUY" ? best.council.activeBuyNames : best.council.activeSellNames
+            : [signal.setupType],
+          m5Bias,
+          m15Bias,
+          atr,
+          adxProxy: chosenAdx,
+        },
+        candidate: {
+          entry: orderOpenPrice,
+          stopLoss,
+          takeProfit,
+          volume: roundedVolume,
+          plannedOrders: targetTickets,
+          modeledLoss: plannedBasketRisk,
+          zoneInvalidationPrice,
+        },
+        account: {
+          currency: acct.currency,
+          balance: acct.balance,
+          equity: acct.equity,
+          freeMargin: acct.freeMargin,
+          margin: acct.margin,
+        },
+        positions: reconciled.positions,
+        risk: {
+          dailyLossPercent: dayStartBalance > 0 ? Math.max(0, (dayStartBalance - acct.equity) / dayStartBalance * 100) : 0,
+          weeklyLossPercent: null,
+          drawdownPercent: riskHighWater > 0 ? Math.max(0, (riskHighWater - acct.equity) / riskHighWater * 100) : 0,
+          riskPercent: Math.max(0.0001, Number.isFinite(sizingRiskPercent) ? sizingRiskPercent : 0.0001),
+          riskBudget: activeRiskBudget,
+          maxOpenPositions: Math.min(6, Math.max(1, globalOrderLimit)),
+          openOrdersCount: openOrders,
+          dailyLossLimit,
+          todayLoss,
+          existingStopRisk,
+          plannedBasketRisk,
+          perTradeRiskLimit: perTradeCapAmount,
+          maxOrderCount: Math.min(6, Math.max(1, globalOrderLimit)),
+          riskMode,
+        },
+        supplyDemandZones: detectM5Zones(best.m5Candles),
+      };
+      const expiresAt = Math.min(nowMs + 30_000, (latestBar.time + 60) * 1000 + 30_000);
+      const reviewInput = {
+        candidateId,
+        candidateExpiresAtMs: expiresAt,
+        snapshot: {
+          ...buildRouterlabSnapshot({
+            observedAtMs: snapshot.observedAtMs,
+            symbol: snapshot.instrument,
+            quote: snapshot.quote,
+            candles: snapshot.candles,
+            spec: { ...snapshot.spec, symbol: chosenSymbol },
+            tickValueLoss: snapshot.tickValueLoss,
+            strategy: {
+              side: snapshot.strategy.side,
+              reason: snapshot.strategy.reason,
+              setupType: snapshot.strategy.setupType,
+              score: snapshot.strategy.score,
+              matchedStrategies: snapshot.strategy.matchedStrategies,
+              m5Bias: snapshot.strategy.m5Bias,
+              m15Bias: snapshot.strategy.m15Bias,
+              atr: snapshot.strategy.atr,
+              adxProxy: snapshot.strategy.adxProxy,
+            },
+            candidate: snapshot.candidate,
+            account: snapshot.account,
+            positions: snapshot.positions,
+            risk: snapshot.risk,
+            supplyDemandZones: snapshot.supplyDemandZones,
+          }),
+        },
+      };
+      aiReview = await runRouterlabCandidateReview(
+        pool,
+        env,
+        tickwireAccountRef(env),
+        reviewInput,
+        routerlabFetcher,
+        nowMs,
+      );
+      if (aiReview.mode === "HYBRID_AI" && (!aiReview.expiresAtMs || aiReview.expiresAtMs <= Date.now())) {
+        aiReview = { ...aiReview, mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, failureCategory: "expired_response" };
+      }
+    } else {
+      aiReview = {
+        mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
+        reason: "A fresh current bid/ask quote and verified contract valuation are required for RouterLab review.",
+        requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
+        usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "stale_market_snapshot",
+      };
+    }
+  } else if (configuredAiMode === "AI_TEMPORARILY_UNAVAILABLE") {
+    aiReview = {
+      mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
+      reason: "RouterLab is enabled but its server configuration is incomplete. Using the local strategy.",
+      requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
+      usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "configuration",
+    };
+  }
+
+  if (aiReview && shouldBlockRouterlabCandidate(aiReview)) {
+    const summary = `RouterLab ${aiReview.decision} ${chosenSymbol} M1 setup (${aiReview.confidence ?? 0}/100): ${aiReview.reason}`;
+    await recordTickwireEvent(pool, null, "worker", `ROUTERLAB_${aiReview.decision}`, summary.slice(0, 400), undefined, env);
+    await updateTickwireSession(pool, "worker", () => ({
+      lastCycleAt: new Date(nowMs).toISOString(),
+      lastSignalSummary: summary,
+      lastReason: summary,
+    }), env);
+    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    return { status: "NO_SIGNAL", summary };
+  }
+
   const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
   let submittedCount = 0;
   let lastOutcome: Awaited<ReturnType<typeof submitDemoOrder>> | null = null;
@@ -1438,7 +1606,12 @@ async function runSingleTickwireCycle(
 
   const outcome = lastOutcome!;
   const basketTag = submittedCount > 1 ? ` [${submittedCount}x basket]` : "";
-  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}${sizingNote}`;
+  const aiSummary = aiReview?.mode === "HYBRID_AI" && aiReview.decision === "APPROVE"
+    ? ` RouterLab APPROVE ${aiReview.confidence ?? 0}/100 (${aiReview.returnedModel ?? "model"}): ${aiReview.reason}`
+    : aiReview?.mode === "AI_TEMPORARILY_UNAVAILABLE"
+      ? ` RouterLab temporarily unavailable (${aiReview.failureCategory || "unavailable"}); the local strategy and existing risk checks remained in control.`
+      : "";
+  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}${sizingNote}${aiSummary}`;
 
   await updateTickwireSession(
     pool,
@@ -1464,6 +1637,17 @@ async function runSingleTickwireCycle(
     undefined,
     env,
   );
+  if (aiReview) {
+    await recordTickwireEvent(
+      pool,
+      null,
+      "worker",
+      aiReview.mode === "HYBRID_AI" ? "ROUTERLAB_APPROVED" : "ROUTERLAB_FALLBACK",
+      aiSummary.trim() || `RouterLab mode: ${aiReview.mode}.`,
+      undefined,
+      env,
+    );
+  }
   await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
 
   return {
@@ -1488,9 +1672,16 @@ async function streamedCandles(
   return result;
 }
 
-async function streamedPrice(env: Record<string, string | undefined>, symbol: string, fetcher: typeof fetch) {
+async function streamedPrice(
+  env: Record<string, string | undefined>,
+  symbol: string,
+  fetcher: typeof fetch,
+  observedAtMs = Date.now(),
+) {
   const live = getTickwireStream(env.TICKWIRE_ACCOUNT_ID)?.price(symbol);
-  return live ? { ok: true as const, price: live } : fetchDemoCurrentPrice(env, symbol, fetcher);
+  if (live) return { ok: true as const, price: live, source: "STREAM" as const };
+  const fetched = await fetchDemoCurrentPrice(env, symbol, fetcher, observedAtMs);
+  return fetched.ok ? { ...fetched, source: "REST" as const } : fetched;
 }
 
 function sessionsFromSwitches(switches: TradePolicy["switches"]): BabyPipsSessionId[] {
