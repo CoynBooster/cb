@@ -551,7 +551,7 @@ async function runSingleTickwireCycle(
     if (pos.profit < tradePolicy.breakEvenTriggerUsd) continue;
     let priceResult = positionQuoteCache.get(pos.symbol);
     if (!priceResult) {
-      priceResult = await fetchDemoCurrentPrice(env, pos.symbol, fetcher);
+      priceResult = await fetchDemoCurrentPrice(env, pos.symbol, fetcher, nowMs);
       positionQuoteCache.set(pos.symbol, priceResult);
     }
     let specResult = positionSpecCache.get(pos.symbol);
@@ -1284,7 +1284,7 @@ async function runSingleTickwireCycle(
     }
     let tickValue = stopRiskTickValues.get(position.symbol);
     if (tickValue === undefined) {
-      const quoteResult = await fetchDemoCurrentPrice(env, position.symbol, fetcher);
+      const quoteResult = await fetchDemoCurrentPrice(env, position.symbol, fetcher, nowMs);
       if (!quoteResult.ok || !Number.isFinite(quoteResult.price.lossTickValue) || (quoteResult.price.lossTickValue ?? 0) <= 0) {
         return blockEntry(`broker loss tick value for existing ${position.symbol} exposure is unavailable.`);
       }

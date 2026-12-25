@@ -22,6 +22,7 @@ const tabs = [
   { id: "connection", label: "VPS & Tokens", icon: Settings },
   { id: "members", label: "Users & Site", icon: Users },
   { id: "robot", label: "Robot Modes", icon: Bot },
+  { id: "ai", label: "AI status", icon: Activity },
   { id: "plans", label: "Plans", icon: CreditCard },
   { id: "support", label: "Support", icon: LifeBuoy },
 ] as const;
