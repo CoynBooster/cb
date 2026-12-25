@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { strategyComment } from "./trade-performance";
 import type pg from "pg";
 import {
   attachSlTpToPosition,
@@ -143,6 +144,8 @@ export interface SignalDecision {
   setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "FAST_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
   score: number;
   reason: string;
+  /** Strategy written into the order comment so closed trades can be grouped by strategy. */
+  strategyTag?: string;
 }
 
 function candleTimeSeconds(candle: TickwireCandle | undefined): number {
@@ -194,6 +197,7 @@ export function buildMarketEntryOrder(
   volume: number,
   stopLoss: number,
   takeProfit: number,
+  strategyTag = "UNTAGGED",
 ) {
   return {
     actionType: side === "BUY" ? "ORDER_TYPE_BUY" as const : "ORDER_TYPE_SELL" as const,
@@ -202,7 +206,7 @@ export function buildMarketEntryOrder(
     volume,
     stopLoss,
     takeProfit,
-    comment: "COYN BOOSTER 1.0",
+    comment: strategyComment(strategyTag),
   };
 }
 
@@ -1041,6 +1045,7 @@ async function runSingleTickwireCycle(
           setupType: "SR_RETEST",
           score: evalResult.decision.score,
           reason: evalResult.decision.reason,
+          strategyTag: evalResult.decision.setupType,
         };
         zoneInvalidationPrice = evalResult.decision.zoneInvalidationPrice;
       } else {
@@ -1548,7 +1553,7 @@ async function runSingleTickwireCycle(
       ticketIdx === 1
         ? `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}`
         : `cb-entry-${chosenSymbol}-${latestBar.time}-${signal.side}-${ticketIdx}`;
-    const orderPayload = buildMarketEntryOrder(chosenSymbol, signal.side, roundedVolume, stopLoss, takeProfit);
+    const orderPayload = buildMarketEntryOrder(chosenSymbol, signal.side, roundedVolume, stopLoss, takeProfit, signal.strategyTag ?? signal.setupType);
 
     if (ticketIdx > 1) {
       // Stay inside the provider's trade rate limit, keep the lease, and obey Stop between orders.
@@ -1577,7 +1582,7 @@ async function runSingleTickwireCycle(
         volume: roundedVolume,
         stopLoss,
         takeProfit,
-        comment: "COYN BOOSTER 1.0",
+        comment: orderPayload.comment,
         accepted: true,
         preTrade: {
           riskMode,

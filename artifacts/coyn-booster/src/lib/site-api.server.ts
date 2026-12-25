@@ -18,8 +18,10 @@ import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
+import { buildPerformanceReport } from "./trade-performance";
 import {
   fetchClosedSessionResult,
+  fetchDemoDealHistory,
   fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
   flattenAllDemoPositions,
@@ -372,6 +374,21 @@ export async function siteApi(request: Request): Promise<Response> {
           .catch(() => ({ rows: [] as { mode?: string }[] }));
         const executionMode = modeRes.rows[0]?.mode === "hft_tick" ? "hft_tick" : "standard";
         return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard, certificates, executionMode });
+      }
+      if (path === "/api/cb/owner/tickwire-engine/performance" && request.method === "GET") {
+        // Closed trades only, read straight from the broker's history. Nothing here changes the account.
+        if (!getTickwireExecutionConfigStatus(twEnv).accountBindingConfigured) {
+          return json({ error: "Connect your demo trading account first. Performance comes from its closed trades." }, 409);
+        }
+        const days = Number(new URL(request.url).searchParams.get("days"));
+        const windowDays = [1, 7, 30, 90].includes(days) ? days : 30;
+        const nowMs = Date.now();
+        const from = new Date(nowMs - windowDays * 86_400_000).toISOString();
+        const history = await fetchDemoDealHistory(twEnv, from, nowMs).catch(() => null);
+        if (!history) {
+          return json({ error: "The broker's trade history could not be read completely, so no partial numbers are shown. Try again in a minute." }, 502);
+        }
+        return json({ days: windowDays, ...buildPerformanceReport(history.deals, { from, to: new Date(nowMs).toISOString(), currency: history.currency }) });
       }
       if (path === "/api/cb/owner/tickwire-engine/symbol-spec" && request.method === "GET") {
         const sym = new URL(request.url).searchParams.get("symbol")?.trim() || "";

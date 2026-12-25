@@ -7,18 +7,20 @@ import { AdminMonitorSetup } from "./AdminMonitorSetup";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
 import { TickwireDemoExecutionPanel } from "./TickwireDemoExecutionPanel";
 import { SandboxEnginePanel } from "./SandboxEnginePanel";
+import { PerformancePanel } from "./PerformancePanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Activity, Bot, CreditCard, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
+import { Activity, BarChart3, Bot, CreditCard, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
 import { OwnerManagement } from "./OwnerManagement";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
 import { CBMark } from "./shared";
 import "./workspace.css";
 import { BOT_TOGGLES, DEFAULT_BOT_SWITCHES, normalizeBotSwitches, type BotSwitches } from "../../lib/bot-switches";
 
-type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "connection";
+type Tab = "overview" | "performance" | "members" | "support" | "ai" | "plans" | "robot" | "connection";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "performance", label: "Performance", icon: BarChart3 },
   { id: "connection", label: "VPS & Tokens", icon: Settings },
   { id: "members", label: "Users & Site", icon: Users },
   { id: "robot", label: "Robot Modes", icon: Bot },
@@ -222,6 +224,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / CONTROL</p><h1>{current.label}</h1><p>One console. Clear account and website controls.</p></div>{!preview && <button className="cw-secondary" onClick={() => void refresh()}>Refresh</button>}</div>
         {error && <p role="alert" className="cw-notice">{error}</p>}
         {tab === "overview" && <><MonitorOverview preview={preview} onSetup={() => selectTab("connection")} /><div className="cw-metrics">{[["Members", overview?.members], ["Support tickets", overview?.supportTickets], ["Open tickets", overview?.openTickets], ["Website", overview ? overview.maintenance ? "Paused" : "Open" : null]].map(([label, value]) => <article className="cw-metric" key={String(label)}><div>{label}</div><strong>{value ?? "—"}</strong><small>{preview ? "No sample totals" : "Current website records"}</small></article>)}</div><section className="cw-panel"><h2>Administration</h2><div className="cw-actions"><button className="cw-secondary" onClick={() => selectTab("members")}>Users, roles & website availability</button><button className="cw-secondary" onClick={() => selectTab("support")}>Support tickets</button><Link to="/home" className="cw-secondary">Dashboard, broker connection & profile</Link></div><p className="cw-help">Legacy RFG/EazyXPro records have not been imported. Counts come from the current database, not your reference screenshots.</p></section></>}
+        {tab === "performance" && <PerformancePanel preview={preview} />}
         {tab === "members" && <section className="cw-panel">{preview ? <p>Member management is private. Sign in as a verified owner to view real members.</p> : <OwnerManagement />}</section>}
         {tab === "support" && <section className="cw-panel"><h2>Support tickets</h2>{tickets.length ? tickets.map((ticket) => <article key={ticket.id} className="mt-5 rounded-lg border border-white/15 p-4"><h3>{ticket.subject}</h3><p className="my-3 whitespace-pre-wrap text-sm text-zinc-300">{ticket.message}</p><label className="cw-field"><span>Status</span><select value={ticket.status} onChange={async (event) => { try { const r = await memberFetch(`/api/cb/owner/tickets/${ticket.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: event.target.value }) }); if (!r.ok) throw new Error(); await loadTickets(); } catch { setError("Ticket update was not confirmed."); } }}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label></article>) : <p className="cw-help">{preview ? "No private ticket data in layout preview." : "No tickets loaded."}</p>}</section>}
         {tab === "plans" && <section className="cw-panel space-y-5 cb-fade-in">
