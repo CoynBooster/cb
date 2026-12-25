@@ -96,3 +96,16 @@ test('out-of-order quotes cannot rewind last price and future heartbeats do not 
  assert.equal(f.stream.price('XAUUSD')?.bid,100);
  f.setNow(at+6000);f.send('health',{connected:true});assert.equal(f.stream.price('XAUUSD'),null);
 });
+
+test('session takeover clears sequence lineage before fresh subscription starts at one',()=>{
+ const f=fixture();f.sync();f.quote();
+ f.sockets[0].emit('close',4001);
+ f.setNow(at+1100);f.stream.ensure(['XAUUSD']);f.sockets[1].emit('open');
+ assert.equal(f.sockets[1].sent[0].sync.sessionId,null);
+ assert.equal(f.sockets[1].sent[0].sync.lastSeq,null);
+ f.sockets[1].frame({type:'subscribed',seq:1,sessionId:'new-session'});
+ f.sockets[1].frame({type:'synchronizationStarted',seq:2,sessionId:'new-session'});
+ f.sockets[1].frame({type:'brokerConnectionStatus',seq:3,connected:true});
+ f.sockets[1].frame({type:'synchronized',seq:4});
+ assert.equal(f.stream.connected,true);
+});

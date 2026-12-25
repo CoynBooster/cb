@@ -120,7 +120,13 @@ export class TickwireStream {
     socket.on("close", (code: number) => {
       if (this.socket !== socket) return;
       // 4001: the session moved to another socket. Do not fight for it.
-      if (code === 4001) this.sessionId = null;
+      if (code === 4001) {
+        // A new session has a new sequence lineage; retaining lastSeq discards
+        // its initial subscribed frame as a replay of the previous session.
+        this.sessionId = null;
+        this.lastSeq = null;
+        this.resetState();
+      }
       this.socket = null;
       this.subscribed = false;
       this.synchronized = false;
