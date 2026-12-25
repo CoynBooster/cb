@@ -1,16 +1,18 @@
 # AI trading engine — actual state and required design
 
-## Latest scope — staged deterministic scalping research
+## Current RouterLab scope — optional demo candidate reviewer (2026-12-25)
 
-The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. A completed recorded-gold January2023 sample and negative/zero-trade results are in [the actual backtest report](docs/research/recorded-gold-sample/REPORT.md); the multi-year/BTC study remains incomplete. Synthetic unit tests are not profitability evidence. No live trading.
+The owner explicitly requested an optional RouterLab review for candidates produced by the existing Tickwire Render demo worker. This supersedes the earlier no-AI-key restriction only for advisory review of that locally validated demo candidate. The model cannot place orders or change the candidate. Local strategy, management, account checks and risk/execution controls remain authoritative; model outage returns to the local path. The exact source/configuration and remaining external steps are in [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md). No RouterLab key was available, no real provider response was tested, and no live trading is authorized.
 
-## Latest contextual-analysis interface (not trade activation)
+The deterministic research gate still applies to changes to the underlying strategy: **data/backtester → exact strategy library → confluence → demo bot → prop section**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). A prior recorded-gold sample and negative/zero-trade results remain the available evidence; synthetic tests do not establish profitability.
+
+## Separate contextual-analysis interface (not trade activation)
 
 `trading-ai.server.ts` now supports operator-selected exact OpenAI/Gemini model IDs via CB_TRADING_AI_PROVIDER/MODEL with one explicit fallback, strict fresh-candle input and response validation. Owner-only status/context APIs and admin model panel added. New cb_site_ai_requests ledger reserves ten contextual requests/hour before inference. No actual provider/model keys are configured in current project names, no real request was made, and no result authorizes orders. Local PDF registry exists in workers/mt5-monitor/strategy_registry.py; it extracts pages and evaluates approved constrained comparisons but is not a website PDF/AI/live engine. See docs/INTEGRATION-IMPLEMENTATION-STATUS.md for exact calls, evidence and limits.
 
 ## Actual provider/model identification
 
-**Active trade-decision provider: NONE. Active trading model ID: NONE.** No connected model currently evaluates the live MT5 feed and places orders. Do not describe historical provider adapters as a working AI robot.
+**Successfully tested RouterLab provider: NONE.** Source supports optional `gpt-6-luna-trial` with the specified MiniMax fallback for candidate review, but no provider key or successful response is present. The model reviews a local Tickwire demo candidate; it does not evaluate a verified live feed or place orders. Do not describe an unverified integration as connected or profitable.
 
 Inspected source: `artifacts/coyn-booster/src/lib/ai-providers.server.ts` and `ai-gateway.server.ts`.
 - Legacy direct Gemini default string: `gemini-2.0-flash`; optional `GEMINI_MODEL` override. This is a code default, not proof of current provider availability or a chosen trading model.

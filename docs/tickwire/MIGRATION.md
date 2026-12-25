@@ -1,5 +1,9 @@
 # Approved Tickwire migration — 2026-12-22
 
+## Later source-state addendum — 2026-12-25
+
+The source has since added a Replit/Render Tickwire demo worker in `artifacts/coyn-booster/src/lib/tickwire-worker.server.ts`, plus an optional RouterLab advisory review in `routerlab-trading.server.ts`. The review runs only after a local candidate passes existing checks. It cannot submit or change an order; unavailable AI falls back to local rules. This supersedes the dated baseline below where it says Tickwire execution did not exist, but does **not** mean the hosted version, broker acceptance, or RouterLab connectivity has been verified. No RouterLab key was available for an actual call. Keep the one manually activated Exness DEMO scope and all live-trading restrictions.
+
 **Owner approved the migration plan, not its completion or any purchase.** Source audit baseline: `08161cf2290856ca274b09f67decd938928621a9` (PR25 merged). This increment is an isolated, READ-ONLY observer and architecture/acceptance handoff. No website redesign, active DB migration, Windows update, credential rotation, provisioning, subscription or live activation. No authenticated Tickwire trial call performed here.
 
 ## Scope and task ledger

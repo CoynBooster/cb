@@ -37,8 +37,10 @@ import {
   recordTickwireEvent,
   resetTickwireStats,
   TICKWIRE_LEDGER_DDL,
+  tickwireAccountRef,
   updateTickwireSession,
 } from "./tickwire-ledger.server";
+import { routerlabPublicStatus } from "./routerlab-trading.server";
 import {
   AccountError,
   accountIdSchema,
@@ -815,7 +817,37 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/trading-ai" && request.method === "GET") {
         const recent = await database().query("SELECT id,created_at,status,result FROM public.cb_site_ai_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 10", [owner]);
-        return json({ ...tradingAiStatus(process.env), recentRequests: recent.rows });
+        let routerlabReviews: { id: string; created_at: string; status: string; result: unknown }[] = [];
+        let callsUsed = 0;
+        let ledgerAvailable = true;
+        try {
+          await ensureTickwireTables();
+          const usage = await database().query(
+            `SELECT COALESCE(SUM(CASE WHEN status='reserved' THEN 2
+                      ELSE LEAST(2,GREATEST(0,COALESCE(NULLIF(result->>'calls','')::integer,0))) END),0)::int AS calls
+             FROM public.cb_tickwire_ai_reviews WHERE created_at>now()-interval '1 hour'
+               AND result->>'scope'='routerlab_candidate_review'`,
+          );
+          callsUsed = Number(usage.rows[0]?.calls) || 0;
+          const selected = await selectedTickwireEnv();
+          try {
+            const accountRef = tickwireAccountRef(selected);
+            const rows = await database().query(
+              "SELECT id,created_at,status,result FROM public.cb_tickwire_ai_reviews WHERE account_ref=$1 ORDER BY created_at DESC LIMIT 10",
+              [accountRef],
+            );
+            routerlabReviews = rows.rows;
+          } catch {
+            // A new account has no account-scoped review history yet.
+          }
+        } catch {
+          ledgerAvailable = false;
+        }
+        const routerlab = routerlabPublicStatus(process.env, routerlabReviews[0] ?? null, {
+          callsUsed,
+          ledgerAvailable,
+        });
+        return json({ ...tradingAiStatus(process.env), routerlab, routerlabReviews, recentRequests: recent.rows });
       }
       if (path === "/api/cb/owner/trading-ai/context" && request.method === "POST") {
         if (!tradingAiStatus(process.env).configured) return json({ error: "Trading AI provider/exact model is not configured. No inference was sent." }, 503);

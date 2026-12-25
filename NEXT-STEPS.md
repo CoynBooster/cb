@@ -2,9 +2,9 @@
 
 **Latest owner-requested handoff:** [FINISH-COYN-BOOSTER.md](FINISH-COYN-BOOSTER.md). Read it first for verified connection evidence, current offline/version-mismatch blocker, exact missing work, negative recorded-price results and next-developer instructions. Where older status text conflicts, use its dated evidence carefully and verify the current installed/deployed versions. This is a documentation handoff, not a completed robot.
 
-## Latest scope — staged deterministic scalping research
+## Strategy research and validation gates
 
-The owner's latest instruction is **data/backtester → exact strategy library → confluence → demo bot → prop section**, with an approval gate after each stage and **NO AI API key for trade decisions**. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). Older model-driven/universal execution plans below are historical targets, not permission to skip these stages. Keep website, MQ5 and working VPS credentials unchanged. A completed recorded-gold January2023 sample and negative/zero-trade results are in [the actual backtest report](docs/research/recorded-gold-sample/REPORT.md); the multi-year/BTC study remains incomplete. Synthetic unit tests are not profitability evidence. No live trading.
+The underlying strategy still follows **data/backtester → exact strategy library → confluence → demo bot → prop section**, with approval before changing the deterministic strategy. The owner's later explicit RouterLab request authorizes optional advisory review of locally qualified candidates in the existing demo worker only; it does not skip the research gates, control order execution, or authorize live trading. See [research/scalping/README.md](research/scalping/README.md) and [Stage 1 evidence](docs/SCALPING-STAGE1-REPORT.md). The recorded-gold sample and negative/zero-trade results remain the available evidence; the multi-year/BTC study remains incomplete.
 
 ## Latest verification
 
@@ -12,7 +12,7 @@ The owner's latest instruction is **data/backtester → exact strategy library �
 
 ## Current implementation increment
 
-See [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md). Added bound-demo Windows password verification path (unconfigured/unverified externally, preserves existing token), configurable exact-provider contextual AI API (no real model credentials/calls), local PDF extraction/draft/approval/evaluation registry, and connected paper runtime (actually run on synthetic data). Earlier statements that no verification code/context ledger/registry exists are historical; universal broker provisioning, website uploads, authenticated real execution and actual VPS/demo/model testing STILL remain unfinished. Do not turn on Start from paper success.
+See [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md). The source includes the Tickwire demo worker and optional server-side RouterLab candidate adviser; the RouterLab key/model connection is still unverified. Earlier increments include bound-demo password verification, contextual AI, the local PDF registry and synthetic paper runtime. Universal broker provisioning, live/member execution and external broker/model testing remain unfinished. Do not infer deployment or broker acceptance from source tests.
 
 ## 1. Repository consolidation first
 

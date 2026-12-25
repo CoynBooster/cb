@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS public.cb_tickwire_worker_leases (
   last_cycle_summary text);
 ALTER TABLE public.cb_tickwire_worker_leases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cb_tickwire_worker_leases FROM anon, authenticated;
+CREATE TABLE IF NOT EXISTS public.cb_tickwire_ai_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_ref text NOT NULL,
+  candidate_id text NOT NULL,
+  status text NOT NULL CHECK (status IN ('reserved','completed','unavailable')),
+  result jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(account_ref,candidate_id));
+CREATE INDEX IF NOT EXISTS cb_tickwire_ai_reviews_recent
+  ON public.cb_tickwire_ai_reviews(created_at DESC);
+ALTER TABLE public.cb_tickwire_ai_reviews ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cb_tickwire_ai_reviews FROM anon, authenticated;
 CREATE TABLE IF NOT EXISTS public.cb_target_certificates (
   id bigserial PRIMARY KEY,
   account_ref text NOT NULL,

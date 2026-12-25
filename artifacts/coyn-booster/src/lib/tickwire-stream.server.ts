@@ -308,7 +308,7 @@ export class TickwireStream {
   price(symbol: string, maxAgeMs = 5_000): TickwireCurrentPrice | null {
     const value = this.prices.get(symbol);
     if (!this.connected || !value || this.now() - value.receivedAt > maxAgeMs) return null;
-    return { symbol, bid: value.bid, ask: value.ask, spreadPrice: value.spreadPrice };
+    return { symbol, bid: value.bid, ask: value.ask, spreadPrice: value.spreadPrice, timeMs: value.receivedAt };
   }
 
   /** History comes once from REST; the stream keeps it current. */

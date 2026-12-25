@@ -1,5 +1,17 @@
 # Universal trading request — implemented increments and exact limits
 
+## Current addendum — RouterLab candidate review (2026-12-25)
+
+The owner supplied an optional hybrid-analysis requirement. The existing Tickwire Render worker now keeps its local strategy and risk checks as the authority, then sends only a candidate that has already passed those checks to a server-side RouterLab reviewer. A valid APPROVE permits the unchanged local order path to continue; REJECT/UNCERTAIN skips that candidate. Disabled, missing-key, invalid, timed-out, quota-limited, or provider-failed cases use the existing local strategy. Position management runs before candidate review and remains local. RouterLab never submits orders, edits size/SL/TP, or overrides broker/risk validation.
+
+The integration uses the owner-specified `https://api.routerlab.ch/v1/chat/completions`, `gpt-6-luna-trial`, and `minimax-m3.1-flash-trial`, requires the returned model ID to match exactly, requires strict `{decision, confidence, reason, expiry_seconds}` JSON, caps AI call time at 20 seconds and tokens at 512, deduplicates a setup by account/candidate hash, and defaults to a maximum of ten provider calls per hour (two calls reserved per candidate). The fallback model is attempted after eligible primary errors or invalid replies, not after quota exhaustion or rejected credentials. The owner can disable AI with `AI_ENABLED=false`; no API request is made in Autonomous Mode.
+
+The complete server-built prompt includes closed M1/M5/M15 OHLC, current bid/ask/spread and quote source/time, local direction/setup/momentum, deterministic liquidity/sweep and structure proxies, available M5 supply/demand zones, SL/TP/R:R, open positions and account/margin/risk values. Missing commission, weekly baseline, and exchange-wide order-book/news data are explicitly marked unknown rather than guessed. Only a hashed candidate ID and response/usage metadata are retained in the server-only review ledger; snapshots and secrets are not persisted there. Estimated cost remains **not reported** unless RouterLab supplies cost or operator-set per-million input/output rates allow an estimate.
+
+Admin > AI shows Autonomous Mode, Hybrid AI Mode, or AI Temporarily Unavailable, recent decisions and actual usage metadata. A configured key does not count as a verified connection: the UI reports verification only after a recent valid provider response.
+
+Render must be configured privately with `AI_PROVIDER=routerlab`, `AI_ENABLED=true`, `ROUTERLAB_API_KEY`, `ROUTERLAB_BASE_URL=https://api.routerlab.ch/v1`, `ROUTERLAB_MODEL=gpt-6-luna-trial`, `ROUTERLAB_FALLBACK_MODEL=minimax-m3.1-flash-trial`, `AI_MAX_TOKENS=512`, and `AI_TIMEOUT_SECONDS=20`. The RouterLab key was not available to this implementation, and no live provider request or model was tested. Mocked tests can verify behavior but do not establish external model availability, cost, trading quality, broker acceptance, or profitability. Demo-only scope remains; no live trading is authorized.
+
 ## Final verification follow-up
 
 Read [RESUMED-VERIFICATION-REPORT.md](RESUMED-VERIFICATION-REPORT.md) for exact-head GitHub/source comparisons, passing automatic builds/security review, mobile/desktop isolated browser results, rerun synthetic workflow and all remaining external/development blockers. Completing verification/handoff does NOT mean completing universal trading.

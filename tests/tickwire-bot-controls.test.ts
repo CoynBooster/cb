@@ -220,6 +220,29 @@ test("worker moves USD break-even stop monotonically and preserves the fixed tak
   assert.ok(db.events.includes("USD_BREAK_EVEN_UPDATED"));
 });
 
+test("existing position management continues when RouterLab is enabled but unavailable", async () => {
+  const db = fakePool({ ...running, profitTargetUsd: 0 });
+  const broker = fakeBroker({
+    balance: 1000, equity: 1001.5, open: [position(1.5)], closeWorks: true, deals: [], valuationData: true,
+  });
+  const requested: string[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    requested.push(String(input));
+    return broker.fetcher(input, init);
+  };
+  const result = await runTickwireWorkerCycle(
+    db as never,
+    { ...env, AI_ENABLED: "true", ROUTERLAB_API_KEY: "" },
+    "test-worker",
+    fetcher,
+    Date.UTC(2026, 11, 24, 10),
+  );
+  assert.equal(result.status, "NO_SIGNAL");
+  assert.ok(broker.trades.some((trade) => trade.actionType === "POSITION_MODIFY"));
+  assert.ok(!requested.some((url) => url.includes("api.routerlab.ch")));
+  assert.equal(db.state.running, true);
+});
+
 test("worker keeps existing protection and blocks new entries after rejected break-even modification", async () => {
   const db = fakePool({ ...running, profitTargetUsd: 0 });
   const broker = fakeBroker({

@@ -535,7 +535,7 @@ export function RobotSettingsPanel({ robot, lockedByRunning, onSave, onBack }: P
                             className="h-11 rounded-xl border border-white/15 bg-black px-3 font-mono text-sm text-white outline-none focus:border-red-500"
                           />
                           <span className="text-[11px] text-zinc-500">
-                            1-minute closed-candle scanning. Optional BYO AI wakes up only on live setups &amp; re-entries.
+                            1-minute closed-candle scanning. The owner can enable server-side RouterLab review for qualifying demo candidates; local risk checks remain authoritative.
                           </span>
                         </label>
                       </div>
