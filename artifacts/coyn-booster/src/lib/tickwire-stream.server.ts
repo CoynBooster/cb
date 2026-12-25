@@ -1,3 +1,4 @@
+import { finitePositive, utcTimeMs, validBar } from "./tickwire-market-data";
 import WebSocket from "ws";
 import type { TickwireCandle, TickwireCurrentPrice } from "./tickwire-execution.server";
 
@@ -23,13 +24,15 @@ export type StreamSocketFactory = (url: string, headers: Record<string, string>)
 const defaultFactory: StreamSocketFactory = (url, headers) =>
   new WebSocket(url, { headers, maxPayload: 16 * 1024 * 1024, handshakeTimeout: 15_000 }) as unknown as StreamSocket;
 
-type Series = { bars: Map<number, TickwireCandle>; seeded: boolean };
+type Series = { bars: Map<number, TickwireCandle>; seeded: boolean; partial: Set<number> };
 
 export class TickwireStream {
   private socket: StreamSocket | null = null;
   private symbols = new Set<string>();
   private series = new Map<string, Series>();
   private prices = new Map<string, TickwireCurrentPrice & { receivedAt: number }>();
+  private synchronized = false;
+  private resumableState = false;
   private positions = new Map<string, Record<string, unknown>>();
   private orders = new Map<string, Record<string, unknown>>();
   private account: Record<string, number> | null = null;
@@ -85,6 +88,7 @@ export class TickwireStream {
     }
     this.socket = socket;
     this.subscribed = false;
+    this.synchronized = false;
     socket.on("open", () => {
       if (this.socket !== socket) return;
       const resume = this.sessionId !== null && this.lastSeq !== null;
@@ -119,7 +123,9 @@ export class TickwireStream {
       if (code === 4001) this.sessionId = null;
       this.socket = null;
       this.subscribed = false;
-      this.brokerConnected = null;
+      this.synchronized = false;
+      this.series.clear();
+      this.prices.clear();
       if (!this.stopped) {
         this.lastError ??= `Stream closed (code ${code}).`;
         this.scheduleReconnect();
@@ -136,7 +142,9 @@ export class TickwireStream {
     const socket = this.socket;
     this.socket = null;
     this.subscribed = false;
-    this.brokerConnected = null;
+    this.synchronized = false;
+    this.series.clear();
+    this.prices.clear();
     if (socket) {
       if (socket.terminate) socket.terminate();
       else socket.close();
@@ -159,22 +167,48 @@ export class TickwireStream {
     this.positions.clear();
     this.orders.clear();
     this.account = null;
+    this.brokerConnected = null;
+    this.synchronized = false;
+    this.resumableState = false;
   }
 
   private handle(frame: Record<string, any>): void {
     const type = String(frame.type || "");
-    const seq = typeof frame.seq === "number" ? frame.seq : null;
-    if (seq !== null && this.lastSeq !== null && seq <= this.lastSeq && type !== "subscribed" && type !== "synchronizationStarted") return;
+    const seq = frame.seq;
+    if (!Number.isSafeInteger(seq) || seq < 0) {
+      this.invalidate("Invalid stream sequence; requesting a full synchronization.");
+      return;
+    }
+    if (this.lastSeq !== null && type !== "synchronizationStarted") {
+      if (seq <= this.lastSeq) return;
+      if (seq !== this.lastSeq + 1) {
+        this.invalidate("A stream sequence gap was detected; requesting a full synchronization.");
+        return;
+      }
+    }
     this.lastFrameAt = this.now();
-    if (seq !== null) this.lastSeq = seq;
+    this.lastSeq = seq;
 
     switch (type) {
       case "subscribed":
-      case "resumed":
         this.subscribed = true;
         this.attempts = 0;
         this.lastError = null;
         if (typeof frame.sessionId === "string") this.sessionId = frame.sessionId;
+        break;
+      case "resumed":
+        if (!this.resumableState) {
+          this.invalidate("Resume has no complete account state; requesting a full synchronization.");
+          return;
+        }
+        this.synchronized = true;
+        this.subscribed = true;
+        this.attempts = 0;
+        this.lastError = null;
+        break;
+      case "synchronized":
+        this.synchronized = true;
+        this.resumableState = true;
         break;
       case "synchronizationStarted":
         this.resetState();
@@ -221,15 +255,22 @@ export class TickwireStream {
         for (const candle of list(frame.candles)) this.brokerCandle(candle);
         break;
       case "error":
-        this.lastError = String(frame.message || frame.error || "Tickwire stream error.").slice(0, 200);
+        this.invalidate("Tickwire rejected a stream subscription. Check provider capabilities and account access.");
         break;
       case "warning":
-        if (frame.code === "slow_consumer") {
-          this.lastSeq = typeof frame.firstMissingSeq === "number" ? frame.firstMissingSeq - 1 : null;
-          this.drop();
+        if (frame.code === "slow_consumer" || frame.firstMissingSeq !== undefined) {
+          this.invalidate("Tickwire reported dropped frames; requesting a full synchronization.");
         }
         break;
     }
+  }
+
+  private invalidate(message: string): void {
+    this.lastError = message;
+    this.sessionId = null;
+    this.lastSeq = null;
+    this.resetState();
+    this.drop();
   }
 
   private setAccount(value: unknown): void {
@@ -252,12 +293,15 @@ export class TickwireStream {
   }
 
   private quote(symbol: unknown, bidValue: unknown, askValue: unknown, time: unknown): void {
-    const bid = Number(bidValue);
-    const ask = Number(askValue);
-    const ms = Date.parse(String(time));
-    if (typeof symbol !== "string" || !(bid > 0) || !(ask >= bid)) return;
-    this.prices.set(symbol, { symbol, bid, ask, spreadPrice: ask - bid, receivedAt: this.now() });
-    if (!Number.isFinite(ms)) return;
+    const bid = bidValue;
+    const ask = askValue;
+    const ms = utcTimeMs(time);
+    if (typeof symbol !== "string" || !this.symbols.has(symbol) ||
+        !finitePositive(bid) || !finitePositive(ask) || ask < bid ||
+        !Number.isFinite(ms) || ms > this.now() + 1_000) return;
+    const previous = this.prices.get(symbol);
+    if (previous?.timeMs !== undefined && ms <= previous.timeMs) return;
+    this.prices.set(symbol, { symbol, bid, ask, spreadPrice: ask - bid, timeMs: ms, receivedAt: this.now() });
     for (const timeframe of ["1m", "5m"] as const) {
       const size = TIMEFRAME_SECONDS[timeframe];
       const start = Math.floor(ms / 1000 / size) * size;
@@ -268,6 +312,10 @@ export class TickwireStream {
         bar.low = Math.min(bar.low, bid);
         bar.close = bid;
       } else {
+        const priorStart = Math.max(...series.bars.keys());
+        // The first quote after a connection starts inside an unknown candle.
+        // Only an uninterrupted next bucket or broker OHLC can complete it.
+        if (priorStart !== start - size || !previous || Math.floor(previous.timeMs! / 1000 / size) * size !== start - size) series.partial.add(start);
         this.put(series, { time: start, open: bid, high: bid, low: bid, close: bid });
       }
     }
@@ -276,30 +324,38 @@ export class TickwireStream {
   /** Broker candles replace the ones built from quotes. */
   private brokerCandle(raw: any): void {
     const timeframe = raw?.timeframe as StreamTimeframe;
-    const ms = Date.parse(String(raw?.time));
-    const [open, high, low, close] = [raw?.open, raw?.high, raw?.low, raw?.close].map(Number);
-    if (typeof raw?.symbol !== "string" || !TIMEFRAME_SECONDS[timeframe] || !Number.isFinite(ms)) return;
-    if (![open, high, low, close].every((n) => n > 0)) return;
-    this.put(this.seriesFor(raw.symbol, timeframe), { time: Math.floor(ms / 1000), open, high, low, close });
+    const ms = utcTimeMs(raw?.time);
+    const [open, high, low, close] = [raw?.open, raw?.high, raw?.low, raw?.close];
+    const bar = { time: ms / 1000, open, high, low, close };
+    if (typeof raw?.symbol !== "string" || !this.symbols.has(raw.symbol) || !TIMEFRAME_SECONDS[timeframe] ||
+        !validBar(bar, TIMEFRAME_SECONDS[timeframe]) || ms > this.now() + 1_000) return;
+    const series = this.seriesFor(raw.symbol, timeframe);
+    this.put(series, bar);
+    series.partial.delete(bar.time);
   }
 
   private seriesFor(symbol: string, timeframe: StreamTimeframe): Series {
     const key = `${symbol}|${timeframe}`;
     let series = this.series.get(key);
-    if (!series) this.series.set(key, (series = { bars: new Map(), seeded: false }));
+    if (!series) this.series.set(key, (series = { bars: new Map(), seeded: false, partial: new Set() }));
     return series;
   }
 
   private put(series: Series, bar: TickwireCandle): void {
     series.bars.set(bar.time, bar);
-    if (series.bars.size > MAX_BARS) series.bars.delete(Math.min(...series.bars.keys()));
+    if (series.bars.size > MAX_BARS) {
+      const oldest = Math.min(...series.bars.keys());
+      series.bars.delete(oldest);
+      series.partial.delete(oldest);
+    }
   }
 
   get connected(): boolean {
     return (
       this.socket !== null &&
       this.subscribed &&
-      this.brokerConnected !== false &&
+      this.synchronized &&
+      this.brokerConnected === true &&
       this.lastFrameAt > 0 &&
       this.now() - this.lastFrameAt <= SILENCE_MS
     );
@@ -307,15 +363,21 @@ export class TickwireStream {
 
   price(symbol: string, maxAgeMs = 5_000): TickwireCurrentPrice | null {
     const value = this.prices.get(symbol);
-    if (!this.connected || !value || this.now() - value.receivedAt > maxAgeMs) return null;
-    return { symbol, bid: value.bid, ask: value.ask, spreadPrice: value.spreadPrice, timeMs: value.receivedAt };
+    if (!this.connected || !value || value.timeMs === undefined ||
+        this.now() - value.timeMs > maxAgeMs || value.timeMs > this.now() + 1_000) return null;
+    return { symbol, bid: value.bid, ask: value.ask, spreadPrice: value.spreadPrice, timeMs: value.timeMs };
   }
 
   /** History comes once from REST; the stream keeps it current. */
   seed(symbol: string, timeframe: StreamTimeframe, candles: TickwireCandle[]): void {
     if (!this.connected || !this.symbols.has(symbol) || candles.length === 0) return;
     const series = this.seriesFor(symbol, timeframe);
-    for (const candle of candles) this.put(series, { ...candle });
+    const size = TIMEFRAME_SECONDS[timeframe];
+    if (candles.some((bar) => !validBar(bar, size) || bar.time + size > this.now() / 1000)) return;
+    for (const candle of candles) {
+      this.put(series, { ...candle });
+      series.partial.delete(candle.time);
+    }
     series.seeded = true;
   }
 
@@ -326,11 +388,15 @@ export class TickwireStream {
     const size = TIMEFRAME_SECONDS[timeframe];
     const nowSec = this.now() / 1000;
     const closed = [...series.bars.values()]
-      .filter((bar) => bar.time + size <= nowSec)
+      .filter((bar) => bar.time + size <= nowSec && !series.partial.has(bar.time))
       .sort((a, b) => a.time - b.time);
     const last = closed.at(-1);
     if (!last || nowSec - last.time > size * 2 + 5) return null;
-    return closed.slice(-limit).map((bar) => ({ ...bar }));
+    const selected = closed.slice(-limit);
+    // Do not skip an incomplete latest bucket and pretend the previous one is current.
+    if (series.partial.has(Math.floor(nowSec / size) * size - size)) return null;
+    if (selected.some((bar, index) => index > 0 && bar.time - selected[index - 1].time !== size)) return null;
+    return selected.map((bar) => ({ ...bar }));
   }
 
   snapshot() {
@@ -356,7 +422,7 @@ export class TickwireStream {
           symbol,
           bid: price?.bid ?? null,
           ask: price?.ask ?? null,
-          ageSeconds: price ? Math.round((now - price.receivedAt) / 1000) : null,
+          ageSeconds: price?.timeMs !== undefined ? Math.max(0, Math.round((now - price.timeMs) / 1000)) : null,
           m1: lastBar("1m"),
           m5: lastBar("5m"),
         };
@@ -369,6 +435,9 @@ export class TickwireStream {
     const socket = this.socket;
     this.socket = null;
     this.subscribed = false;
+    this.synchronized = false;
+    this.series.clear();
+    this.prices.clear();
     socket?.close();
   }
 }

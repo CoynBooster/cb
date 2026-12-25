@@ -793,7 +793,9 @@
     "removed": ".migration-backup/src/routes/subscribe.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/subscribe.tsx",
     "sha256": "26f053fe39790dfb7c6ac3dc91b9e21f682460ceb65595c88ac2897217287740",
-    "authoritativeSha256": "7877e72bb706cf00d6d318c5e05b0e07a87b66bcdb6dfd25faf9a428620dbbf7"
+    "authoritativeSha256": "e85584effd792a38bea165cff6ddd193fd47ff5f137cb00c3d541bfc2a6c3c1b",
+    "previousAuthoritativeSha256": "7877e72bb706cf00d6d318c5e05b0e07a87b66bcdb6dfd25faf9a428620dbbf7",
+    "authoritativeReviewedAtCommit": "f4ac0775bb9143367883a3fdb6390f02feb8b762"
   },
   {
     "removed": ".migration-backup/src/routes/testimonials.tsx",

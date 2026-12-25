@@ -42,6 +42,9 @@ test("stream is connected only after the server confirms, and subscribes each sy
   sockets[0].emit("open");
   assert.equal(stream.snapshot().status, "connecting");
   sockets[0].frame({ type: "subscribed", seq: 1, sessionId: "s1" });
+  assert.equal(stream.snapshot().status, "connecting");
+  sockets[0].frame({type:"brokerConnectionStatus",seq:2,connected:true});
+  sockets[0].frame({type:"synchronized",seq:3});
   assert.equal(stream.snapshot().status, "connected");
   stream.ensure(["XAUUSD", "BTCUSD"]);
   stream.ensure(["XAUUSD", "BTCUSD"]);
@@ -55,15 +58,17 @@ test("stream reconnects with resume, ignores replayed frames and goes stale with
   stream.ensure(["XAUUSD"]);
   sockets[0].emit("open");
   sockets[0].frame({ type: "subscribed", seq: 5, sessionId: "s1" });
+  sockets[0].frame({type:"brokerConnectionStatus",seq:6,connected:true});
+  sockets[0].frame({type:"synchronized",seq:7});
   sockets[0].emit("close", 1006);
   assert.equal(stream.snapshot().status, "disconnected");
   now += 1_100;
   stream.ensure(["XAUUSD"]);
   sockets[1].emit("open");
-  assert.deepEqual(sockets[1].sent[0].sync, { sessionId: "s1", lastSeq: 5 });
-  sockets[1].frame({ type: "resumed", seq: 6 });
-  sockets[1].frame({ type: "prices", seq: 7, prices: [{ symbol: "XAUUSD", bid: 10, ask: 11, time: new Date(now).toISOString() }] });
-  sockets[1].frame({ type: "prices", seq: 7, prices: [{ symbol: "XAUUSD", bid: 99, ask: 100, time: new Date(now).toISOString() }] });
+  assert.deepEqual(sockets[1].sent[0].sync, { sessionId: "s1", lastSeq: 7 });
+  sockets[1].frame({ type: "resumed", seq: 8 });
+  sockets[1].frame({ type: "prices", seq: 9, prices: [{ symbol: "XAUUSD", bid: 10, ask: 11, time: new Date(now).toISOString() }] });
+  sockets[1].frame({ type: "prices", seq: 9, prices: [{ symbol: "XAUUSD", bid: 99, ask: 100, time: new Date(now).toISOString() }] });
   assert.equal(stream.price("XAUUSD")?.bid, 10);
   now += 61_000;
   assert.equal(stream.price("XAUUSD"), null);
@@ -71,18 +76,22 @@ test("stream reconnects with resume, ignores replayed frames and goes stale with
   assert.equal(stream.snapshot().status, "disconnected");
 });
 
-test("M1 and M5 candles are bucketed by broker time and only closed bars are served", () => {
+test("broker UTC candles replace partial quote bars and only closed bars are served", () => {
   let now = at(0);
   const { sockets, factory } = fakeSockets();
   const stream = new TickwireStream("acc", "tw_ro_key", factory, () => now);
   stream.ensure(["XAUUSD"]);
   sockets[0].frame({ type: "subscribed", seq: 1 });
+  sockets[0].frame({type:"brokerConnectionStatus",seq:2,connected:true});
+  sockets[0].frame({type:"synchronized",seq:3});
   stream.seed("XAUUSD", "1m", [{ time: at(-1) / 1000, open: 9, high: 9, low: 9, close: 9 }]);
-  let seq = 1;
+  let seq = 3;
   for (const [minute, second, bid] of [[0, 1, 10], [0, 30, 14], [0, 59, 8], [1, 0, 12]]) {
     now = at(minute, second);
     sockets[0].frame({ type: "ticks", seq: ++seq, ticks: [{ symbol: "XAUUSD", bid, ask: bid + 1, time: new Date(now).toISOString() }] });
   }
+  // The first observed quote bucket is incomplete until broker OHLC confirms it.
+  sockets[0].frame({type:"candles",seq:++seq,candles:[{symbol:"XAUUSD",timeframe:"1m",time:new Date(at(0)).toISOString(),open:10,high:14,low:8,close:8}]});
   assert.deepEqual(stream.candles("XAUUSD", "1m", 2)?.at(-1), { time: at(0) / 1000, open: 10, high: 14, low: 8, close: 8 });
   assert.equal(stream.snapshot().symbols[0].m5?.time, "2026-12-24T10:00:00.000Z");
 });
