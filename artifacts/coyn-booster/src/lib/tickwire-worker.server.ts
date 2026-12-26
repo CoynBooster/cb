@@ -701,13 +701,16 @@ async function runSingleTickwireCycle(
     }
   }
 
-  // 1c. Auto-Guard Margin Protection: if margin gets tight (<20% free margin or <150% margin level), close worst losing ticket
+  // 1c. Auto-Guard Margin Protection: only step in when the account is genuinely at risk
+  // (severe margin danger + significant drawdown), never for normal floating wiggles under entry.
   const marginLevelPct = acct.margin > 0 ? (acct.equity / acct.margin) * 100 : Infinity;
+  const floatingDrawdownPct = acct.balance > 0 ? Math.max(0, (acct.balance - acct.equity) / acct.balance) : 0;
   if (
     switches.marginGuard &&
     reconciled.positions.length > 0 &&
     acct.margin > 0 &&
-    (acct.freeMargin < acct.equity * 0.2 || marginLevelPct < 150)
+    (acct.freeMargin < acct.equity * 0.08 || marginLevelPct < 55) &&
+    floatingDrawdownPct >= 0.25
   ) {
     const worstPos = [...reconciled.positions].sort((a, b) => a.profit - b.profit)[0];
     if (worstPos && worstPos.profit < 0) {
@@ -803,10 +806,15 @@ async function runSingleTickwireCycle(
   }
   const dailyLossLimit = dailyLossLimitAmount(session, switches, dayStartBalance);
   const todayLoss = Math.max(0, Number((dayStartBalance - acct.equity).toFixed(2)));
+  const closedTodayLoss = Math.max(0, Number((dayStartBalance - acct.balance).toFixed(2)));
+  const severeAccountDrawdown = dayStartBalance > 0 && todayLoss >= Math.max(dailyLossLimit, dayStartBalance * 0.35);
+  const dailyLossHit = restrictionsEnabled
+    ? todayLoss >= dailyLossLimit
+    : closedTodayLoss >= dailyLossLimit || severeAccountDrawdown;
   const pausedUntil = session.dailyLossPausedUntilUtcDay ?? null;
   if (switches.dailyLossLock && pausedUntil && utcDayNow < pausedUntil) {
     entryPolicyBlockReason ||= `Daily loss limit reached earlier today. New trades resume at 00:00 UTC on ${pausedUntil}. Open-trade protection keeps running.`;
-  } else if (switches.dailyLossLock && dailyLossLimit > 0 && todayLoss >= dailyLossLimit) {
+  } else if (switches.dailyLossLock && dailyLossLimit > 0 && dailyLossHit) {
     const flatten = reconciled.positions.length > 0
       ? await flattenAllDemoPositions(env, `dailyloss-${Math.floor(nowMs / 1000)}`, fetcher, true)
       : null;
@@ -847,18 +855,22 @@ async function runSingleTickwireCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
+  // When local restrictions are OFF, Profit Vault only flattens at severe 35%+ drawdown so open trades can breathe until SL/TP.
+  const effectiveVaultDrawdownPct = restrictionsEnabled
+    ? session.dailyMaxDrawdownPct
+    : Math.max(session.dailyMaxDrawdownPct, 0.35);
   const vaultState: ProfitVaultState = {
     startingBalance,
     closedBalance: acct.balance,
     highWaterMarkBalance: Math.max(startingBalance, session.highWaterMark || startingBalance),
     protectedProfitFloor: session.protectedProfitFloor || 0,
-    dailyLossFloor: Math.max(0, startingBalance * (1 - session.dailyMaxDrawdownPct)),
+    dailyLossFloor: Math.max(0, startingBalance * (1 - effectiveVaultDrawdownPct)),
     dailyLockedUntilUtcDay: session.dailyLockedUntilUtcDay,
     vaultTriggeredReason: null,
   };
   const vaultEval = evaluateProfitVault(vaultState, acct.balance, floatingPnl, nowMs, {
     profitLockRatio: session.profitLockRatio,
-    dailyMaxDrawdownPct: session.dailyMaxDrawdownPct,
+    dailyMaxDrawdownPct: effectiveVaultDrawdownPct,
   });
 
   // 2. Profit Vault & Daily Drawdown Kill-Switch enforcement (each has an Admin switch)
