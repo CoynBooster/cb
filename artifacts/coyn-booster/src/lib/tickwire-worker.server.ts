@@ -1070,18 +1070,30 @@ async function runSingleTickwireCycle(
       const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
       const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
       const initialRiskDist = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.5, minBrokerGap * 1.5);
-      const trigger1R = typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4 ? session.trailTrigger1R : 1.0;
-      const trigger2R = typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R ? session.trailTrigger2R : 2.0;
+      const trigger1R =
+        executionMode === "hft_tick"
+          ? 0.45
+          : typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4
+            ? session.trailTrigger1R
+            : 1.0;
+      const trigger2R =
+        executionMode === "hft_tick"
+          ? 0.9
+          : typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R
+            ? session.trailTrigger2R
+            : 2.0;
       const currentR = favorableMove / Math.max(initialRiskDist, 1e-9);
       if (switches.trailing && pos.profit > 0 && favorableMove > minBrokerGap && currentR >= trigger1R) {
         let targetSl: number | null = null;
         let trailLabel = "";
         if (currentR >= trigger2R) {
-          const lock1RPrice = side === "BUY" ? pos.openPrice + initialRiskDist : pos.openPrice - initialRiskDist;
+          const lockFloorDist = executionMode === "hft_tick" ? initialRiskDist * 0.5 : initialRiskDist;
+          const lockFloorPrice = side === "BUY" ? pos.openPrice + lockFloorDist : pos.openPrice - lockFloorDist;
+          const trailAtrMult = executionMode === "hft_tick" ? 0.7 : 1.2;
           const structureTrailPrice =
             side === "BUY"
-              ? Math.max(lock1RPrice, pos.currentPrice - Math.max(atr * 1.2, minBrokerGap))
-              : Math.min(lock1RPrice, pos.currentPrice + Math.max(atr * 1.2, minBrokerGap));
+              ? Math.max(lockFloorPrice, pos.currentPrice - Math.max(atr * trailAtrMult, minBrokerGap))
+              : Math.min(lockFloorPrice, pos.currentPrice + Math.max(atr * trailAtrMult, minBrokerGap));
           targetSl = roundToDigits(
             side === "BUY"
               ? Math.min(pos.currentPrice - minBrokerGap, structureTrailPrice)
