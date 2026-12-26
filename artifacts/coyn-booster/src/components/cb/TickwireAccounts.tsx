@@ -208,23 +208,20 @@ export function TickwireAccounts({
                     : "border-white/10 bg-black/45"
                 }`}
               >
-                {/* Combined Broker Logo + Server + Detected Account Holder Identity Block */}
+                {/* Combined Broker Logo + Detected Account Name + Server Block */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <BrokerLogo broker={a.name} server={a.server} size="lg" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <strong className="truncate text-sm font-extrabold tracking-tight text-white">{a.name || "Exness"}</strong>
+                        <strong className="truncate text-sm font-extrabold tracking-tight text-white">
+                          {detectedHolderName || a.name || "Exness"}
+                        </strong>
                         <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${a.kind === "live" ? "border-amber-500/40 bg-amber-500/15 text-amber-200" : "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"}`}>
                           {a.kind === "unknown" ? "type unknown" : a.kind}
                         </span>
                       </div>
                       <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
-                      {a.selected && detectedHolderName && (
-                        <p className="mt-0.5 truncate text-[11px] font-semibold text-zinc-200">
-                          {detectedHolderName}
-                        </p>
-                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/55 px-2.5 py-1.5">
@@ -298,7 +295,7 @@ export function TickwireAccounts({
         </ul>
       )}
 
-      {freshSymbols.length > 0 && (
+      {showDiagnostics && freshSymbols.length > 0 && (
         <ul className="space-y-1.5">
           {freshSymbols.map((s) => (
             <li key={s.symbol} className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-white/[0.07] bg-black/55 px-3.5 py-2 text-[11px] text-zinc-400">
