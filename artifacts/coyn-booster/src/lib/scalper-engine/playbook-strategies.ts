@@ -625,15 +625,17 @@ export function evaluatePlaybookCouncil(input: {
   const sellIsCounterTrend = activeUptrend && !activeDowntrend;
 
   const isFastSniperMode = executionMode === "hft_tick";
+  const topDownStrongBull = Boolean(topDown && topDown.perTf.length >= 3 && topDown.overall === "BULLISH");
+  const topDownStrongBear = Boolean(topDown && topDown.perTf.length >= 3 && topDown.overall === "BEARISH");
   const minFamilies = isFastSniperMode ? 2 : 3;
-  const buyMinFamilies = buyIsCounterTrend ? (isFastSniperMode ? 3 : 4) : minFamilies;
-  const sellMinFamilies = sellIsCounterTrend ? (isFastSniperMode ? 3 : 4) : minFamilies;
+  const buyMinFamilies = buyIsCounterTrend ? (isFastSniperMode ? 3 : 4) : topDownStrongBull ? 2 : minFamilies;
+  const sellMinFamilies = sellIsCounterTrend ? (isFastSniperMode ? 3 : 4) : topDownStrongBear ? 2 : minFamilies;
   const buyReversalQualified = !buyIsCounterTrend || ((sweptLowReclaim || bullLiqGrab || keyLevelBull) && (Boolean(nearDemand) || activeChoch === "BULLISH_CHOCH" || instSniperBuy));
   const sellReversalQualified = !sellIsCounterTrend || ((sweptHighReclaim || bearLiqGrab || keyLevelBear) && (Boolean(nearSupply) || activeChoch === "BEARISH_CHOCH" || instSniperSell));
 
   // Re-entry discipline: require a fresh pullback/zone return, sweep reclaim, or BOS retest instead of chasing
-  const buyReEntryReady = !isReEntry || pulseBullConfirmed || sniperBuy || sweptLowReclaim || srBull || keyLevelBull;
-  const sellReEntryReady = !isReEntry || pulseBearConfirmed || sniperSell || sweptHighReclaim || srBear || keyLevelBear;
+  const buyReEntryReady = !isReEntry || pulseBullConfirmed || sniperBuy || sweptLowReclaim || srBull || keyLevelBull || htfDemandHit;
+  const sellReEntryReady = !isReEntry || pulseBearConfirmed || sniperSell || sweptHighReclaim || srBear || keyLevelBear || htfSupplyHit;
 
   const styleLabel = htfBias !== "RANGING" && (m5Last.close > m5RecentHigh || m5Last.close < m5RecentLow) ? "Day-Trade" : "Scalp";
 
@@ -643,23 +645,56 @@ export function evaluatePlaybookCouncil(input: {
     return Math.max(50, Math.min(95, base));
   };
 
+  // HTF-Aligned Zone Sniper: when higher timeframes strongly agree (e.g. D1/H4/H1/M30/M15 bullish + H4/H1 demand)
+  // and M1 prints a closed confirmation candle, do not let lagging M1 pullback oscillators block the entry.
+  const m1BullConfirmed =
+    m1Last.close > m1Last.open &&
+    (bullRej || sweptLowReclaim || bullLiqGrab || m1Last.close > m1Prev.close || m1LowerWick >= m1Body * 0.4);
+  const m1BearConfirmed =
+    m1Last.close < m1Last.open &&
+    (bearRej || sweptHighReclaim || bearLiqGrab || m1Last.close < m1Prev.close || m1UpperWick >= m1Body * 0.4);
+  const htfZoneSniperBuy =
+    topDownStrongBull &&
+    !htfSupplyHit &&
+    (htfDemandHit || Boolean(nearDemand) || keyLevelBull || (topDown?.score ?? 0) >= 0.45) &&
+    m1BullConfirmed;
+  const htfZoneSniperSell =
+    topDownStrongBear &&
+    !htfDemandHit &&
+    (htfSupplyHit || Boolean(nearSupply) || keyLevelBear || (topDown?.score ?? 0) <= -0.45) &&
+    m1BearConfirmed;
+
   // Pulse never triggers alone (must pair with at least one other independent family)
   const sniperBuyBoost = isFastSniperMode && (liqSniperBuy || instSniperBuy) && buyFamilies.size >= 2;
   const sniperSellBoost = isFastSniperMode && (liqSniperSell || instSniperSell) && sellFamilies.size >= 2;
-  const minVotes = isFastSniperMode ? 2 : 3;
+  const buyMinVotes = isFastSniperMode || topDownStrongBull ? 2 : 3;
+  const sellMinVotes = isFastSniperMode || topDownStrongBear ? 2 : 3;
   const minLead = isFastSniperMode ? 1 : 2;
   const minWeightEdge = isFastSniperMode ? 1.0 : 1.5;
+
+  const standardBuyPass =
+    (buyFamilies.size >= buyMinFamilies || sniperBuyBoost) &&
+    buyList.length >= buyMinVotes &&
+    buyList.length - sellList.length >= minLead &&
+    buyWeight > sellWeight + minWeightEdge;
+  const standardSellPass =
+    (sellFamilies.size >= sellMinFamilies || sniperSellBoost) &&
+    sellList.length >= sellMinVotes &&
+    sellList.length - buyList.length >= minLead &&
+    sellWeight > buyWeight + minWeightEdge;
 
   if (
     !isOverextended &&
     buyReversalQualified &&
     buyReEntryReady &&
-    (buyFamilies.size >= buyMinFamilies || sniperBuyBoost) &&
-    buyList.length >= minVotes &&
-    buyList.length - sellList.length >= minLead &&
-    buyWeight > sellWeight + minWeightEdge
+    (standardBuyPass || htfZoneSniperBuy)
   ) {
-    const score = computeHonestScore(buyFamilies.size, buyList.length, sniperBuy || liqSniperBuy || instSniperBuy || pulseBullConfirmed, buyIsCounterTrend);
+    const score = computeHonestScore(
+      Math.max(buyFamilies.size, htfZoneSniperBuy ? 3 : 0),
+      Math.max(buyList.length, htfZoneSniperBuy ? 3 : 0),
+      sniperBuy || liqSniperBuy || instSniperBuy || pulseBullConfirmed || htfZoneSniperBuy,
+      buyIsCounterTrend,
+    );
     const invPrice = Math.min(
       nearDemand ? nearDemand.farLine : Math.min(...m5Candles.slice(-6).map((c) => c.low)),
       m1Last.low,
@@ -667,13 +702,13 @@ export function evaluatePlaybookCouncil(input: {
     );
     const setupType = sweptLowReclaim || bullLiqGrab
       ? "LSD_SWEEP_ZONE"
-      : pulseBullConfirmed || nearDemand || keyLevelBull
+      : pulseBullConfirmed || nearDemand || keyLevelBull || htfDemandHit
         ? "SND_PULSE_RETURN"
         : eagleDemand
           ? "EAGLE_REACTION"
           : "COUNCIL_CONFLUENCE";
     const confluences = buyList.map((v) => v.name);
-    const kind = buyIsCounterTrend ? "A+ Reversal" : `${styleLabel} Sniper`;
+    const kind = buyIsCounterTrend ? "A+ Reversal" : htfZoneSniperBuy && !standardBuyPass ? "HTF Zone Sniper" : `${styleLabel} Sniper`;
     return {
       council,
       decision: {
@@ -693,12 +728,14 @@ export function evaluatePlaybookCouncil(input: {
     !isOverextended &&
     sellReversalQualified &&
     sellReEntryReady &&
-    (sellFamilies.size >= sellMinFamilies || sniperSellBoost) &&
-    sellList.length >= minVotes &&
-    sellList.length - buyList.length >= minLead &&
-    sellWeight > buyWeight + minWeightEdge
+    (standardSellPass || htfZoneSniperSell)
   ) {
-    const score = computeHonestScore(sellFamilies.size, sellList.length, sniperSell || liqSniperSell || instSniperSell || pulseBearConfirmed, sellIsCounterTrend);
+    const score = computeHonestScore(
+      Math.max(sellFamilies.size, htfZoneSniperSell ? 3 : 0),
+      Math.max(sellList.length, htfZoneSniperSell ? 3 : 0),
+      sniperSell || liqSniperSell || instSniperSell || pulseBearConfirmed || htfZoneSniperSell,
+      sellIsCounterTrend,
+    );
     const invPrice = Math.max(
       nearSupply ? nearSupply.farLine : Math.max(...m5Candles.slice(-6).map((c) => c.high)),
       m1Last.high,
@@ -706,13 +743,13 @@ export function evaluatePlaybookCouncil(input: {
     );
     const setupType = sweptHighReclaim || bearLiqGrab
       ? "LSD_SWEEP_ZONE"
-      : pulseBearConfirmed || nearSupply || keyLevelBear
+      : pulseBearConfirmed || nearSupply || keyLevelBear || htfSupplyHit
         ? "SND_PULSE_RETURN"
         : eagleSupply
           ? "EAGLE_REACTION"
           : "COUNCIL_CONFLUENCE";
     const confluences = sellList.map((v) => v.name);
-    const kind = sellIsCounterTrend ? "A+ Reversal" : `${styleLabel} Sniper`;
+    const kind = sellIsCounterTrend ? "A+ Reversal" : htfZoneSniperSell && !standardSellPass ? "HTF Zone Sniper" : `${styleLabel} Sniper`;
     return {
       council,
       decision: {

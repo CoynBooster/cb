@@ -87,12 +87,43 @@ test("Pulse Entry rejects push-without-return (Fake Pulse) and confirms full zon
   assert.equal(truePulseVote?.vote, 1, "Completed zone -> push -> return -> confirmation must vote +1");
 });
 
-test("Bot UI hides Profit Target & Add MT5 account while running, floors closed profit at 0, and displays all 8 timeframes", () => {
+test("Bot UI hides Profit Target & Add MT5 account while running, floors closed profit at 0, displays all 8 timeframes, and persists seen certificate popups", () => {
   const member = readFileSync(new URL("../artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx", import.meta.url), "utf8");
   const tickwire = readFileSync(new URL("../artifacts/coyn-booster/src/components/cb/TickwireAccounts.tsx", import.meta.url), "utf8");
   assert.ok(member.includes("Math.max(0, Number(rawClosedSessionProfit.toFixed(2)))"), "Profit Made should be closed profit floored at 0");
   assert.ok(member.includes('["W1", "D1", "H4", "H1", "M30", "M15", "M5", "M1"]'), "All 8 timeframes must be displayed in the scanner");
   assert.ok(member.includes("{!botRunning && (\n                    <div className=\"space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4\">"), "Profit Target card must hide while botRunning");
+  assert.ok(member.includes("cb-seen-certs-v1:"), "Seen certificate IDs must persist in localStorage so popup only shows once");
   assert.ok(tickwire.includes("{canManage && !botRunning && ("), "Add MT5 account must hide while botRunning");
 });
+
+test("HTF-aligned bullish trend at H4 demand fires BUY on M1 confirmation even after a short M1 pullback", () => {
+  const m15 = trend(30, 48000, 30);
+  const m5 = trend(30, 48500, 15);
+  // Short M1 pullback followed by a bullish closed confirmation candle at H4 demand
+  const m1 = Array.from({ length: 19 }, (_, i) => ({
+    time: i * 60,
+    open: 49200 - i * 8,
+    high: 49210 - i * 8,
+    low: 49185 - i * 8,
+    close: 49192 - i * 8,
+  }));
+  m1.push({ time: 19 * 60, open: 49048, high: 49078, low: 49030, close: 49074 });
+  const td = {
+    perTf: [
+      { tf: "1d" as const, label: "D1", bias: "BULLISH" as const, choch: null },
+      { tf: "4h" as const, label: "H4", bias: "BULLISH" as const, choch: null },
+      { tf: "1h" as const, label: "H1", bias: "BULLISH" as const, choch: null },
+      { tf: "30m" as const, label: "M30", bias: "BULLISH" as const, choch: null },
+      { tf: "15m" as const, label: "M15", bias: "BULLISH" as const, choch: null },
+    ],
+    overall: "BULLISH" as const,
+    score: 0.78,
+    zoneReaction: { type: "DEMAND" as const, tf: "4h" as const, label: "H4" },
+    line: "D1↑ H4↑ H1↑ M30↑ M15↑ → BULLISH · at H4 demand zone",
+  };
+  const res = evaluatePlaybookCouncil({ m1Candles: m1, m5Candles: m5, m15Candles: m15, topDown: td, executionMode: "standard_scalping" });
+  assert.equal(res.decision?.side, "BUY");
+});
+
 
