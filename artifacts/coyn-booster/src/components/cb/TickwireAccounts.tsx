@@ -7,6 +7,7 @@ import { memberFetch } from "./SiteAuth";
 type Account = {
   id: string;
   name: string;
+  holderName?: string | null;
   login: string;
   server: string;
   state: string;
@@ -16,6 +17,7 @@ type Account = {
   currency: string | null;
   balance: number | null;
   equity: number | null;
+  freeMargin?: number | null;
 };
 type Stream = {
   status: "connected" | "connecting" | "disconnected";
@@ -74,7 +76,7 @@ export function TickwireAccounts({
   const [stream, setStream] = useState<Stream | null>(null);
   const [webhook, setWebhook] = useState<Webhook | null>(null);
   const [webhookOpen, setWebhookOpen] = useState(false);
-  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
   const [showAddPassword, setShowAddPassword] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,10 +193,12 @@ export function TickwireAccounts({
       ) : (
         <ul className="space-y-3">
           {accounts.map((a) => {
-            const revealed = Boolean(revealedIds[a.id]);
+            const hidden = Boolean(hiddenIds[a.id]);
             const displayBalance = a.selected && liveBalance !== null ? liveBalance : a.balance;
             const displayEquity = a.selected && liveEquity !== null ? liveEquity : a.equity;
+            const displayFreeMargin = a.selected && liveFreeMargin !== null ? liveFreeMargin : (a.freeMargin ?? null);
             const floatingPnl = displayEquity !== null && displayBalance !== null ? displayEquity - displayBalance : null;
+            const detectedHolderName = (a.holderName && a.holderName.trim()) || (user?.displayName && user.displayName.trim()) || "";
             return (
               <li
                 key={a.id}
@@ -204,7 +208,7 @@ export function TickwireAccounts({
                     : "border-white/10 bg-black/45"
                 }`}
               >
-                {/* Combined Broker Logo + Server + Holder Identity Block */}
+                {/* Combined Broker Logo + Server + Detected Account Holder Identity Block */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <BrokerLogo broker={a.name} server={a.server} size="lg" />
@@ -216,25 +220,24 @@ export function TickwireAccounts({
                         </span>
                       </div>
                       <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
-                      {a.selected && user && (
-                        <p className="mt-0.5 truncate text-[11px] text-zinc-300">
-                          <span className="font-semibold text-white">{user.displayName}</span>
-                          {user.email ? <span className="text-zinc-500"> · {user.email}</span> : null}
+                      {a.selected && detectedHolderName && (
+                        <p className="mt-0.5 truncate text-[11px] font-semibold text-zinc-200">
+                          {detectedHolderName}
                         </p>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/55 px-2.5 py-1.5">
                     <span className="font-mono text-xs font-semibold tracking-wider text-zinc-200">
-                      {revealed ? a.login : `••••${a.login.slice(-4)}`}
+                      {hidden ? `••••${a.login.slice(-4)}` : a.login}
                     </span>
                     <button
                       type="button"
-                      aria-label={revealed ? "Hide account number" : "Reveal account number"}
-                      onClick={() => setRevealedIds((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
+                      aria-label={hidden ? "Reveal account number" : "Hide account number"}
+                      onClick={() => setHiddenIds((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
                     >
-                      {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      {hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                     </button>
                   </div>
                 </div>
@@ -256,14 +259,14 @@ export function TickwireAccounts({
                       <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(displayEquity, a.currency)}</dd>
                     </div>
                     <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
-                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Free Margin</dt>
-                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(liveFreeMargin, a.currency)}</dd>
-                    </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
                       <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Floating P&amp;L</dt>
                       <dd className={`mt-1.5 font-mono text-base font-extrabold tabular-nums ${floatingPnl !== null && floatingPnl > 0 ? "text-emerald-300" : floatingPnl !== null && floatingPnl < 0 ? "text-red-300" : "text-white"}`}>
                         {floatingPnl !== null ? `${floatingPnl >= 0 ? "+" : ""}${money(floatingPnl, a.currency)}` : "—"}
                       </dd>
+                    </div>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Free Margin</dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(displayFreeMargin, a.currency)}</dd>
                     </div>
                   </dl>
                 )}

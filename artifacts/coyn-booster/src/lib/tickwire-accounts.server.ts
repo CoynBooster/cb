@@ -104,6 +104,7 @@ export const accountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export type TickwireAccountSummary = {
   id: string;
   name: string;
+  holderName: string | null;
   login: string;
   server: string;
   platform: string;
@@ -114,6 +115,7 @@ export type TickwireAccountSummary = {
   currency: string | null;
   balance: number | null;
   equity: number | null;
+  freeMargin: number | null;
 };
 
 async function listRaw(env: Env, fetcher: typeof fetch): Promise<any[]> {
@@ -133,6 +135,7 @@ export async function listAccounts(pool: Queryable, env: Env, fetcher: typeof fe
       const summary: TickwireAccountSummary = {
         id,
         name: String(item.name || item.login || id),
+        holderName: null,
         login: String(item.login ?? ""),
         server: String(item.server ?? ""),
         platform: String(item.platform ?? ""),
@@ -143,15 +146,18 @@ export async function listAccounts(pool: Queryable, env: Env, fetcher: typeof fe
         currency: null,
         balance: null,
         equity: null,
+        freeMargin: null,
       };
       if (summary.connectionStatus !== "CONNECTED") return summary;
       const info = await call(env, "read", `${accountPath(id)}/account-information`, fetcher).catch(() => null);
       if (info && ok(info.status) && info.body) {
         const type = String(info.body.type || "");
         summary.kind = type === "ACCOUNT_TRADE_MODE_DEMO" ? "demo" : type === "ACCOUNT_TRADE_MODE_REAL" ? "live" : "unknown";
+        summary.holderName = typeof info.body.name === "string" && info.body.name.trim() ? info.body.name.trim() : null;
         summary.currency = typeof info.body.currency === "string" ? info.body.currency : null;
         summary.balance = typeof info.body.balance === "number" ? info.body.balance : null;
         summary.equity = typeof info.body.equity === "number" ? info.body.equity : null;
+        summary.freeMargin = typeof info.body.freeMargin === "number" ? info.body.freeMargin : null;
       }
       return summary;
     }),
