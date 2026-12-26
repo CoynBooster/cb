@@ -63,6 +63,7 @@ export function TickwireAccounts({
   liveBalance = null,
   liveEquity = null,
   liveFreeMargin = null,
+  botRunning = false,
 }: {
   userId: string;
   showDiagnostics?: boolean;
@@ -70,6 +71,7 @@ export function TickwireAccounts({
   liveBalance?: number | null;
   liveEquity?: number | null;
   liveFreeMargin?: number | null;
+  botRunning?: boolean;
 }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -315,7 +317,7 @@ export function TickwireAccounts({
 
       {notice && <p role="alert" className="text-xs text-amber-200">{notice}</p>}
 
-      {canManage && (
+      {canManage && !botRunning && (
         <details className="rounded-xl border border-white/10 bg-black/40 p-3">
           <summary className="cursor-pointer text-xs font-bold text-white">Add MT5 account</summary>
           <form className="mt-3 space-y-2.5" onSubmit={(e) => void add(e)}>

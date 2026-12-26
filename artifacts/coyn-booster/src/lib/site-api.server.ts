@@ -503,7 +503,7 @@ export async function siteApi(request: Request): Promise<Response> {
             if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
-                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
                 enabled: obj.enabled !== false,
                 ...(obj.auto === true ? { auto: true } : {}),
               };
@@ -545,7 +545,7 @@ export async function siteApi(request: Request): Promise<Response> {
               errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
             }, 409);
           }
-          const safeOrders = Math.max(1, Math.min(5, Math.floor(Number(entry.orders) || 1)));
+          const safeOrders = Math.max(1, Math.min(200, Math.floor(Number(entry.orders) || 1)));
           if (entry.auto) {
             // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
             verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: safeOrders, enabled: true, auto: true };
@@ -699,10 +699,11 @@ export async function siteApi(request: Request): Promise<Response> {
             if (!validSym(sym) || !v || typeof v !== "object") continue;
             const obj = v as Record<string, unknown>;
             const lot = Number(obj.lot);
+            const orders = Number(obj.orders);
             if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
-                orders: 1,
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
                 enabled: obj.enabled !== false,
                 ...(obj.auto === true ? { auto: true } : {}),
               };

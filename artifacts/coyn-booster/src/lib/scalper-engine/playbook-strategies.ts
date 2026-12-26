@@ -226,17 +226,26 @@ export function evaluatePlaybookCouncil(input: {
   m1Candles: PlaybookCandle[];
   m5Candles: PlaybookCandle[];
   m15Candles: PlaybookCandle[];
+  topDown?: TopDownSummary | null;
   isReEntry?: boolean;
   executionMode?: "standard_scalping" | "hft_tick";
   strategyWeights?: Record<string, number>;
 }): { council: PlaybookCouncilSummary; decision: PlaybookDecision | null } {
-  const { m1Candles, m5Candles: rawM5, m15Candles: rawM15, strategyWeights = {}, executionMode = "standard_scalping" } = input;
+  const {
+    m1Candles,
+    m5Candles: rawM5,
+    m15Candles: rawM15,
+    topDown = null,
+    isReEntry = false,
+    strategyWeights = {},
+    executionMode = "standard_scalping",
+  } = input;
   const emptyCouncil: PlaybookCouncilSummary = {
     buyVotes: 0,
     sellVotes: 0,
     buyWeight: 0,
     sellWeight: 0,
-    totalStrategies: 16,
+    totalStrategies: 22,
     activeBuyNames: [],
     activeSellNames: [],
     htfBias: "RANGING",
@@ -247,14 +256,30 @@ export function evaluatePlaybookCouncil(input: {
   const m5Candles = rawM5.length >= 12 ? rawM5 : m1Candles;
   const m15Candles = rawM15.length >= 10 ? rawM15 : m5Candles;
 
-  const { bias: htfBias, choch } = evaluateHtfBias(m15Candles);
+  const { bias: m15Bias, choch } = evaluateHtfBias(m15Candles);
+  const htfBias: StructureBias =
+    topDown && topDown.perTf.length >= 3 && topDown.overall !== "RANGING"
+      ? topDown.overall
+      : m15Bias;
   const zones = detectM5Zones(m5Candles);
   const m5Atr = Math.max(calcAtr(m5Candles, 14), 1e-6);
   const m1Atr = Math.max(calcAtr(m1Candles, 14), 1e-6);
   const m1Last = m1Candles[m1Candles.length - 1];
   const m1Prev = m1Candles[m1Candles.length - 2];
+  const m1Prev2 = m1Candles[m1Candles.length - 3];
   const m5Last = m5Candles[m5Candles.length - 1];
   const m5Prev = m5Candles[m5Candles.length - 2];
+
+  // Two-way spike / chop filter: abstain when the last 3 M1 candles whip both ways with tiny bodies
+  const recent3M1 = m1Candles.slice(-3);
+  const twoWayChop = recent3M1.every((c) => {
+    const range = Math.max(c.high - c.low, 1e-9);
+    const body = Math.abs(c.close - c.open);
+    const upper = c.high - Math.max(c.open, c.close);
+    const lower = Math.min(c.open, c.close) - c.low;
+    return body < range * 0.2 && upper > m1Atr * 0.65 && lower > m1Atr * 0.65 && range > m1Atr * 1.4;
+  });
+  if (twoWayChop) return { council: { ...emptyCouncil, htfBias }, decision: null };
 
   const m1Closes = m1Candles.map((c) => c.close);
   const m5Closes = m5Candles.map((c) => c.close);
@@ -265,8 +290,8 @@ export function evaluatePlaybookCouncil(input: {
     votes.push({ id, name, vote, weight: w(id, baseWeight) });
   };
 
-  // 1. M15 HTF Structure
-  addVote("M15_STRUCTURE", "M15 Structure", htfBias === "BULLISH" ? 1 : htfBias === "BEARISH" ? -1 : 0, 2.0);
+  // 1. Multi-Timeframe Structure (Top-Down W1→M15)
+  addVote("M15_STRUCTURE", "HTF Structure", htfBias === "BULLISH" ? 1 : htfBias === "BEARISH" ? -1 : 0, 2.0);
 
   // 2. M5 BOS (Break of Structure)
   const m5RecentHigh = Math.max(...m5Candles.slice(-12, -2).map((c) => c.high));
@@ -278,22 +303,35 @@ export function evaluatePlaybookCouncil(input: {
     1.5,
   );
 
-  // 3. M5/M15 CHoCH (Change of Character)
+  // 3. CHoCH (Change of Character)
+  const topDownChoch = topDown?.perTf.find((t) => (t.tf === "4h" || t.tf === "1h" || t.tf === "30m") && t.choch)?.choch ?? null;
+  const activeChoch = topDownChoch ?? choch;
   addVote(
     "M5_CHOCH",
     "CHoCH Shift",
-    choch === "BULLISH_CHOCH" ? 1 : choch === "BEARISH_CHOCH" ? -1 : 0,
+    activeChoch === "BULLISH_CHOCH" ? 1 : activeChoch === "BEARISH_CHOCH" ? -1 : 0,
     1.5,
   );
 
-  // 4. Fresh Supply & Demand Zone (SND)
+  // 4. Fresh Supply & Demand Zone (SND) + HTF Zone Reaction
   const nearSupply = zones.find(
     (z) => z.type === "SUPPLY" && Math.max(m1Last.high, m1Prev.high, m5Last.high) >= z.nearLine - m5Atr * 0.25 && m1Last.close < z.farLine,
   );
   const nearDemand = zones.find(
     (z) => z.type === "DEMAND" && Math.min(m1Last.low, m1Prev.low, m5Last.low) <= z.nearLine + m5Atr * 0.25 && m1Last.close > z.farLine,
   );
-  addVote("SND_ZONE", "Supply & Demand", nearDemand && !nearSupply ? 1 : nearSupply && !nearDemand ? -1 : 0, 2.0);
+  const htfSupplyHit = topDown?.zoneReaction?.type === "SUPPLY";
+  const htfDemandHit = topDown?.zoneReaction?.type === "DEMAND";
+  addVote(
+    "SND_ZONE",
+    "Supply & Demand",
+    (nearDemand || htfDemandHit) && !nearSupply && !htfSupplyHit
+      ? 1
+      : (nearSupply || htfSupplyHit) && !nearDemand && !htfDemandHit
+        ? -1
+        : 0,
+    2.0,
+  );
 
   // 5. Institutional Order Block (OB)
   const freshObSupply = zones.find((z) => z.type === "SUPPLY" && z.label === "SND_OB" && z.fresh && Math.max(m1Last.high, m1Prev.high) >= z.nearLine - m5Atr * 0.2 && m1Last.close < z.farLine);
@@ -313,51 +351,86 @@ export function evaluatePlaybookCouncil(input: {
   }
   addVote("FVG_GAP", "Fair Value Gap", fvgVote, 1.4);
 
-  // 7. LSD Liquidity Sweep & Reclaim
+  // 7. Liquidity Sweep & Reclaim
   const prev10High = Math.max(...m1Candles.slice(-12, -2).map((c) => c.high));
   const prev10Low = Math.min(...m1Candles.slice(-12, -2).map((c) => c.low));
   const sweptHighReclaim = Math.max(m1Last.high, m1Prev.high) > prev10High && m1Last.close < prev10High;
   const sweptLowReclaim = Math.min(m1Last.low, m1Prev.low) < prev10Low && m1Last.close > prev10Low;
-  addVote("LSD_SWEEP", "LSD Liq Sweep", sweptLowReclaim ? 1 : sweptHighReclaim ? -1 : 0, 2.2);
+  addVote("LSD_SWEEP", "Liquidity Sweep", sweptLowReclaim ? 1 : sweptHighReclaim ? -1 : 0, 2.2);
 
-  // 8. CRT Candle Range Raid (M5 range sweep + reclaim)
+  // 8. Candle Range Raid (M5 range sweep + reclaim)
   const crtBull = m5Last.low < m5Prev.low && m5Last.close > m5Prev.low;
   const crtBear = m5Last.high > m5Prev.high && m5Last.close < m5Prev.high;
-  addVote("CRT_RAID", "CRT Range Raid", crtBull && !crtBear ? 1 : crtBear && !crtBull ? -1 : 0, 1.6);
+  addVote("CRT_RAID", "Candle Range Raid", crtBull && !crtBear ? 1 : crtBear && !crtBull ? -1 : 0, 1.6);
 
-  // 9. Eagle Way Sensitive Zone
+  // 9. Multi-Touch Sensitive Zone
   const eagleSupply = zones.find((z) => z.label === "EAGLE_ZONE" && z.type === "SUPPLY" && m1Last.high >= z.nearLine - m5Atr * 0.2 && m1Last.close < z.farLine);
   const eagleDemand = zones.find((z) => z.label === "EAGLE_ZONE" && z.type === "DEMAND" && m1Last.low <= z.nearLine + m5Atr * 0.2 && m1Last.close > z.farLine);
-  addVote("EAGLE_ZONE", "Eagle Sensitive Zone", eagleDemand && !eagleSupply ? 1 : eagleSupply && !eagleDemand ? -1 : 0, 1.4);
+  addVote("EAGLE_ZONE", "Sensitive Zone", eagleDemand && !eagleSupply ? 1 : eagleSupply && !eagleDemand ? -1 : 0, 1.4);
 
-  // 10. Pulse Entry (Zone return + rejection/engulfing)
+  // 10. Candlestick Confirmation: Full-Range Engulfing, Inside-Bar Break, & 2x Rejection Wick
   const m1Body = Math.abs(m1Last.close - m1Last.open);
+  const m1Range = Math.max(m1Last.high - m1Last.low, 1e-9);
   const m1UpperWick = m1Last.high - Math.max(m1Last.open, m1Last.close);
   const m1LowerWick = Math.min(m1Last.open, m1Last.close) - m1Last.low;
-  const bullRej = m1Last.close > m1Last.open && (m1LowerWick >= m1Body * 0.9 || m1Last.close > m1Prev.high);
-  const bearRej = m1Last.close < m1Last.open && (m1UpperWick >= m1Body * 0.9 || m1Last.close < m1Prev.low);
-  addVote("PULSE_RETURN", "Pulse Return", nearDemand && bullRej ? 1 : nearSupply && bearRej ? -1 : 0, 1.6);
+  const minBodyRef = Math.max(m1Body, m1Atr * 0.05);
+  const bull2xWick = m1LowerWick >= minBodyRef * 2 && m1UpperWick <= Math.max(m1Body * 0.6, m1Atr * 0.15) && m1Last.close >= m1Last.open;
+  const bear2xWick = m1UpperWick >= minBodyRef * 2 && m1LowerWick <= Math.max(m1Body * 0.6, m1Atr * 0.15) && m1Last.close <= m1Last.open;
+  const bullRangeEngulf = m1Last.close > m1Last.open && m1Last.high >= m1Prev.high && m1Last.low <= m1Prev.low && m1Last.close > m1Prev.close;
+  const bearRangeEngulf = m1Last.close < m1Last.open && m1Last.high >= m1Prev.high && m1Last.low <= m1Prev.low && m1Last.close < m1Prev.close;
+  const isInsideBarPrev = m1Prev.high <= m1Prev2.high && m1Prev.low >= m1Prev2.low;
+  const bullInsideBreak = isInsideBarPrev && m1Last.close > m1Prev.high && m1Last.close > m1Last.open;
+  const bearInsideBreak = isInsideBarPrev && m1Last.close < m1Prev.low && m1Last.close < m1Last.open;
+  const bullRej =
+    bull2xWick ||
+    bullRangeEngulf ||
+    bullInsideBreak ||
+    (m1Last.close > m1Last.open && (m1LowerWick >= m1Body * 0.9 || m1Last.close > m1Prev.high));
+  const bearRej =
+    bear2xWick ||
+    bearRangeEngulf ||
+    bearInsideBreak ||
+    (m1Last.close < m1Last.open && (m1UpperWick >= m1Body * 0.9 || m1Last.close < m1Prev.low));
 
-  // 11. S/R Break & Retest
+  // 11. Mechanical Pulse Entry Sequence: Zone -> Push Away (>=1.1x ATR) -> Return Inside Zone -> Closed Confirmation
+  const prior10M1 = m1Candles.slice(-11, -1);
+  const pulsePushUp = Boolean(
+    nearDemand &&
+      prior10M1.some((c) => c.high >= nearDemand.nearLine + m1Atr * 1.1) &&
+      m1Last.low <= nearDemand.nearLine + m1Atr * 0.15 &&
+      m1Last.close > nearDemand.farLine,
+  );
+  const pulsePushDown = Boolean(
+    nearSupply &&
+      prior10M1.some((c) => c.low <= nearSupply.nearLine - m1Atr * 1.1) &&
+      m1Last.high >= nearSupply.nearLine - m1Atr * 0.15 &&
+      m1Last.close < nearSupply.farLine,
+  );
+  const pulseBullConfirmed = pulsePushUp && (bullRej || sweptLowReclaim);
+  const pulseBearConfirmed = pulsePushDown && (bearRej || sweptHighReclaim);
+  addVote("PULSE_RETURN", "Pulse Return", pulseBullConfirmed && !pulseBearConfirmed ? 1 : pulseBearConfirmed && !pulseBullConfirmed ? -1 : 0, 1.8);
+
+  // 12. S/R Break & Retest
   const srHigh = Math.max(...m1Candles.slice(-17, -2).map((c) => c.high));
   const srLow = Math.min(...m1Candles.slice(-17, -2).map((c) => c.low));
   const srBull = m1Last.close > srHigh - m1Atr * 0.25 && m1Last.close > m1Last.open && m1Last.low <= srHigh + m1Atr * 0.4;
   const srBear = m1Last.close < srLow + m1Atr * 0.25 && m1Last.close < m1Last.open && m1Last.high >= srLow - m1Atr * 0.4;
   addVote("SR_RETEST", "S/R Retest", srBull && !srBear ? 1 : srBear && !srBull ? -1 : 0, 1.3);
 
-  // 12. Candlestick Engulfing / Rejection Confirmation
-  addVote("CANDLE_CONF", "Candle Confirmation", bullRej && !bearRej ? 1 : bearRej && !bullRej ? -1 : 0, 1.3);
+  // 13. Candlestick Confirmation Vote
+  addVote("CANDLE_CONF", "Candle Confirmation", bullRej && !bearRej ? 1 : bearRej && !bullRej ? -1 : 0, 1.4);
 
-  // 13. Fibonacci 62–79% Optimal Trade Entry (OTE)
-  const legHigh = Math.max(...m5Candles.slice(-15).map((c) => c.high));
-  const legLow = Math.min(...m5Candles.slice(-15).map((c) => c.low));
-  const legRange = Math.max(legHigh - legLow, 1e-9);
-  const posInLeg = (m1Last.close - legLow) / legRange; // 0 = low, 1 = high
-  const fibBull = htfBias !== "BEARISH" && posInLeg >= 0.18 && posInLeg <= 0.42 && m1Last.close > m1Last.open;
-  const fibBear = htfBias !== "BULLISH" && posInLeg >= 0.58 && posInLeg <= 0.82 && m1Last.close < m1Last.open;
-  addVote("FIB_OTE", "Fib OTE Zone", fibBull ? 1 : fibBear ? -1 : 0, 1.2);
+  // 14. Body-to-Body Fibonacci 62–79% Optimal Trade Entry (OTE)
+  const fibWindow = m5Candles.slice(-15);
+  const legHighBody = Math.max(...fibWindow.map((c) => Math.max(c.open, c.close)));
+  const legLowBody = Math.min(...fibWindow.map((c) => Math.min(c.open, c.close)));
+  const legRange = Math.max(legHighBody - legLowBody, 1e-9);
+  const posInLeg = (m1Last.close - legLowBody) / legRange; // 0 = low, 1 = high
+  const fibBull = htfBias !== "BEARISH" && posInLeg >= 0.21 && posInLeg <= 0.382 && m1Last.close > m1Last.open;
+  const fibBear = htfBias !== "BULLISH" && posInLeg >= 0.618 && posInLeg <= 0.79 && m1Last.close < m1Last.open;
+  addVote("FIB_OTE", "Fib OTE Zone", fibBull ? 1 : fibBear ? -1 : 0, 1.3);
 
-  // 14. EMA 9/21 + SMA 50 Confluence
+  // 15. EMA 9/21 + SMA 50 Confluence
   const ema9 = calcEma(m1Closes.slice(-25), 9);
   const ema21 = calcEma(m1Closes.slice(-35), 21);
   const sma50 = calcSma(m5Closes, Math.min(50, m5Closes.length));
@@ -365,18 +438,18 @@ export function evaluatePlaybookCouncil(input: {
   const emaBear = ema9 < ema21 && m1Last.close < ema9 && m1Last.close <= sma50;
   addVote("EMA_CONFLUENCE", "EMA 9/21 + SMA 50", emaBull ? 1 : emaBear ? -1 : 0, 1.4);
 
-  // 15. RSI Momentum Alignment
+  // 16. RSI Momentum Alignment
   const rsiM1 = calcRsi(m1Closes, 14);
   const rsiBull = rsiM1 >= 52 && rsiM1 <= 72;
   const rsiBear = rsiM1 <= 48 && rsiM1 >= 28;
   addVote("RSI_MOMENTUM", "RSI Momentum", rsiBull ? 1 : rsiBear ? -1 : 0, 1.1);
 
-  // 16. M1 Closed-Candle Momentum Trigger
+  // 17. M1 Closed-Candle Momentum Trigger
   const m1TrigBull = m1Last.close > m1Last.open && m1Last.close > m1Prev.close && m5Last.close >= m5Last.open;
   const m1TrigBear = m1Last.close < m1Last.open && m1Last.close < m1Prev.close && m5Last.close <= m5Last.open;
   addVote("M1_TRIGGER", "M1 Trigger", m1TrigBull ? 1 : m1TrigBear ? -1 : 0, 1.2);
 
-  // 17. Chart Pattern: Bull/Bear Flag & Falling/Rising Channel Breakout + Retest
+  // 18. Chart Pattern: Bull/Bear Flag & Falling/Rising Channel Breakout + Retest
   let patternVote: -1 | 0 | 1 = 0;
   if (m1Candles.length >= 16) {
     const ch = m1Candles.slice(-14, -2);
@@ -384,20 +457,37 @@ export function evaluatePlaybookCouncil(input: {
     const chSecondHalfHigh = Math.max(...ch.slice(6).map((c) => c.high));
     const chFirstHalfLow = Math.min(...ch.slice(0, 6).map((c) => c.low));
     const chSecondHalfLow = Math.min(...ch.slice(6).map((c) => c.low));
-    // Bull Flag / Falling Channel breakout + retest: lower highs & lower lows channel broken decisively upside
     const fallingChannel = chSecondHalfHigh < chFirstHalfHigh && chSecondHalfLow < chFirstHalfLow;
     if (fallingChannel && m1Last.close > chSecondHalfHigh && m1Last.close > m1Last.open && m1Prev.low <= chSecondHalfHigh + m1Atr * 0.5) {
       patternVote = 1;
     }
-    // Bear Flag / Rising Channel breakdown + retest: higher highs & higher lows channel broken decisively downside
     const risingChannel = chSecondHalfHigh > chFirstHalfHigh && chSecondHalfLow > chFirstHalfLow;
     if (risingChannel && m1Last.close < chSecondHalfLow && m1Last.close < m1Last.open && m1Prev.high >= chSecondHalfLow - m1Atr * 0.5) {
       patternVote = -1;
     }
   }
-  addVote("CHART_PATTERN", "Chart Pattern Breakout", patternVote, 1.8);
+  addVote("CHART_PATTERN", "Channel Breakout", patternVote, 1.8);
 
-  // 18. Sniper Pullback / Wick Entry Filter (rewards clean pullback/rejection at EMA9/zone, penalizes chasing)
+  // 19. Double-Top (M) / Double-Bottom (W) Second-Leg Rejection
+  const m5Swings = findSwings(m5Candles);
+  let mwVote: -1 | 0 | 1 = 0;
+  if (m5Swings.lows.length >= 2) {
+    const lA = m5Swings.lows[m5Swings.lows.length - 2];
+    const lB = m5Swings.lows[m5Swings.lows.length - 1];
+    if (Math.abs(lA.price - lB.price) <= m5Atr * 0.6 && m1Last.low <= Math.max(lA.price, lB.price) + m5Atr * 0.45 && bullRej) {
+      mwVote = 1;
+    }
+  }
+  if (mwVote === 0 && m5Swings.highs.length >= 2) {
+    const hA = m5Swings.highs[m5Swings.highs.length - 2];
+    const hB = m5Swings.highs[m5Swings.highs.length - 1];
+    if (Math.abs(hA.price - hB.price) <= m5Atr * 0.6 && m1Last.high >= Math.min(hA.price, hB.price) - m5Atr * 0.45 && bearRej) {
+      mwVote = -1;
+    }
+  }
+  addVote("MW_PATTERN", "Double-Top/Bottom Rejection", mwVote, 1.6);
+
+  // 20. Sniper Pullback / Wick Entry Filter (rewards clean pullback/rejection at EMA9/zone, penalizes chasing)
   const distFromEma9 = Math.abs(m1Last.close - ema9);
   const sniperBuy =
     distFromEma9 <= m1Atr * 1.4 &&
@@ -409,106 +499,103 @@ export function evaluatePlaybookCouncil(input: {
     (m1UpperWick >= m1Body * 0.45 || m1Last.high >= ema9 - m1Atr * 0.25);
   addVote("SNIPER_ENTRY", "Sniper Pullback", sniperBuy ? 1 : sniperSell ? -1 : 0, 1.5);
 
-  // 19. Pharoah Scalper EA (EMA 21/50 trend + ICT 2-bar liquidity grab / 60% body momentum + EMA 9 minimal-wick sniper)
-  const m1Prev2 = m1Candles[m1Candles.length - 3];
+  // 21. Liquidity Sniper (EMA 21/50 trend + 2-bar liquidity grab / strong body momentum + EMA 9 minimal-wick trigger)
   const ema50M1 = calcEma(m1Closes, Math.min(50, m1Closes.length));
   const ema21PrevM1 = calcEma(m1Closes.slice(0, -1), 21);
   const ema50PrevM1 = calcEma(m1Closes.slice(0, -1), Math.min(50, Math.max(2, m1Closes.length - 1)));
-  const pharoahTrend =
+  const trend2150 =
     ema21 > ema50M1 && ema21PrevM1 > ema50PrevM1
       ? 1
       : ema21 < ema50M1 && ema21PrevM1 < ema50PrevM1
         ? -1
         : 0;
-  const m1Range = Math.max(m1Last.high - m1Last.low, 1e-9);
-  const pharoahBullLiq =
+  const bullLiqGrab =
     m1Last.low < m1Prev.low &&
     m1Last.low < m1Prev2.low &&
     m1Last.close > m1Last.open &&
     m1Last.close > (m1Last.high + m1Last.low) / 2;
-  const pharoahBearLiq =
+  const bearLiqGrab =
     m1Last.high > m1Prev.high &&
     m1Last.high > m1Prev2.high &&
     m1Last.close < m1Last.open &&
     m1Last.close < (m1Last.high + m1Last.low) / 2;
-  const pharoahBullMom =
+  const bullMomImpulse =
     m1Last.close > m1Last.open &&
     m1Body > m1Range * 0.58 &&
     ((m1Last.high > m1Prev.high && m1Last.high > m1Prev2.high) ||
       (m1Last.close > m1Prev.close && m1Prev.close > m1Prev2.close));
-  const pharoahBearMom =
+  const bearMomImpulse =
     m1Last.close < m1Last.open &&
     m1Body > m1Range * 0.58 &&
     ((m1Last.low < m1Prev.low && m1Last.low < m1Prev2.low) ||
       (m1Last.close < m1Prev.close && m1Prev.close < m1Prev2.close));
-  const pharoahSniperBuy =
+  const liqSniperBuy =
     m1Last.close > ema9 &&
     (m1Last.high - m1Last.close) <= Math.max(m1Body * 0.38, m1Atr * 0.15) &&
-    ((pharoahBullLiq && pharoahTrend >= 0) || (pharoahBullMom && pharoahTrend > 0));
-  const pharoahSniperSell =
+    ((bullLiqGrab && trend2150 >= 0) || (bullMomImpulse && trend2150 > 0));
+  const liqSniperSell =
     m1Last.close < ema9 &&
     (m1Last.close - m1Last.low) <= Math.max(m1Body * 0.38, m1Atr * 0.15) &&
-    ((pharoahBearLiq && pharoahTrend <= 0) || (pharoahBearMom && pharoahTrend < 0));
-  addVote("PHAROAH_SCALPER", "Pharoah Scalper Sniper", pharoahSniperBuy ? 1 : pharoahSniperSell ? -1 : 0, 2.2);
+    ((bearLiqGrab && trend2150 <= 0) || (bearMomImpulse && trend2150 < 0));
+  addVote("PHAROAH_SCALPER", "Liquidity Sniper", liqSniperBuy ? 1 : liqSniperSell ? -1 : 0, 2.2);
 
-  // 20. Alchemist MSNR (Malaysian Support & Resistance: fresh M5 A/V key level tap + flip/rejection)
-  const m5Swings = findSwings(m5Candles);
-  const recentMsnrSupport = m5Swings.lows.slice(-3);
-  const recentMsnrResistance = m5Swings.highs.slice(-3);
-  const msnrBull =
+  // 22. Key Level Flip / Retest (M5 swing level tap + rejection)
+  const recentKeySupport = m5Swings.lows.slice(-3);
+  const recentKeyResistance = m5Swings.highs.slice(-3);
+  const keyLevelBull =
     m1Last.close > m1Last.open &&
-    recentMsnrSupport.some(
+    recentKeySupport.some(
       (lv) => m1Last.low <= lv.price + m1Atr * 0.45 && m1Last.close >= lv.price - m1Atr * 0.15,
     );
-  const msnrBear =
+  const keyLevelBear =
     m1Last.close < m1Last.open &&
-    recentMsnrResistance.some(
+    recentKeyResistance.some(
       (lv) => m1Last.high >= lv.price - m1Atr * 0.45 && m1Last.close <= lv.price + m1Atr * 0.15,
     );
-  addVote("MSNR_KEY_LEVEL", "MSNR Key Level", msnrBull && !msnrBear ? 1 : msnrBear && !msnrBull ? -1 : 0, 1.8);
+  addVote("MSNR_KEY_LEVEL", "Key Level Sniper", keyLevelBull && !keyLevelBear ? 1 : keyLevelBear && !keyLevelBull ? -1 : 0, 1.8);
 
-  // 21. PabiFX Institutional Sniper (Liquidity sweep + BOS/Zone reaction + decisive M1 momentum close)
-  const pabiBuy =
-    (sweptLowReclaim || pharoahBullLiq) &&
-    (Boolean(nearDemand) || msnrBull || m1Last.close > ema9) &&
+  // 23. Institutional Sweep + Zone Trigger
+  const instSniperBuy =
+    (sweptLowReclaim || bullLiqGrab) &&
+    (Boolean(nearDemand) || keyLevelBull || m1Last.close > ema9) &&
     m1Last.close > m1Last.open &&
     m1Last.close > m1Prev.open;
-  const pabiSell =
-    (sweptHighReclaim || pharoahBearLiq) &&
-    (Boolean(nearSupply) || msnrBear || m1Last.close < ema9) &&
+  const instSniperSell =
+    (sweptHighReclaim || bearLiqGrab) &&
+    (Boolean(nearSupply) || keyLevelBear || m1Last.close < ema9) &&
     m1Last.close < m1Last.open &&
     m1Last.close < m1Prev.open;
-  addVote("PABIFX_SNIPER", "PabiFX Sniper", pabiBuy && !pabiSell ? 1 : pabiSell && !pabiBuy ? -1 : 0, 1.9);
+  addVote("PABIFX_SNIPER", "Institutional Sniper", instSniperBuy && !instSniperSell ? 1 : instSniperSell && !instSniperBuy ? -1 : 0, 1.9);
 
   const buyList = votes.filter((v) => v.vote === 1);
   const sellList = votes.filter((v) => v.vote === -1);
   const buyWeight = buyList.reduce((acc, v) => acc + v.weight, 0);
   const sellWeight = sellList.reduce((acc, v) => acc + v.weight, 0);
 
-  // Deduplicate correlated indicators into 5 independent confirmation families so weak setups cannot hit 98/100
+  // Strict 5-family deduplication (BIAS, LOCATION, LIQUIDITY, TRIGGER, MOMENTUM) so one event never double-counts
   const FAMILY_MAP: Record<string, string> = {
-    M15_HTF_BIAS: "STRUCTURE",
-    M5_BOS: "STRUCTURE",
-    M5_CHOCH: "STRUCTURE",
-    SND_ZONE: "ZONE",
-    ORDER_BLOCK: "ZONE",
-    FVG_GAP: "ZONE",
-    LSD_SWEEP: "ZONE",
-    CRT_RAID: "ZONE",
-    EAGLE_ZONE: "ZONE",
-    MSNR_KEY_LEVEL: "ZONE",
-    PULSE_RETURN: "ACTION",
-    SR_RETEST: "ACTION",
-    CANDLE_CONF: "ACTION",
-    CHART_PATTERN: "ACTION",
-    PABIFX_SNIPER: "ACTION",
+    M15_STRUCTURE: "BIAS",
+    M5_BOS: "BIAS",
+    M5_CHOCH: "BIAS",
+    SND_ZONE: "LOCATION",
+    ORDER_BLOCK: "LOCATION",
+    FVG_GAP: "LOCATION",
+    EAGLE_ZONE: "LOCATION",
+    MSNR_KEY_LEVEL: "LOCATION",
+    LSD_SWEEP: "LIQUIDITY",
+    CRT_RAID: "LIQUIDITY",
+    PULSE_RETURN: "TRIGGER",
+    SR_RETEST: "TRIGGER",
+    CANDLE_CONF: "TRIGGER",
+    CHART_PATTERN: "TRIGGER",
+    MW_PATTERN: "TRIGGER",
+    PABIFX_SNIPER: "TRIGGER",
+    PHAROAH_SCALPER: "TRIGGER",
     FIB_OTE: "MOMENTUM",
     EMA_CONFLUENCE: "MOMENTUM",
     RSI_MOMENTUM: "MOMENTUM",
-    RSI_ALIGN: "MOMENTUM",
     M1_TRIGGER: "MOMENTUM",
-    SNIPER_ENTRY: "SNIPER",
-    PHAROAH_SCALPER: "SNIPER",
+    SNIPER_ENTRY: "MOMENTUM",
   };
   const buyFamilies = new Set(buyList.map((v) => FAMILY_MAP[v.id] || v.id));
   const sellFamilies = new Set(sellList.map((v) => FAMILY_MAP[v.id] || v.id));
@@ -526,8 +613,7 @@ export function evaluatePlaybookCouncil(input: {
     votes,
   };
 
-  // Active intraday trend filter: trade CONTINUATIONS with M15 structure by default;
-  // only allow counter-trend reversals on clearly confirmed liquidity sweep + CHoCH + fresh zone
+  // Active intraday trend filter: trade continuations with higher-timeframe structure by default
   const m5Ema21Now = calcEma(m5Closes.slice(-25), 21);
   const m5Ema21Prev = calcEma(m5Closes.slice(-28, -3), 21);
   const activeUptrend =
@@ -542,8 +628,13 @@ export function evaluatePlaybookCouncil(input: {
   const minFamilies = isFastSniperMode ? 2 : 3;
   const buyMinFamilies = buyIsCounterTrend ? (isFastSniperMode ? 3 : 4) : minFamilies;
   const sellMinFamilies = sellIsCounterTrend ? (isFastSniperMode ? 3 : 4) : minFamilies;
-  const buyReversalQualified = !buyIsCounterTrend || ((sweptLowReclaim || pharoahBullLiq || msnrBull) && (Boolean(nearDemand) || choch === "BULLISH_CHOCH" || pabiBuy));
-  const sellReversalQualified = !sellIsCounterTrend || ((sweptHighReclaim || pharoahBearLiq || msnrBear) && (Boolean(nearSupply) || choch === "BEARISH_CHOCH" || pabiSell));
+  const buyReversalQualified = !buyIsCounterTrend || ((sweptLowReclaim || bullLiqGrab || keyLevelBull) && (Boolean(nearDemand) || activeChoch === "BULLISH_CHOCH" || instSniperBuy));
+  const sellReversalQualified = !sellIsCounterTrend || ((sweptHighReclaim || bearLiqGrab || keyLevelBear) && (Boolean(nearSupply) || activeChoch === "BEARISH_CHOCH" || instSniperSell));
+
+  // Re-entry discipline: require a fresh pullback/zone return, sweep reclaim, or BOS retest instead of chasing
+  const buyReEntryReady = !isReEntry || pulseBullConfirmed || sniperBuy || sweptLowReclaim || srBull || keyLevelBull;
+  const sellReEntryReady = !isReEntry || pulseBearConfirmed || sniperSell || sweptHighReclaim || srBear || keyLevelBear;
+
   const styleLabel = htfBias !== "RANGING" && (m5Last.close > m5RecentHigh || m5Last.close < m5RecentLow) ? "Day-Trade" : "Scalp";
 
   // Honest separated scoring: 55-72 moderate, 73-84 strong, 85-95 A+ (never fake 98/100 on correlated indicators)
@@ -552,8 +643,9 @@ export function evaluatePlaybookCouncil(input: {
     return Math.max(50, Math.min(95, base));
   };
 
-  const sniperBuyBoost = isFastSniperMode && (pharoahSniperBuy || pabiBuy);
-  const sniperSellBoost = isFastSniperMode && (pharoahSniperSell || pabiSell);
+  // Pulse never triggers alone (must pair with at least one other independent family)
+  const sniperBuyBoost = isFastSniperMode && (liqSniperBuy || instSniperBuy) && buyFamilies.size >= 2;
+  const sniperSellBoost = isFastSniperMode && (liqSniperSell || instSniperSell) && sellFamilies.size >= 2;
   const minVotes = isFastSniperMode ? 2 : 3;
   const minLead = isFastSniperMode ? 1 : 2;
   const minWeightEdge = isFastSniperMode ? 1.0 : 1.5;
@@ -561,20 +653,21 @@ export function evaluatePlaybookCouncil(input: {
   if (
     !isOverextended &&
     buyReversalQualified &&
+    buyReEntryReady &&
     (buyFamilies.size >= buyMinFamilies || sniperBuyBoost) &&
     buyList.length >= minVotes &&
     buyList.length - sellList.length >= minLead &&
     buyWeight > sellWeight + minWeightEdge
   ) {
-    const score = computeHonestScore(buyFamilies.size, buyList.length, sniperBuy || pharoahSniperBuy || pabiBuy, buyIsCounterTrend);
+    const score = computeHonestScore(buyFamilies.size, buyList.length, sniperBuy || liqSniperBuy || instSniperBuy || pulseBullConfirmed, buyIsCounterTrend);
     const invPrice = Math.min(
       nearDemand ? nearDemand.farLine : Math.min(...m5Candles.slice(-6).map((c) => c.low)),
       m1Last.low,
       m1Prev.low,
     );
-    const setupType = sweptLowReclaim || pharoahBullLiq
+    const setupType = sweptLowReclaim || bullLiqGrab
       ? "LSD_SWEEP_ZONE"
-      : nearDemand || msnrBull
+      : pulseBullConfirmed || nearDemand || keyLevelBull
         ? "SND_PULSE_RETURN"
         : eagleDemand
           ? "EAGLE_REACTION"
@@ -599,20 +692,21 @@ export function evaluatePlaybookCouncil(input: {
   if (
     !isOverextended &&
     sellReversalQualified &&
+    sellReEntryReady &&
     (sellFamilies.size >= sellMinFamilies || sniperSellBoost) &&
     sellList.length >= minVotes &&
     sellList.length - buyList.length >= minLead &&
     sellWeight > buyWeight + minWeightEdge
   ) {
-    const score = computeHonestScore(sellFamilies.size, sellList.length, sniperSell || pharoahSniperSell || pabiSell, sellIsCounterTrend);
+    const score = computeHonestScore(sellFamilies.size, sellList.length, sniperSell || liqSniperSell || instSniperSell || pulseBearConfirmed, sellIsCounterTrend);
     const invPrice = Math.max(
       nearSupply ? nearSupply.farLine : Math.max(...m5Candles.slice(-6).map((c) => c.high)),
       m1Last.high,
       m1Prev.high,
     );
-    const setupType = sweptHighReclaim || pharoahBearLiq
+    const setupType = sweptHighReclaim || bearLiqGrab
       ? "LSD_SWEEP_ZONE"
-      : nearSupply || msnrBear
+      : pulseBearConfirmed || nearSupply || keyLevelBear
         ? "SND_PULSE_RETURN"
         : eagleSupply
           ? "EAGLE_REACTION"
@@ -629,7 +723,7 @@ export function evaluatePlaybookCouncil(input: {
         htfBias,
         confluences,
         council,
-        reason: `${kind} SELL (${sellList.length}/${votes.length} strategies: ${confluences.slice(0, 5).join(" + ")}, score ${score}/100).`,
+        reason: `${kind} SELL (${sellFamilies.size}/5 families · ${sellList.length} signals: ${confluences.slice(0, 4).join(" + ")}, score ${score}/100).`,
       },
     };
   }
