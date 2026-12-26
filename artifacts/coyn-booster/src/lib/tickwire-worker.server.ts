@@ -503,7 +503,7 @@ async function runSingleTickwireCycle(
     return { status: "IDLE", summary: "Worker idle (session not armed or prerequisites unmet)." };
   }
 
-  const leaseOwned = await acquireOrRenewTickwireLease(pool, workerId, 45_000, undefined, env);
+  const leaseOwned = await acquireOrRenewTickwireLease(pool, workerId, 120_000, undefined, env);
   if (!leaseOwned) {
     return { status: "LEASE_HELD", summary: "Another Render worker instance currently holds the single-owner lease." };
   }
@@ -512,7 +512,7 @@ async function runSingleTickwireCycle(
   const reconciled = await reconcileDemoAccount(env, fetcher);
   if (!reconciled.ok || !reconciled.account) {
     const summary = `Reconciliation failed (${reconciled.errorCode ?? "ERR"}): ${reconciled.message}`;
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "RECONCILE_FAILED", summary };
   }
 
@@ -716,7 +716,7 @@ async function runSingleTickwireCycle(
         () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: agMsg }),
         env,
       );
-      await acquireOrRenewTickwireLease(pool, workerId, 45_000, agMsg, env).catch(() => {});
+      await acquireOrRenewTickwireLease(pool, workerId, 120_000, agMsg, env).catch(() => {});
       return { status: "NO_SIGNAL", summary: agMsg };
     }
   }
@@ -773,7 +773,7 @@ async function runSingleTickwireCycle(
       env,
     );
     await recordTickwireEvent(pool, null, "worker", "BASKET_CAP_CLOSED", capMsg, undefined, env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, capMsg, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, capMsg, env).catch(() => {});
     return { status: "NO_SIGNAL", summary: capMsg };
   }
 
@@ -817,7 +817,7 @@ async function runSingleTickwireCycle(
       pool, null, "worker", flatten && !flatten.ok ? "DAILY_LOSS_CLOSE_INCOMPLETE" : "DAILY_LOSS_PAUSE",
       summary.slice(0, 400), undefined, env,
     );
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
@@ -834,7 +834,7 @@ async function runSingleTickwireCycle(
       () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }),
       env,
     );
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
@@ -927,7 +927,7 @@ async function runSingleTickwireCycle(
         }),
         env,
       );
-      await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+      await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
       return { status: "NO_SIGNAL", summary };
     }
   }
@@ -1260,7 +1260,7 @@ async function runSingleTickwireCycle(
 
   if (scanned.length === 0) {
     const summary = `Market data unavailable for ${scanSymbols.join(", ")}; holding without new orders.`;
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
@@ -1280,14 +1280,14 @@ async function runSingleTickwireCycle(
       }),
       env,
     );
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "REGIME_PAUSED", summary };
   }
 
   if (!switches.newEntries) {
     const summary = "New trades are switched OFF by Admin. Open trades are still managed.";
     await updateTickwireSession(pool, "worker", () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "REGIME_PAUSED", summary };
   }
 
@@ -1328,7 +1328,7 @@ async function runSingleTickwireCycle(
       }),
       env,
     );
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
@@ -1381,7 +1381,7 @@ async function runSingleTickwireCycle(
   const remainingSlots = globalOrderLimit - openOrders;
   if (remainingSlots <= 0) {
     const summary = `Skipped ${chosenSymbol}: open orders (${openOrders}/${globalOrderLimit}) reached the Admin limit.`;
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
   const perSignal = switches.ordersPerSignal || (Number.isFinite(globalOrderLimit) ? globalOrderLimit : 1);
@@ -1401,7 +1401,7 @@ async function runSingleTickwireCycle(
       lastSignalSummary: summary,
       lastReason: summary,
     }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   };
 
@@ -1688,7 +1688,7 @@ async function runSingleTickwireCycle(
       lastSignalSummary: summary,
       lastReason: summary,
     }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
@@ -1707,14 +1707,14 @@ async function runSingleTickwireCycle(
       // Stay inside the provider's trade rate limit, keep the lease, and obey Stop between orders.
       await new Promise((resolve) => setTimeout(resolve, 150));
       if (!(await getTickwireSession(pool, "worker", env)).running) break;
-      if (!(await acquireOrRenewTickwireLease(pool, workerId, 45_000, undefined, env))) break;
+      if (!(await acquireOrRenewTickwireLease(pool, workerId, 120_000, undefined, env))) break;
     }
 
     const decision = await reserveTickwireIntent(pool, idempotencyKey, hashTradeIntent(orderPayload), { env });
     if (decision !== "RESERVED") {
       if (ticketIdx === 1) {
         const summary = `Skipped duplicate/blocked bar intent (${decision}) on ${chosenSymbol}.`;
-        await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+        await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
         return { status: "ORDER_BLOCKED", summary };
       }
       break;
@@ -1801,7 +1801,7 @@ async function runSingleTickwireCycle(
       env,
     );
   }
-  await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+  await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
 
   return {
     status: outcome.ok ? "ORDER_SUBMITTED" : "ORDER_BLOCKED",
@@ -1916,7 +1916,7 @@ async function closeForTarget(
   if (closed.netProfit < session.profitTargetUsd) {
     const summary = `All trades closed; verified closed profit ${currency} ${closed.netProfit.toFixed(2)} is still below the target. Continuing.`;
     await updateTickwireSession(pool, "worker", () => ({ lastCycleAt: new Date(nowMs).toISOString(), lastSignalSummary: summary }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "NO_SIGNAL", summary };
   }
 
