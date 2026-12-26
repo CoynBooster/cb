@@ -28,7 +28,6 @@ import {
 import { AccountActions } from "./AccountActions";
 import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
 import { CBMark } from "./shared";
-import { RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
 import { BROKER_DIRECTORY, SEARCHABLE_SYMBOLS } from "../../lib/broker-directory";
 import { CBSupportQuickActions } from "./SocialLinks";
@@ -395,7 +394,7 @@ export function MemberWorkspace({
       return "";
     }
   });
-  const [showAccountNumber, setShowAccountNumber] = useState<boolean>(false);
+  const [showAccountNumber, setShowAccountNumber] = useState<boolean>(true);
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [serverSearch, setServerSearch] = useState<string>("");
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
@@ -1253,9 +1252,6 @@ export function MemberWorkspace({
                         <p className="truncate text-sm font-bold text-white">
                           {accountNickname.trim() || user.displayName || "Trading Account"}
                         </p>
-                        {user.email && (
-                          <p className="truncate text-[11px] text-zinc-400">{user.email}</p>
-                        )}
                       </div>
                       <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/60 px-2.5 py-1">
                         <span className="font-mono text-sm font-semibold text-zinc-200">
@@ -1516,16 +1512,15 @@ export function MemberWorkspace({
               {/* STEP 3: THE COYN BOOSTER BOT (ONE BOT ONLY) */}
               <section
                 aria-label="Coyn Booster trading bot"
-                className={`relative overflow-hidden rounded-3xl border border-t-2 p-4 transition sm:p-5 ${
+                className={`relative overflow-hidden rounded-3xl border border-t-2 bg-[#050507] p-4 transition sm:p-5 ${
                   botRunning
-                    ? "border-emerald-500/45 border-t-emerald-500 bg-gradient-to-b from-emerald-950/20 via-[#0e0d11] to-[#0a0a0d] shadow-[0_0_32px_-12px_rgba(16,185,129,0.45)]"
-                    : "border-red-500/35 border-t-red-600 bg-gradient-to-b from-[#16090c] via-[#0e0d11] to-[#0a0a0d]"
+                    ? "border-emerald-500/45 border-t-emerald-500 shadow-[0_0_32px_-12px_rgba(16,185,129,0.45)]"
+                    : "border-red-500/35 border-t-red-600 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.35)]"
                 }`}
               >
-                <RollingCoinBackdrop />
                 <div className="relative z-10 space-y-4">
                   {/* Bot Status Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/55 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/80 px-4 py-3">
                     <div className="flex items-center gap-3">
                       <span
                         className={`h-3 w-3 shrink-0 rounded-full ${
@@ -1563,44 +1558,86 @@ export function MemberWorkspace({
                         </span>
                       </div>
 
-                      {/* Circular Scan Countdown Ring & Real-Time Summary Bar */}
-                      <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-500/25 bg-black/60 p-4 shadow-inner">
-                        <div className="relative flex h-24 w-24 items-center justify-center">
-                          <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
-                            <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
-                            <circle
-                              cx="48"
-                              cy="48"
-                              r="40"
-                              fill="none"
-                              stroke="#10B981"
-                              strokeWidth="6"
-                              strokeLinecap="round"
-                              strokeDasharray={251.2}
-                              strokeDashoffset={251.2 * (1 - Math.max(0, Math.min(6, scanCountdown)) / 6)}
-                              className="transition-[stroke-dashoffset] duration-700 ease-linear"
-                            />
-                          </svg>
-                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                            <span className="font-mono text-xl font-black tabular-nums text-white">{scanCountdown}s</span>
-                            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-300">Next Scan</span>
+                      {/* Premium Live Market Scanner Panel */}
+                      <div className="overflow-hidden rounded-2xl border border-emerald-500/30 bg-[#07090b] p-4 shadow-[inset_0_1px_0_rgba(16,185,129,0.12)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
+                          <div className="flex items-center gap-2">
+                            <span className="relative flex h-2.5 w-2.5">
+                              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                            </span>
+                            <span className="text-[11px] font-black uppercase tracking-[0.16em] text-emerald-300">
+                              Live Market Scanner
+                            </span>
+                          </div>
+                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+                            {(Object.keys(pairConfig).join(" · ") || symbol)} · M1 / M5 / M15
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+                            <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+                              <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+                              <circle
+                                cx="48"
+                                cy="48"
+                                r="40"
+                                fill="none"
+                                stroke="#10B981"
+                                strokeWidth="6"
+                                strokeLinecap="round"
+                                strokeDasharray={251.2}
+                                strokeDashoffset={251.2 * (1 - Math.max(0, Math.min(6, scanCountdown)) / 6)}
+                                className="transition-[stroke-dashoffset] duration-700 ease-linear"
+                              />
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                              <span className="font-mono text-xl font-black tabular-nums text-white">{scanCountdown}s</span>
+                              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-300">Next Scan</span>
+                            </div>
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-left">
+                            <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start">
+                              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                                Fast Scalp Active
+                              </span>
+                              <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                                Structure &amp; Momentum
+                              </span>
+                              <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                                0.45R Profit Trail
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-emerald-300 transition-[width] duration-700 ease-linear"
+                                style={{ width: `${Math.max(12, Math.round(((6 - Math.max(0, Math.min(6, scanCountdown))) / 6) * 100))}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-zinc-300">
+                              {(tickwireEngine?.session?.lastSignalSummary || "Scanning active pairs for confirmed scalping setups...")
+                                .replace(/\bTickwire\b/gi, "Coyn Booster")
+                                .replace(/\bRouterLab\b/gi, "AI Guard")}
+                            </p>
                           </div>
                         </div>
 
-                        <div className="grid w-full grid-cols-3 gap-2 text-center">
-                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                        <div className="mt-4 grid w-full grid-cols-3 gap-2 border-t border-white/[0.07] pt-3 text-center">
+                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Open Orders</p>
                             <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
                               {displayedSnapshot ? displayedSnapshot.positions.length : 0}
                             </p>
                           </div>
-                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Wins</p>
                             <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-emerald-300">
                               {tickwireEngine?.tradeSummary?.wins ?? account.stats.wins}
                             </p>
                           </div>
-                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Target</p>
                             <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
                               {activeProfitTarget > 0 ? `${activeProfitTarget.toFixed(0)} ${currencyBadge(displayedSnapshot?.currency)}` : "Off"}
