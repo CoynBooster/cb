@@ -729,7 +729,7 @@ export async function fetchDemoCurrentPrice(
     ? rawTime > 1e12 ? rawTime : rawTime * 1000
     : utcTimeMs(rawTime);
   const receivedAtMs = observedAtMs + Math.max(0, performance.now() - began);
-  if (!Number.isFinite(providerTime) || providerTime <= 0 || providerTime > receivedAtMs + 1_000 || receivedAtMs - providerTime > 10_000) {
+  if (!Number.isFinite(providerTime) || providerTime <= 0 || providerTime > receivedAtMs + 3_000 || receivedAtMs - providerTime > 20_000) {
     return { ok: false, message: `Provider quote time for ${symbol} is missing, stale, or invalid.` };
   }
   return {

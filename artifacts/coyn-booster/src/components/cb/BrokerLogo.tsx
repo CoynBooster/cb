@@ -104,8 +104,8 @@ export function BrokerLogo({
       >
         <rect width="40" height="40" rx="10" fill={meta.bg} />
         {meta.id === "exness" ? (
-          <>
-            {/* Signature Exness geometric "ex" mark */}
+          <g transform="translate(-2.1 0)">
+            {/* Signature Exness geometric "ex" mark centered inside 40x40 */}
             <path
               d="M9 20.2C9 15.8 12.1 13 16.4 13C20.5 13 23.1 15.7 23.1 20.1V21.2H12.7C13 23.3 14.5 24.5 16.7 24.5C18.3 24.5 19.6 23.9 20.5 22.9L22.6 24.9C21.2 26.5 19.1 27.4 16.5 27.4C11.9 27.4 9 24.5 9 20.2ZM19.5 18.8C19.3 16.9 18.1 15.8 16.3 15.8C14.5 15.8 13.1 16.9 12.8 18.8H19.5Z"
               fill={meta.fg}
@@ -114,7 +114,7 @@ export function BrokerLogo({
               d="M24.2 13.4H28L29.6 17.5L31.2 13.4H34.9L31.6 20.1L35.2 27H31.3L29.5 22.7L27.7 27H23.9L27.5 20.1L24.2 13.4Z"
               fill={meta.fg}
             />
-          </>
+          </g>
         ) : (
           <text
             x="20"
@@ -134,6 +134,54 @@ export function BrokerLogo({
         <span className="font-display text-xs font-black tracking-[0.14em] text-zinc-200">
           {meta.label}
         </span>
+      )}
+    </span>
+  );
+}
+
+/** Circular currency flag + subtle wallet badge for USD, EUR, GBP, ZAR, JPY, etc. */
+export function CurrencyBadgeIcon({ currency, size = 20 }: { currency?: string | null; size?: number }) {
+  const code = (currency || "USD").trim().toUpperCase();
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-black/80 shadow-sm"
+      title={code}
+    >
+      {code === "USD" ? (
+        <svg viewBox="0 0 24 24" className="h-full w-full" aria-hidden="true">
+          <rect width="24" height="24" fill="#b91c1c" />
+          <rect y="3.5" width="24" height="2.4" fill="#ffffff" />
+          <rect y="8.5" width="24" height="2.4" fill="#ffffff" />
+          <rect y="13.5" width="24" height="2.4" fill="#ffffff" />
+          <rect y="18.5" width="24" height="2.4" fill="#ffffff" />
+          <rect width="12" height="12" fill="#1d4ed8" />
+          <circle cx="3.5" cy="3.5" r="1" fill="#ffffff" />
+          <circle cx="8.5" cy="3.5" r="1" fill="#ffffff" />
+          <circle cx="6" cy="6" r="1" fill="#ffffff" />
+          <circle cx="3.5" cy="8.5" r="1" fill="#ffffff" />
+          <circle cx="8.5" cy="8.5" r="1" fill="#ffffff" />
+        </svg>
+      ) : code === "ZAR" ? (
+        <svg viewBox="0 0 24 24" className="h-full w-full" aria-hidden="true">
+          <rect width="24" height="12" fill="#dc2626" />
+          <rect y="12" width="24" height="12" fill="#1d4ed8" />
+          <path d="M0 0L11 12L0 24V0Z" fill="#09090b" />
+          <path d="M0 3L9 12L0 21M9 12H24" stroke="#16a34a" strokeWidth="4" fill="none" />
+        </svg>
+      ) : code === "EUR" ? (
+        <svg viewBox="0 0 24 24" className="h-full w-full" aria-hidden="true">
+          <rect width="24" height="24" fill="#1d4ed8" />
+          <circle cx="12" cy="12" r="6" stroke="#facc15" strokeWidth="1.6" strokeDasharray="2 2.2" fill="none" />
+        </svg>
+      ) : code === "GBP" ? (
+        <svg viewBox="0 0 24 24" className="h-full w-full" aria-hidden="true">
+          <rect width="24" height="24" fill="#1e3a8a" />
+          <path d="M0 12H24M12 0V24" stroke="#ffffff" strokeWidth="5" />
+          <path d="M0 12H24M12 0V24" stroke="#dc2626" strokeWidth="3" />
+        </svg>
+      ) : (
+        <span className="text-[8px] font-black text-amber-300">{code.slice(0, 3)}</span>
       )}
     </span>
   );
