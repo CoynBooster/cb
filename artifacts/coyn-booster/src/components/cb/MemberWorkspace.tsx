@@ -1534,13 +1534,24 @@ export function MemberWorkspace({
                     </span>
                   </div>
 
-                  {/* Trading Pairs & Lot Size */}
+                  {botRunning && (
+                    <div className="flex items-center justify-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-bold tracking-wide text-emerald-200">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        Settings Locked While Bot Is Running
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Trading Pairs */}
                   <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-white">Trading Pair</h3>
-                      <span className="text-[11px] text-zinc-400">
-                        {botRunning ? "Locked while running" : "Only broker-supported symbols"}
-                      </span>
+                      {!botRunning && (
+                        <span className="text-[11px] text-zinc-400">
+                          Broker-supported symbols
+                        </span>
+                      )}
                     </div>
 
                     {!botRunning && (
@@ -1764,16 +1775,16 @@ export function MemberWorkspace({
 
                   {/* Profit Target */}
                   <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                    {(botRunning || targetLocked) && Number(profitTargetInput) > 0 && (
+                      <div className="flex justify-center">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-bold tracking-wider text-emerald-300">
+                          TARGET LOCKED
+                        </span>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-end gap-2.5">
                       <label className="grid min-w-[180px] flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
-                        <span className="flex items-center justify-between gap-2">
-                          <span>Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
-                          {(botRunning || targetLocked) && Number(profitTargetInput) > 0 && (
-                            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
-                              LOCKED
-                            </span>
-                          )}
-                        </span>
+                        <span>Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
                         <input
                           type="number"
                           min="0"
