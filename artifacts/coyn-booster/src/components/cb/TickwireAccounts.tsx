@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { EXNESS_MT5_REFERENCE_SERVERS } from "../../lib/exness-servers";
 import { memberFetch } from "./SiteAuth";
 
@@ -50,14 +51,16 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 }
 
 const money = (value: number | null, currency: string | null) =>
-  value === null ? "—" : `${value.toFixed(2)} ${currency ?? ""}`.trim();
+  value === null ? "—" : `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency ?? ""}`.trim();
 
-export function TickwireAccounts({ userId }: { userId: string }) {
+export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: string; showDiagnostics?: boolean }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [stream, setStream] = useState<Stream | null>(null);
   const [webhook, setWebhook] = useState<Webhook | null>(null);
   const [webhookOpen, setWebhookOpen] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [showAddPassword, setShowAddPassword] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ login: "", password: "", server: "" });
@@ -72,14 +75,15 @@ export function TickwireAccounts({ userId }: { userId: string }) {
     }
   }, []);
   const loadWebhook = useCallback(async () => {
+    if (!showDiagnostics) return;
     try {
       setWebhook(await api<Webhook>("webhook"));
     } catch {}
-  }, []);
+  }, [showDiagnostics]);
 
   useEffect(() => {
     void loadAccounts();
-    void loadWebhook();
+    if (showDiagnostics) void loadWebhook();
     let stopped = false;
     let timer = 0;
     const poll = async () => {
@@ -98,13 +102,13 @@ export function TickwireAccounts({ userId }: { userId: string }) {
       window.clearTimeout(timer);
       window.clearInterval(refresh);
     };
-  }, [loadAccounts, loadWebhook]);
+  }, [loadAccounts, loadWebhook, showDiagnostics]);
 
   useEffect(() => {
-    if (!webhookOpen) return;
+    if (!webhookOpen || !showDiagnostics) return;
     const timer = window.setInterval(() => void loadWebhook(), 5000);
     return () => window.clearInterval(timer);
-  }, [webhookOpen, loadWebhook]);
+  }, [webhookOpen, loadWebhook, showDiagnostics]);
 
   async function change(action: "select" | "connect" | "disconnect", account: Account, confirmed = false) {
     if (action === "disconnect" && !confirmed && !window.confirm(`Disconnect ${account.login}? Its terminal stops. No trades are closed.`)) return;
@@ -153,14 +157,105 @@ export function TickwireAccounts({ userId }: { userId: string }) {
   const dot = stream?.status === "connected" ? "bg-emerald-400" : stream?.status === "connecting" ? "bg-amber-400" : "bg-red-500";
   return (
     <section id="trading-accounts" aria-label="Trading accounts" className="mt-4 space-y-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-white">Trading accounts</h2>
-        <span role="status" className="flex items-center gap-2 text-[11px] font-bold uppercase text-zinc-300">
-          <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">Broker Connection</span>
+        <span role="status" className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase text-zinc-200">
+          <span className={`h-2 w-2 rounded-full ${dot}`} />
           Live stream {stream?.status ?? "checking"}
         </span>
       </div>
       {stream?.status !== "connected" && stream?.lastError && <p className="text-[11px] text-amber-200">{stream.lastError}</p>}
+
+      {accounts === null ? (
+        <p className="text-xs text-zinc-400">Loading accounts…</p>
+      ) : accounts.length === 0 ? (
+        <p className="text-xs text-zinc-400">No Tickwire accounts yet. Add one below.</p>
+      ) : (
+        <ul className="space-y-2.5">
+          {accounts.map((a) => {
+            const revealed = Boolean(revealedIds[a.id]);
+            const floatingPnl = a.equity !== null && a.balance !== null ? a.equity - a.balance : null;
+            return (
+              <li key={a.id} className={`rounded-2xl border p-3.5 ${a.selected ? "border-red-500/60 bg-red-950/15" : "border-white/10 bg-black/45"}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/20 text-[10px] font-black text-amber-300">
+                        EX
+                      </span>
+                      <strong className="truncate text-sm font-bold text-white">{a.name || "Exness"}</strong>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${a.kind === "live" ? "bg-amber-500/20 text-amber-200" : "bg-emerald-500/15 text-emerald-300"}`}>
+                        {a.kind === "unknown" ? "type unknown" : a.kind}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-xs font-semibold text-zinc-200">
+                      {revealed ? a.login : `••••${a.login.slice(-4)}`}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={revealed ? "Hide account number" : "Reveal account number"}
+                      onClick={() => setRevealedIds((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white"
+                    >
+                      {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                {a.selected && (
+                  <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3 text-xs">
+                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Balance</dt>
+                      <dd className="mt-1 font-mono text-sm font-bold text-white">{money(a.balance, a.currency)}</dd>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Equity</dt>
+                      <dd className="mt-1 font-mono text-sm font-bold text-white">{money(a.equity, a.currency)}</dd>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Floating P&amp;L</dt>
+                      <dd className={`mt-1 font-mono text-sm font-bold ${floatingPnl !== null && floatingPnl > 0 ? "text-emerald-300" : floatingPnl !== null && floatingPnl < 0 ? "text-red-300" : "text-white"}`}>
+                        {floatingPnl !== null ? `${floatingPnl >= 0 ? "+" : ""}${money(floatingPnl, a.currency)}` : "—"}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Open Trades</dt>
+                      <dd className="mt-1 font-mono text-sm font-bold text-white">
+                        {stream?.status === "connected" ? String(stream.openPositions ?? 0) : "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+
+                {!a.selected && (
+                  <p className="mt-2 text-[11px] text-zinc-300">
+                    {a.connectionStatus.replaceAll("_", " ").toLowerCase()} · Balance {money(a.balance, a.currency)} · Equity {money(a.equity, a.currency)}
+                  </p>
+                )}
+                {a.kind === "live" && <p className="mt-1.5 text-[11px] text-amber-200">Live account: view only. The bot trades demo accounts only.</p>}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {a.selected ? (
+                    <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                      Account Ready ✓
+                    </span>
+                  ) : (
+                    <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("select", a)}>Select</button>
+                  )}
+                  {a.state === "UNDEPLOYED" ? (
+                    <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("connect", a)}>Connect</button>
+                  ) : (
+                    <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("disconnect", a)}>Disconnect</button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
       {stream && stream.symbols.length > 0 && (
         <ul className="space-y-1">
           {stream.symbols.map((s) => (
@@ -176,53 +271,25 @@ export function TickwireAccounts({ userId }: { userId: string }) {
           ))}
         </ul>
       )}
-      {stream?.status === "connected" && (
-        <p className="text-[11px] text-zinc-400">{stream.openPositions ?? 0} open trade(s) · {stream.pendingOrders ?? 0} pending</p>
-      )}
 
-      {accounts === null ? (
-        <p className="text-xs text-zinc-400">Loading accounts…</p>
-      ) : accounts.length === 0 ? (
-        <p className="text-xs text-zinc-400">No Tickwire accounts yet. Add one below.</p>
-      ) : (
-        <ul className="space-y-2">
-          {accounts.map((a) => (
-            <li key={a.id} className={`rounded-xl border p-3 ${a.selected ? "border-red-500/60 bg-red-950/20" : "border-white/10 bg-black/40"}`}>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-bold text-white">••••{a.login.slice(-4)}</p>
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${a.kind === "live" ? "bg-amber-500/20 text-amber-200" : "bg-white/10 text-zinc-300"}`}>
-                  {a.kind === "unknown" ? "type unknown" : a.kind}
-                </span>
-              </div>
-              <p className="break-words text-[11px] text-zinc-400">{a.server}</p>
-              <p className="text-[11px] text-zinc-300">
-                {a.connectionStatus.replaceAll("_", " ").toLowerCase()} · Balance {money(a.balance, a.currency)} · Equity {money(a.equity, a.currency)}
-              </p>
-              {a.kind === "live" && <p className="text-[11px] text-amber-200">Live account: view only. The bot trades demo accounts only.</p>}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {a.selected ? (
-                  <span className="self-center text-xs font-bold text-emerald-300">Selected ✓</span>
-                ) : (
-                  <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("select", a)}>Select</button>
-                )}
-                {a.state === "UNDEPLOYED" ? (
-                  <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("connect", a)}>Connect</button>
-                ) : (
-                  <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("disconnect", a)}>Disconnect</button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
       {notice && <p role="alert" className="text-xs text-amber-200">{notice}</p>}
 
       {canManage && (
         <details className="rounded-xl border border-white/10 bg-black/40 p-3">
           <summary className="cursor-pointer text-xs font-bold text-white">Add MT5 account</summary>
-          <form className="mt-3 space-y-2" onSubmit={(e) => void add(e)}>
+          <form className="mt-3 space-y-2.5" onSubmit={(e) => void add(e)}>
             <input className={input} aria-label="MT5 login" placeholder="MT5 login number" inputMode="numeric" autoComplete="off" required value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} />
-            <input className={input} aria-label="MT5 password" placeholder="MT5 password" type="password" autoComplete="new-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            <div className="relative">
+              <input className={`${input} pr-10`} aria-label="MT5 password" placeholder="MT5 password" type={showAddPassword ? "text" : "password"} autoComplete="new-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <button
+                type="button"
+                aria-label={showAddPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowAddPassword((v) => !v)}
+                className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 hover:text-white"
+              >
+                {showAddPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
             <input className={input} aria-label="Broker server" placeholder="Exact server, e.g. Exness-MT5Trial10" list="cb-mt5-servers" autoComplete="off" required value={form.server} onChange={(e) => setForm({ ...form, server: e.target.value })} />
             <datalist id="cb-mt5-servers">
               {EXNESS_MT5_REFERENCE_SERVERS.map((server) => <option key={server} value={server} />)}
@@ -233,36 +300,38 @@ export function TickwireAccounts({ userId }: { userId: string }) {
         </details>
       )}
 
-      <details className="rounded-xl border border-white/10 bg-black/40 p-3" onToggle={(event) => {
-        const open = event.currentTarget.open;
-        setWebhookOpen(open);
-        if (open) void loadWebhook();
-      }}>
-        <summary className="cursor-pointer text-xs font-bold text-white">Tickwire webhook</summary>
-        <div className="mt-3 space-y-2 text-[11px] text-zinc-300">
-          <p className="break-all font-mono">{webhook?.url ?? "Open your live Render website to see the webhook address."}</p>
-          <p>Signing secret on server: {webhook?.secretConfigured ? "set" : "missing"}</p>
-          {webhook?.events.some((event) => event.type === "webhook.test" && event.processed) && (
-            <p className="text-emerald-300">Webhook verified: Tickwire's test event reached this server.</p>
-          )}
-          {webhook?.lastRejected && (
-            <p className="text-amber-200">
-              A signed delivery was rejected at {new Date(webhook.lastRejected.at).toLocaleString()} ({webhook.lastRejected.code}).
-              {webhook.lastRejected.code === "SIGNATURE_INVALID" ? " The secret in Render differs from the one Tickwire used." : ""}
-            </p>
-          )}
-          <button type="button" className={button} onClick={() => void loadWebhook()}>Refresh events</button>
-          {webhook?.events.length ? (
-            <ul className="space-y-1">
-              {webhook.events.map((e, i) => (
-                <li key={i}>{new Date(e.receivedAt).toLocaleString()} · {e.summary}{e.deliveries > 1 ? ` (delivered ${e.deliveries}×)` : ""}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-zinc-500">No verified events received yet.</p>
-          )}
-        </div>
-      </details>
+      {showDiagnostics && (
+        <details className="rounded-xl border border-white/10 bg-black/40 p-3" onToggle={(event) => {
+          const open = event.currentTarget.open;
+          setWebhookOpen(open);
+          if (open) void loadWebhook();
+        }}>
+          <summary className="cursor-pointer text-xs font-bold text-white">Tickwire webhook</summary>
+          <div className="mt-3 space-y-2 text-[11px] text-zinc-300">
+            <p className="break-all font-mono">{webhook?.url ?? "Open your live Render website to see the webhook address."}</p>
+            <p>Signing secret on server: {webhook?.secretConfigured ? "set" : "missing"}</p>
+            {webhook?.events.some((event) => event.type === "webhook.test" && event.processed) && (
+              <p className="text-emerald-300">Webhook verified: Tickwire's test event reached this server.</p>
+            )}
+            {webhook?.lastRejected && (
+              <p className="text-amber-200">
+                A signed delivery was rejected at {new Date(webhook.lastRejected.at).toLocaleString()} ({webhook.lastRejected.code}).
+                {webhook.lastRejected.code === "SIGNATURE_INVALID" ? " The secret in Render differs from the one Tickwire used." : ""}
+              </p>
+            )}
+            <button type="button" className={button} onClick={() => void loadWebhook()}>Refresh events</button>
+            {webhook?.events.length ? (
+              <ul className="space-y-1">
+                {webhook.events.map((e, i) => (
+                  <li key={i}>{new Date(e.receivedAt).toLocaleString()} · {e.summary}{e.deliveries > 1 ? ` (delivered ${e.deliveries}×)` : ""}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-zinc-500">No verified events received yet.</p>
+            )}
+          </div>
+        </details>
+      )}
     </section>
   );
 }

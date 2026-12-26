@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AdminHelpTip } from "./AdminHelpTip";
 import { memberFetch } from "./SiteAuth";
 
 type Member = {
@@ -21,7 +22,7 @@ type SiteControlState = {
   freeTrialCooldownHours: number;
 };
 
-export function OwnerManagement() {
+export function OwnerManagement({ view = "all" }: { view?: "all" | "users" | "website" | "subscriptions" }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -97,139 +98,172 @@ export function OwnerManagement() {
     }
   }
 
+  const showWebsite = view === "all" || view === "website";
+  const showSubscriptions = view === "all" || view === "subscriptions";
+  const showUsers = view === "all" || view === "users";
+
   return (
     <section className="mt-4 grid gap-6 text-sm">
       {/* Website Availability & Under Construction */}
-      <div className="rounded-2xl border border-red-500/25 bg-black/40 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-white">Website Availability (Under Construction)</h2>
-            <p className="mt-1 text-xs text-zinc-400">
-              {controls.maintenance
-                ? controls.maintenanceAllowPro
-                  ? "Paused for Free users — Admins and Pro members can still use the website."
-                  : "Paused for everyone — only Admins can access the website."
-                : "Website is live and open to all users."}
-            </p>
+      {showWebsite && (
+        <div className="rounded-2xl border border-red-500/25 bg-black/40 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-white">Website Availability (Under Construction)</h2>
+                <AdminHelpTip
+                  title="Website Availability"
+                  whatItDoes="Pauses public member access to the website when you are doing maintenance or updates."
+                  whatItControls="Whether normal visitors and Free/Pro members can open the trading workspace, plus the notice they see."
+                  whenChanged="Takes effect immediately on the next page load. Administrators always keep access so you are never locked out."
+                />
+              </div>
+              <p className="mt-1 text-xs text-zinc-400">
+                {controls.maintenance
+                  ? controls.maintenanceAllowPro
+                    ? "Paused for Free users — Admins and Pro members can still use the website."
+                    : "Paused for everyone — only Admins can access the website."
+                  : "Website is live and open to all users."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void action("/api/cb/owner/maintenance", "PATCH", {
+                  maintenance: !controls.maintenance,
+                })
+              }
+              className={`min-h-10 rounded-xl px-4 text-xs font-bold text-white transition disabled:opacity-50 ${
+                controls.maintenance
+                  ? "bg-emerald-600 hover:bg-emerald-500"
+                  : "bg-red-600 hover:bg-red-500"
+              }`}
+            >
+              {controls.maintenance ? "Reopen Website" : "Turn Off Website"}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void action("/api/cb/owner/maintenance", "PATCH", {
-                maintenance: !controls.maintenance,
-              })
-            }
-            className={`min-h-10 rounded-xl px-4 text-xs font-bold text-white transition disabled:opacity-50 ${
-              controls.maintenance
-                ? "bg-emerald-600 hover:bg-emerald-500"
-                : "bg-red-600 hover:bg-red-500"
-            }`}
-          >
-            {controls.maintenance ? "Reopen Website" : "Turn Off Website"}
-          </button>
-        </div>
 
-        <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-zinc-200">
-          <input
-            type="checkbox"
-            disabled={busy}
-            checked={controls.maintenanceAllowPro}
-            onChange={(e) =>
-              void action("/api/cb/owner/maintenance", "PATCH", {
-                maintenanceAllowPro: e.target.checked,
-              })
-            }
-            className="h-4 w-4 accent-red-600"
-          />
-          <span>
-            Allow <strong>Pro members</strong> to keep using the website while Under Construction is ON (uncheck to lock out everyone except Admins)
-          </span>
-        </label>
+          <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-zinc-200">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={controls.maintenanceAllowPro}
+              onChange={(e) =>
+                void action("/api/cb/owner/maintenance", "PATCH", {
+                  maintenanceAllowPro: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-red-600"
+            />
+            <span>
+              Allow <strong>Pro members</strong> to keep using the website while Under Construction is ON (uncheck to lock out everyone except Admins)
+            </span>
+          </label>
 
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            maxLength={280}
-            value={messageDraft}
-            onChange={(e) => setMessageDraft(e.target.value)}
-            placeholder="Under construction message shown to visitors..."
-            className="h-10 flex-1 rounded-xl border border-white/15 bg-black px-3 text-xs text-white outline-none focus:border-red-500"
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void action("/api/cb/owner/maintenance", "PATCH", {
-                maintenanceMessage: messageDraft,
-              })
-            }
-            className="min-h-10 rounded-xl border border-white/15 bg-white/[0.05] px-4 text-xs font-semibold text-white transition hover:border-red-500/50"
-          >
-            Save Message
-          </button>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              maxLength={280}
+              value={messageDraft}
+              onChange={(e) => setMessageDraft(e.target.value)}
+              placeholder="Under construction message shown to visitors..."
+              className="h-10 flex-1 rounded-xl border border-white/15 bg-black px-3 text-xs text-white outline-none focus:border-red-500"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void action("/api/cb/owner/maintenance", "PATCH", {
+                  maintenanceMessage: messageDraft,
+                })
+              }
+              className="min-h-10 rounded-xl border border-white/15 bg-white/[0.05] px-4 text-xs font-semibold text-white transition hover:border-red-500/50"
+            >
+              Save Message
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Subscriptions & Free Trial Controls */}
-      <div className="rounded-2xl border border-white/15 bg-black/40 p-5">
-        <h2 className="text-lg font-bold text-white">Subscriptions &amp; Free Trial Controls</h2>
-        <p className="mt-1 text-xs text-zinc-400">
-          Pause Paystack Pro checkouts anytime, or turn the 60-minute Free Trial (with 5-hour automatic reset) ON or OFF.
-        </p>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-            <div>
-              <p className="text-xs font-bold text-white">Paystack Subscriptions</p>
-              <p className="text-[11px] text-zinc-400">
-                {controls.subscriptionsPaused ? "Paused (new checkouts blocked)" : "Active (ZAR checkout open)"}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void action("/api/cb/owner/maintenance", "PATCH", {
-                  subscriptionsPaused: !controls.subscriptionsPaused,
-                })
-              }
-              className={`rounded-lg px-3 py-2 text-xs font-bold text-white ${
-                controls.subscriptionsPaused ? "bg-emerald-600" : "bg-red-600"
-              }`}
-            >
-              {controls.subscriptionsPaused ? "Resume" : "Pause"}
-            </button>
+      {showSubscriptions && (
+        <div className="rounded-2xl border border-white/15 bg-black/40 p-5">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-white">Subscriptions &amp; Free Trial Controls</h2>
+            <AdminHelpTip
+              title="Subscriptions & Free Trial"
+              whatItDoes="Controls whether new clients can purchase Paystack plans or run the 60-minute Free Trial."
+              whatItControls="Paystack ZAR checkout availability and the free trial credit timer for non-Pro accounts."
+              whenChanged="Pausing subscriptions hides checkout buttons without cancelling existing Pro users. Turning Free Trial OFF requires Free users to upgrade."
+            />
           </div>
+          <p className="mt-1 text-xs text-zinc-400">
+            Pause Paystack Pro checkouts anytime, or turn the 60-minute Free Trial (with 5-hour automatic reset) ON or OFF.
+          </p>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-            <div>
-              <p className="text-xs font-bold text-white">Free Trial ({controls.freeTrialMinutes}m / {controls.freeTrialCooldownHours}h reset)</p>
-              <p className="text-[11px] text-zinc-400">
-                {controls.freeTrialEnabled ? "ON — Free users get 1h cumulative runtime, then 5h reset" : "OFF — Free users must upgrade to Pro"}
-              </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+              <div>
+                <p className="text-xs font-bold text-white">Paystack Subscriptions</p>
+                <p className="text-[11px] text-zinc-400">
+                  {controls.subscriptionsPaused ? "Paused (new checkouts blocked)" : "Active (ZAR checkout open)"}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void action("/api/cb/owner/maintenance", "PATCH", {
+                    subscriptionsPaused: !controls.subscriptionsPaused,
+                  })
+                }
+                className={`rounded-lg px-3 py-2 text-xs font-bold text-white ${
+                  controls.subscriptionsPaused ? "bg-emerald-600" : "bg-red-600"
+                }`}
+              >
+                {controls.subscriptionsPaused ? "Resume" : "Pause"}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void action("/api/cb/owner/maintenance", "PATCH", {
-                  freeTrialEnabled: !controls.freeTrialEnabled,
-                })
-              }
-              className={`rounded-lg px-3 py-2 text-xs font-bold text-white ${
-                controls.freeTrialEnabled ? "bg-red-600" : "bg-emerald-600"
-              }`}
-            >
-              {controls.freeTrialEnabled ? "Turn OFF" : "Turn ON"}
-            </button>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+              <div>
+                <p className="text-xs font-bold text-white">Free Trial ({controls.freeTrialMinutes}m / {controls.freeTrialCooldownHours}h reset)</p>
+                <p className="text-[11px] text-zinc-400">
+                  {controls.freeTrialEnabled ? "ON — Free users get 1h cumulative runtime, then 5h reset" : "OFF — Free users must upgrade to Pro"}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void action("/api/cb/owner/maintenance", "PATCH", {
+                    freeTrialEnabled: !controls.freeTrialEnabled,
+                  })
+                }
+                className={`rounded-lg px-3 py-2 text-xs font-bold text-white ${
+                  controls.freeTrialEnabled ? "bg-red-600" : "bg-emerald-600"
+                }`}
+              >
+                {controls.freeTrialEnabled ? "Turn OFF" : "Turn ON"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Members: Pro / Free / Ban / Unban / Admin */}
+      {showUsers && (
       <div className="rounded-2xl border border-white/15 bg-black/30 p-5">
-        <h2 className="text-lg font-bold text-white">Members · {total}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-lg font-bold text-white">Members · {total}</h2>
+          <AdminHelpTip
+            title="Member Accounts & Roles"
+            whatItDoes="Lists registered Supabase users and lets you invite new members or manage their access."
+            whatItControls="Pro vs Free tier, Admin delegation (for owners), and account ban/unban status."
+            whenChanged="Role or tier updates save immediately in Supabase. Banned users are blocked from signing in until unbanned."
+          />
+        </div>
         <form
           className="my-4 flex flex-wrap gap-3"
           onSubmit={(e) => {
@@ -362,6 +396,7 @@ export function OwnerManagement() {
           </button>
         </div>
       </div>
+      )}
 
       {message && (
         <p role="status" className="rounded-xl border border-red-500/35 bg-red-950/30 px-4 py-2.5 text-xs text-red-200">
