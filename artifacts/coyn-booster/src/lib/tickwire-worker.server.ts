@@ -170,9 +170,14 @@ export function trendAlignmentBlockReason(
     return "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
   }
   const htf = evaluateHtfBias(m15);
-  if (htf.bias === "RANGING") return "M15 trend is unclear; no entry is allowed.";
-  if ((signal.side === "BUY" && htf.bias !== "BULLISH") || (signal.side === "SELL" && htf.bias !== "BEARISH")) {
+  if (executionMode !== "hft_tick" && htf.bias === "RANGING") return "M15 trend is unclear; no entry is allowed.";
+  if ((signal.side === "BUY" && htf.bias === "BEARISH") || (signal.side === "SELL" && htf.bias === "BULLISH")) {
     return `Signal opposes the M15 ${htf.bias.toLowerCase()} trend.`;
+  }
+  const m1Last = m1[m1.length - 1];
+  if (executionMode === "hft_tick") {
+    const m1Confirmed = signal.side === "BUY" ? m1Last.close > m1Last.open : m1Last.close < m1Last.open;
+    return m1Confirmed ? null : "Waiting for M1 closed-candle confirmation in the signal direction.";
   }
   const m5Closes = m5.map((c) => c.close);
   const m5EmaNow = computeEma(m5Closes.slice(-25), 21);
@@ -180,16 +185,10 @@ export function trendAlignmentBlockReason(
   const m1Closes = m1.map((c) => c.close);
   const m1EmaFast = computeEma(m1Closes.slice(-20), 5);
   const m1EmaSlow = computeEma(m1Closes.slice(-20), 13);
-  const m1Last = m1[m1.length - 1];
   const m5Last = m5[m5.length - 1];
-  const m5SlopeOk = executionMode === "hft_tick"
-    ? true
-    : signal.side === "BUY"
-      ? m5EmaNow > m5EmaPrevious
-      : m5EmaNow < m5EmaPrevious;
   const lowerTimeframesAgree = signal.side === "BUY"
-    ? m5Last.close > m5EmaNow && m5SlopeOk && m1EmaFast > m1EmaSlow && m1Last.close > m1EmaFast && m1Last.close > m1Last.open
-    : m5Last.close < m5EmaNow && m5SlopeOk && m1EmaFast < m1EmaSlow && m1Last.close < m1EmaFast && m1Last.close < m1Last.open;
+    ? m5Last.close > m5EmaNow && m5EmaNow > m5EmaPrevious && m1EmaFast > m1EmaSlow && m1Last.close > m1EmaFast && m1Last.close > m1Last.open
+    : m5Last.close < m5EmaNow && m5EmaNow < m5EmaPrevious && m1EmaFast < m1EmaSlow && m1Last.close < m1EmaFast && m1Last.close < m1Last.open;
   return lowerTimeframesAgree ? null : "M5 trend and M1 closed-candle confirmation do not align with the M15 direction.";
 }
 
