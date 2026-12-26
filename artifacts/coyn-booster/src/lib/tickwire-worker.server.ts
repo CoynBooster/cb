@@ -1363,14 +1363,16 @@ async function runSingleTickwireCycle(
       : best.bid
     : latestBar.close;
   const minSlDist = minimumStopDistance(spreadPrice, atr, spec);
-  const zoneBuffer = Math.max(spreadPrice * 2, atr * 0.4, spec.point * 120);
-  let slDist = minSlDist;
+  const m5Atr = best.m5Candles.length >= 14 ? Math.max(computeAtr(best.m5Candles, 14), atr * 1.5) : atr * 2.2;
+  const structuralMinSl = Math.max(minSlDist, m5Atr * 1.35);
+  const zoneBuffer = Math.max(spreadPrice * 2, m5Atr * 0.35, spec.point * 120);
+  let slDist = structuralMinSl;
   if (zoneInvalidationPrice !== null && Number.isFinite(zoneInvalidationPrice)) {
     const rawZoneDist =
       signal.side === "BUY"
         ? entryPrice - (zoneInvalidationPrice - zoneBuffer)
         : zoneInvalidationPrice + zoneBuffer - entryPrice;
-    if (rawZoneDist > minSlDist && rawZoneDist < atr * 8) {
+    if (rawZoneDist > structuralMinSl && rawZoneDist < m5Atr * 4.5) {
       slDist = rawZoneDist;
     }
   }

@@ -124,6 +124,28 @@ test("HTF-aligned bullish trend at H4 demand fires BUY on M1 confirmation even a
   };
   const res = evaluatePlaybookCouncil({ m1Candles: m1, m5Candles: m5, m15Candles: m15, topDown: td, executionMode: "standard_scalping" });
   assert.equal(res.decision?.side, "BUY");
+  assert.ok(res.council.votes.some((v) => v.id === "IFVG"), "IFVG vote must be registered");
+  assert.ok(res.council.votes.some((v) => v.id === "TRENDLINE_BR"), "Trendline Break & Retest vote must be registered");
 });
+
+test("Bullish IFVG triggers +1 when a prior bearish FVG is broken upward and retested as support", () => {
+  const m5 = Array.from({ length: 20 }, (_, i) => ({
+    time: i * 300, open: 100, high: 101, low: 99, close: 100,
+  }));
+  // Create bearish FVG at indices 8,9,10: c10.high (96) < c8.low (99)
+  m5[8] = { time: 8 * 300, open: 100, high: 101, low: 99, close: 99.5 };
+  m5[9] = { time: 9 * 300, open: 99.5, high: 99.5, low: 95, close: 95.5 };
+  m5[10] = { time: 10 * 300, open: 95.5, high: 96, low: 94, close: 94.5 };
+  // Disrespect / break upward above c8.low (99) at index 14
+  m5[14] = { time: 14 * 300, open: 96, high: 102, low: 96, close: 101.5 };
+  // M1 retests the inverted FVG zone (~99) from above and closes bullish
+  const m1 = Array.from({ length: 19 }, (_, i) => ({
+    time: i * 60, open: 101, high: 101.5, low: 100.5, close: 101,
+  }));
+  m1.push({ time: 19 * 60, open: 99.2, high: 100.8, low: 98.8, close: 100.5 });
+  const res = evaluatePlaybookCouncil({ m1Candles: m1, m5Candles: m5, m15Candles: m5, executionMode: "hft_tick" });
+  assert.equal(res.council.votes.find((v) => v.id === "IFVG")?.vote, 1);
+});
+
 
 
