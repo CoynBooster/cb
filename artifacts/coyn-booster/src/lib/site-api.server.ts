@@ -328,9 +328,7 @@ export async function siteApi(request: Request): Promise<Response> {
             : Promise.resolve(null),
         ]);
         const config = getTickwireExecutionConfigStatus(twEnv, session);
-        if (session.running && config.autonomousExecutionReady) {
-          ensureTickwireWorkerLoop(database(), process.env);
-        }
+        // Never auto-start the worker loop from a read-only GET; only explicit Start activates trading.
         // Entries come from the bot log; wins and losses only from the broker's closed-trade history.
         let buys = 0;
         let sells = 0;
@@ -1157,12 +1155,28 @@ if (
         startTickwireStreamSupervisor();
         const env = await selectedTickwireEnv();
         const session = await getTickwireSession(database(), "boot", env);
-        const cfg = getTickwireExecutionConfigStatus(env, session);
-        if (session.running && cfg.autonomousExecutionReady) {
-          ensureTickwireWorkerLoop(database(), process.env);
+        if (session.running) {
+          await updateTickwireSession(
+            database(),
+            "boot",
+            () => ({
+              running: false,
+              lastReason: "Bot disarmed automatically after server restart. Tap Start Bot when ready.",
+            }),
+            env,
+          );
+          await recordTickwireEvent(
+            database(),
+            null,
+            "boot",
+            "WORKER_STOPPED",
+            "Bot disarmed automatically on server restart so it never auto-starts without manual Start.",
+            undefined,
+            env,
+          ).catch(() => {});
         }
       } catch {
-        // Non-fatal: owner GET or Start will still resume cleanly
+        // Non-fatal: owner can still start manually when ready
       }
     })();
   }, 4_000);

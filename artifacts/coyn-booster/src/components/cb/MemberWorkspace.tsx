@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
+import { BrokerLogo } from "./BrokerLogo";
 import { CBMark } from "./shared";
 import { RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
@@ -238,8 +239,7 @@ function resolveCurrencyTarget(currency: string | null | undefined, targets: Rec
   return Math.round(usdBase * rate * 100) / 100;
 }
 function currencyBadge(code?: string | null): string {
-  const c = (code || "USD").trim().toUpperCase();
-  return `${CURRENCY_FLAGS[c] || "🌐"} ${c}`;
+  return (code || "USD").trim().toUpperCase();
 }
 
 const navItems = [
@@ -385,7 +385,7 @@ export function MemberWorkspace({
   const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; maxVolume: number; volumeStep: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
   const [pairDraftLot, setPairDraftLot] = useState<string>("");
-  const [pairDraftAuto, setPairDraftAuto] = useState(false);
+  const [pairDraftAuto, setPairDraftAuto] = useState(true);
   const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number | null; volumeStep: number | null; loading: boolean; error?: string } | null>(null);
   const [accountNickname, setAccountNickname] = useState<string>(() => {
     try {
@@ -1206,22 +1206,16 @@ export function MemberWorkspace({
                 {!ownerUsesTickwire && (w || account.accountNumber) && !switchingAccount && (
                   <section aria-label="Trading account summary" className="mt-4 space-y-3">
                     {/* Combined Broker + Server Identity Block */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-gradient-to-b from-[#160b0f] via-[#0f0d12] to-[#0a0a0e] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
-                            activeBrokerEntry?.accentBg || "bg-red-600/25 text-red-200"
-                          }`}
-                        >
-                          {activeBrokerEntry?.badge || broker.slice(0, 2).toUpperCase()}
-                        </span>
+                        <BrokerLogo broker={broker} server={w?.server || account.server} size="lg" />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <strong className="text-sm font-bold text-white">{broker}</strong>
+                            <strong className="text-sm font-extrabold tracking-tight text-white">{broker}</strong>
                             <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-bold text-zinc-200">
                               {currencyBadge(displayedSnapshot?.currency)}
                             </span>
-                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
                               {isRealServer ? "Real" : "Demo"}
                             </span>
                           </div>
@@ -1244,14 +1238,14 @@ export function MemberWorkspace({
                     </div>
 
                     {/* Account Name & Masked Login with Eye Toggle */}
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/45 px-4 py-3">
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/50 px-4 py-3">
                       <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Account Name</p>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">Account Name</p>
                         <p className="truncate text-sm font-bold text-white">
                           {accountNickname.trim() || user.displayName || "Trading Account"}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/60 px-2.5 py-1">
                         <span className="font-mono text-sm font-semibold text-zinc-200">
                           {showAccountNumber ? fullAccountNumber || "—" : `••••${fullAccountNumber.slice(-4)}`}
                         </span>
@@ -1259,7 +1253,7 @@ export function MemberWorkspace({
                           type="button"
                           aria-label={showAccountNumber ? "Hide account number" : "Reveal account number"}
                           onClick={() => setShowAccountNumber((v) => !v)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-red-500/50 hover:text-white"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
                         >
                           {showAccountNumber ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -1267,16 +1261,16 @@ export function MemberWorkspace({
                     </div>
 
                     {/* Compact 2x2 Key Metrics Grid + Free Margin */}
-                    <dl className="grid grid-cols-2 gap-3">
+                    <dl className="grid grid-cols-2 gap-2.5">
                       {[
                         ['Balance', money(displayedSnapshot?.balance ?? null)],
                         ['Equity', money(displayedSnapshot?.equity ?? null)],
                         ['Floating P&L', money(displayedSnapshot?.floatingProfit ?? null)],
                         ['Open trades', displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'],
                       ].map(([label, value]) => (
-                        <div key={label} className="min-w-0 rounded-2xl border border-white/10 bg-[#101014] p-3.5">
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{label}</dt>
-                          <dd className={`mt-1.5 break-words text-base font-bold tabular-nums sm:text-lg ${
+                        <div key={label} className="min-w-0 rounded-2xl border border-white/[0.08] bg-black/60 p-3.5 shadow-inner">
+                          <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">{label}</dt>
+                          <dd className={`mt-1.5 break-words font-mono text-base font-extrabold tabular-nums sm:text-lg ${
                             label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) > 0
                               ? "text-emerald-300"
                               : label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) < 0
@@ -1289,7 +1283,7 @@ export function MemberWorkspace({
                       ))}
                     </dl>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/50 px-4 py-2.5 text-xs">
                       <span className="font-semibold text-zinc-400">Free Margin</span>
                       <strong className="font-mono font-bold tabular-nums text-white">
                         {money(displayedSnapshot?.freeMargin ?? null)}
@@ -1326,15 +1320,13 @@ export function MemberWorkspace({
                                 setServerSearch("");
                                 if (b.servers[0]) setServer(b.servers[0]);
                               }}
-                              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                              className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                                 active
-                                  ? "border-red-500/75 bg-red-600/20 text-white"
+                                  ? "border-red-500/75 bg-red-600/20 text-white shadow-[0_0_18px_-8px_rgba(239,68,68,0.8)]"
                                   : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
                               }`}
                             >
-                              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-black ${b.accentBg}`}>
-                                {b.badge}
-                              </span>
+                              <BrokerLogo broker={b.id} size="sm" />
                               <span>{b.name}</span>
                             </button>
                           );
@@ -1545,26 +1537,58 @@ export function MemberWorkspace({
                   {/* Trading Pairs & Lot Size */}
                   <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-white">Trading Pair &amp; Lot Size</h3>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-white">Trading Pair</h3>
                       <span className="text-[11px] text-zinc-400">
                         {botRunning ? "Locked while running" : "Only broker-supported symbols"}
                       </span>
                     </div>
 
                     {!botRunning && (
-                      <div className="space-y-2.5">
-                        <div className="relative">
-                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-                          <input
-                            list="cb-symbols-datalist"
-                            value={pairDraftSymbol}
-                            onChange={(e) => setPairDraftSymbol(e.target.value)}
-                            onBlur={() => {
-                              if (pairDraftSymbol.trim().length >= 2) void detectBrokerMinLot(pairDraftSymbol);
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                            <input
+                              list="cb-symbols-datalist"
+                              value={pairDraftSymbol}
+                              onChange={(e) => setPairDraftSymbol(e.target.value)}
+                              onBlur={() => {
+                                if (pairDraftSymbol.trim().length >= 2) void detectBrokerMinLot(pairDraftSymbol);
+                              }}
+                              placeholder="Search pair (e.g., XAUUSD, BTCUSD, USTEC)"
+                              className="h-11 w-full rounded-xl border border-white/15 bg-black/75 pl-9 pr-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={
+                              !pairDraftSymbol.trim() ||
+                              (detectedSpec?.symbol === pairDraftSymbol.trim() && detectedSpec.loading)
+                            }
+                            onClick={async () => {
+                              const sym = pairDraftSymbol.trim();
+                              if (!sym) return;
+                              const spec = await detectBrokerMinLot(sym);
+                              if (!spec) return;
+                              const existingAuto = Object.values(pairConfig).length > 0
+                                ? Object.values(pairConfig).every((c) => Boolean(c.auto))
+                                : pairDraftAuto;
+                              const chosen = !existingAuto && pairDraftLot.trim()
+                                ? Number(pairDraftLot)
+                                : normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
+                              const problem = brokerLotProblem(chosen ?? 0, spec.minVolume, spec.maxVolume, spec.volumeStep);
+                              if (chosen === null || problem) {
+                                setWorkerNotice(`${sym} was not added. ${problem ?? "The broker lot step is invalid."}`);
+                                return;
+                              }
+                              persistPairConfig({ ...pairConfig, [sym]: { lot: chosen, orders: 1, enabled: true, ...(existingAuto ? { auto: true } : {}) } });
+                              setPairDraftSymbol("");
+                              setDetectedSpec(null);
                             }}
-                            placeholder="Search pair (e.g., XAUUSD, BTCUSD, USTEC, EURUSD)"
-                            className="h-11 w-full rounded-xl border border-white/15 bg-black/75 pl-9 pr-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
-                          />
+                            className="h-11 shrink-0 rounded-xl border border-red-500/50 bg-red-600/20 px-4 text-xs font-extrabold text-white transition hover:bg-red-600/35 disabled:opacity-40"
+                          >
+                            {detectedSpec?.loading ? "Checking…" : "Add Pair"}
+                          </button>
                         </div>
                         {detectedSpec?.symbol === pairDraftSymbol.trim() && (
                           <p className={`text-[11px] ${detectedSpec.error ? "text-red-300" : "text-emerald-300"}`} role="status">
@@ -1575,149 +1599,39 @@ export function MemberWorkspace({
                                 : `Broker minimum lot detected: ${detectedSpec.minVolume}`}
                           </p>
                         )}
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2.5">
-                          <div>
-                            <p className="text-xs font-bold text-white">Auto Lot</p>
-                            <p className="text-[11px] text-zinc-400">
-                              {pairDraftAuto
-                                ? "Risk-based sizing from equity, free margin and stop distance"
-                                : "Manual lot size (still capped by risk & margin limits)"}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={pairDraftAuto}
-                            onClick={() => setPairDraftAuto((v) => !v)}
-                            className={`min-h-[34px] rounded-full border px-3 text-xs font-extrabold transition ${
-                              pairDraftAuto
-                                ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
-                                : "border-white/15 bg-white/[0.05] text-zinc-300"
-                            }`}
-                          >
-                            {pairDraftAuto ? "ON" : "OFF"}
-                          </button>
-                        </div>
-                        {!pairDraftAuto && (
-                          <label className="grid gap-1 text-[11px] font-semibold text-zinc-300">
-                            Manual Lot Size (leave empty for broker minimum)
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={pairDraftLot}
-                              onChange={(e) => setPairDraftLot(e.target.value)}
-                              placeholder="e.g. 0.01"
-                              className="h-10 w-full rounded-xl border border-white/15 bg-black/75 px-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
-                            />
-                          </label>
-                        )}
-                        <button
-                          type="button"
-                          disabled={
-                            !pairDraftSymbol.trim() ||
-                            (detectedSpec?.symbol === pairDraftSymbol.trim() && detectedSpec.loading)
-                          }
-                          onClick={async () => {
-                            const sym = pairDraftSymbol.trim();
-                            if (!sym) return;
-                            const spec = await detectBrokerMinLot(sym);
-                            if (!spec) return;
-                            const chosen = !pairDraftAuto && pairDraftLot.trim()
-                              ? Number(pairDraftLot)
-                              : normalizeBrokerMinimumLot(spec.minVolume, spec.volumeStep);
-                            const problem = brokerLotProblem(chosen ?? 0, spec.minVolume, spec.maxVolume, spec.volumeStep);
-                            if (chosen === null || problem) {
-                              setWorkerNotice(`${sym} was not added. ${problem ?? "The broker lot step is invalid."}`);
-                              return;
-                            }
-                            persistPairConfig({ ...pairConfig, [sym]: { lot: chosen, orders: 1, enabled: true, ...(pairDraftAuto ? { auto: true } : {}) } });
-                            setPairDraftLot("");
-                            setPairDraftSymbol("");
-                            setDetectedSpec(null);
-                          }}
-                          className="h-10 w-full rounded-xl border border-white/15 bg-white/[0.06] text-xs font-bold text-white transition hover:border-red-500/60 hover:bg-red-600/20 disabled:opacity-40"
-                        >
-                          {detectedSpec?.loading ? "Checking broker minimum…" : "Add Trading Pair"}
-                        </button>
                       </div>
                     )}
 
-                    {/* Active Pairs List */}
-                    <div className="space-y-2 pt-1">
+                    {/* Active Pairs List (clean chips, no duplicate Auto Lot buttons) */}
+                    <div className="space-y-1.5 pt-0.5">
                       {Object.entries(pairConfig).map(([pairName, cfg]) => (
                         <div
                           key={pairName}
-                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
                             cfg.enabled ? "border-white/10 bg-black/70" : "border-white/5 bg-black/35 opacity-60"
                           }`}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2.5">
                             <span className={`h-2 w-2 rounded-full ${cfg.enabled ? "bg-emerald-400" : "bg-zinc-600"}`} aria-hidden="true" />
-                            <span className="text-xs font-extrabold text-white">{pairName}</span>
-                            <span className="text-[10px] text-zinc-400">
-                              {!cfg.enabled
-                                ? "Paused"
-                                : pairSpecs[pairName]?.minVolume
-                                  ? `Min ${pairSpecs[pairName].minVolume}`
-                                  : "Broker checked"}
+                            <span className="text-xs font-extrabold tracking-wide text-white">{pairName}</span>
+                            <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                              {pairSpecs[pairName]?.minVolume ? `Min ${pairSpecs[pairName].minVolume}` : "Broker verified"}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2">
+                          {!botRunning && (
                             <button
                               type="button"
-                              aria-pressed={Boolean(cfg.auto)}
-                              aria-label={`Auto lot for ${pairName}`}
-                              disabled={botRunning}
-                              onClick={() => persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, auto: !cfg.auto } })}
-                              className={`h-8 rounded-lg border px-2.5 text-[10px] font-bold disabled:opacity-55 ${
-                                cfg.auto
-                                  ? "border-emerald-500/60 bg-emerald-600/25 text-emerald-200"
-                                  : "border-white/15 bg-black/80 text-zinc-300"
-                              }`}
-                            >
-                              Auto Lot {cfg.auto ? "ON" : "OFF"}
-                            </button>
-                            <input
-                              hidden={Boolean(cfg.auto)}
-                              key={`${pairName}-${cfg.lot}`}
-                              type="number"
-                              min="0"
-                              step="any"
-                              aria-label={`Lot size for ${pairName}`}
-                              defaultValue={cfg.lot}
-                              disabled={botRunning}
-                              onBlur={(e) => {
-                                const next = Number(e.target.value);
-                                if (next === cfg.lot) return;
-                                const spec = pairSpecs[pairName];
-                                const problem = spec
-                                  ? brokerLotProblem(next, spec.minVolume, spec.maxVolume, spec.volumeStep)
-                                  : next > 0 ? null : "Enter a lot above zero.";
-                                if (problem) {
-                                  setWorkerNotice(`${pairName}: ${problem}`);
-                                  e.target.value = String(cfg.lot);
-                                  return;
-                                }
-                                persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: next } });
+                              aria-label={`Remove ${pairName}`}
+                              onClick={() => {
+                                const next = { ...pairConfig };
+                                delete next[pairName];
+                                persistPairConfig(next);
                               }}
-                              className="h-8 w-20 rounded-lg border border-white/15 bg-black/80 px-2 text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-55"
-                            />
-                            {!botRunning && (
-                              <button
-                                type="button"
-                                aria-label={`Remove ${pairName}`}
-                                onClick={() => {
-                                  const next = { ...pairConfig };
-                                  delete next[pairName];
-                                  persistPairConfig(next);
-                                }}
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-red-400 hover:bg-red-950/40 hover:text-red-300"
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold text-red-400 hover:bg-red-950/40 hover:text-red-300"
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1728,6 +1642,86 @@ export function MemberWorkspace({
                       ))}
                     </datalist>
                   </div>
+
+                  {/* SINGLE UNIFIED LOT SIZE CARD (ONE Auto Lot ON/OFF Switch — zero duplicates) */}
+                  {(() => {
+                    const pairEntries = Object.entries(pairConfig);
+                    const allAutoOn = pairEntries.length > 0 ? pairEntries.every(([, c]) => Boolean(c.auto)) : pairDraftAuto;
+                    const toggleAllAuto = () => {
+                      const nextAuto = !allAutoOn;
+                      setPairDraftAuto(nextAuto);
+                      if (pairEntries.length > 0) {
+                        const updated: typeof pairConfig = {};
+                        for (const [name, cfg] of pairEntries) {
+                          updated[name] = { ...cfg, auto: nextAuto };
+                        }
+                        persistPairConfig(updated);
+                      }
+                    };
+                    return (
+                      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-white">Lot Size · Auto Lot</h3>
+                            <p className="mt-0.5 text-[11px] text-zinc-400">
+                              {allAutoOn
+                                ? "Risk-based sizing from balance, equity, free margin & stop distance"
+                                : "Manual lot size (protected by broker & account risk limits)"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={allAutoOn}
+                            aria-label="Toggle Auto Lot"
+                            disabled={botRunning}
+                            onClick={toggleAllAuto}
+                            className={`min-h-[36px] shrink-0 rounded-full border px-4 text-xs font-extrabold tracking-wider transition disabled:opacity-55 ${
+                              allAutoOn
+                                ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_-6px_rgba(16,185,129,0.7)]"
+                                : "border-white/15 bg-black/70 text-zinc-300 hover:border-red-500/50"
+                            }`}
+                          >
+                            {allAutoOn ? "ON" : "OFF"}
+                          </button>
+                        </div>
+
+                        {!allAutoOn && pairEntries.length > 0 && (
+                          <div className="grid gap-2.5 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
+                            {pairEntries.map(([pairName, cfg]) => (
+                              <label key={pairName} className="grid gap-1 text-[11px] font-semibold text-zinc-300">
+                                <span>Manual Lot ({pairName})</span>
+                                <input
+                                  key={`${pairName}-${cfg.lot}`}
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  aria-label={`Lot size for ${pairName}`}
+                                  defaultValue={cfg.lot}
+                                  disabled={botRunning}
+                                  onBlur={(e) => {
+                                    const next = Number(e.target.value);
+                                    if (next === cfg.lot) return;
+                                    const spec = pairSpecs[pairName];
+                                    const problem = spec
+                                      ? brokerLotProblem(next, spec.minVolume, spec.maxVolume, spec.volumeStep)
+                                      : next > 0 ? null : "Enter a lot above zero.";
+                                    if (problem) {
+                                      setWorkerNotice(`${pairName}: ${problem}`);
+                                      e.target.value = String(cfg.lot);
+                                      return;
+                                    }
+                                    persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: next, auto: false } });
+                                  }}
+                                  className="h-10 w-full rounded-xl border border-white/15 bg-black/80 px-3 font-mono text-sm font-bold text-white outline-none focus:border-red-500 disabled:opacity-55"
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Risk Preview Strip */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/50 px-4 py-3 text-xs">
@@ -1758,6 +1752,15 @@ export function MemberWorkspace({
                             } as Record<string, string>)[report?.trailStatus ?? ""] ?? "Standby"}
                     </span>
                   </div>
+
+                  {ownerAccess && tickwireEngine?.session?.lastReason && /safety limit|risk budget|Auto Lot/i.test(tickwireEngine.session.lastReason) && (
+                    <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-100">
+                      <p className="font-bold text-amber-200">Lot size above safety limit</p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-100/90">
+                        {tickwireEngine.session.lastReason}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Profit Target */}
                   <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">

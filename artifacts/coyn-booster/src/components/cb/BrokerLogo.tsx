@@ -1,0 +1,108 @@
+/**
+ * Crisp inline SVG broker logos so broker branding renders reliably offline/online
+ * without external image failures or broken hotlinks.
+ */
+type BrokerMeta = {
+  id: string;
+  label: string;
+  bg: string;
+  fg: string;
+  ring: string;
+  short: string;
+};
+
+const BROKERS: Record<string, BrokerMeta> = {
+  exness: { id: "exness", label: "EXNESS", bg: "#ffcf01", fg: "#09090b", ring: "rgba(255,207,1,0.45)", short: "EX" },
+  weltrade: { id: "weltrade", label: "WELTRADE", bg: "#10b981", fg: "#052e16", ring: "rgba(16,185,129,0.4)", short: "WT" },
+  deriv: { id: "deriv", label: "DERIV", bg: "#ff444f", fg: "#ffffff", ring: "rgba(255,68,79,0.45)", short: "DV" },
+  xm: { id: "xm", label: "XM GLOBAL", bg: "#dc2626", fg: "#ffffff", ring: "rgba(220,38,38,0.45)", short: "XM" },
+  icmarkets: { id: "icmarkets", label: "IC MARKETS", bg: "#22c55e", fg: "#052e16", ring: "rgba(34,197,94,0.4)", short: "IC" },
+  pepperstone: { id: "pepperstone", label: "PEPPERSTONE", bg: "#ea580c", fg: "#ffffff", ring: "rgba(234,88,12,0.45)", short: "PS" },
+  justmarkets: { id: "justmarkets", label: "JUSTMARKETS", bg: "#2563eb", fg: "#ffffff", ring: "rgba(37,99,235,0.45)", short: "JM" },
+  ftmo: { id: "ftmo", label: "FTMO", bg: "#f4f4f5", fg: "#09090b", ring: "rgba(244,244,245,0.35)", short: "FT" },
+  fundednext: { id: "fundednext", label: "FUNDEDNEXT", bg: "#7c3aed", fg: "#ffffff", ring: "rgba(124,58,237,0.45)", short: "FN" },
+  fundingpips: { id: "fundingpips", label: "FUNDING PIPS", bg: "#0284c7", fg: "#ffffff", ring: "rgba(2,132,199,0.45)", short: "FP" },
+  the5ers: { id: "the5ers", label: "THE5ERS", bg: "#d97706", fg: "#ffffff", ring: "rgba(217,119,6,0.45)", short: "5%" },
+  alphacapital: { id: "alphacapital", label: "ALPHA CAPITAL", bg: "#0d9488", fg: "#ffffff", ring: "rgba(13,148,136,0.45)", short: "AC" },
+};
+
+export function detectBrokerId(nameOrServer?: string | null): string {
+  const value = (nameOrServer || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (value.includes("exness")) return "exness";
+  if (value.includes("weltrade")) return "weltrade";
+  if (value.includes("deriv")) return "deriv";
+  if (value.includes("xmglobal") || value.startsWith("xm")) return "xm";
+  if (value.includes("icmarkets")) return "icmarkets";
+  if (value.includes("pepperstone")) return "pepperstone";
+  if (value.includes("justmarkets")) return "justmarkets";
+  if (value.includes("ftmo")) return "ftmo";
+  if (value.includes("fundednext")) return "fundednext";
+  if (value.includes("fundingpips")) return "fundingpips";
+  if (value.includes("5ers")) return "the5ers";
+  if (value.includes("alphacapital")) return "alphacapital";
+  return "exness";
+}
+
+export function BrokerLogo({
+  broker,
+  server,
+  size = "md",
+  showWordmark = false,
+}: {
+  broker?: string | null;
+  server?: string | null;
+  size?: "sm" | "md" | "lg";
+  showWordmark?: boolean;
+}) {
+  const key = detectBrokerId(`${broker ?? ""} ${server ?? ""}`);
+  const meta = BROKERS[key] ?? BROKERS.exness;
+  const px = size === "sm" ? 22 : size === "lg" ? 42 : 34;
+
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <svg
+        width={px}
+        height={px}
+        viewBox="0 0 40 40"
+        fill="none"
+        role="img"
+        aria-label={`${meta.label} logo`}
+        className="shrink-0 rounded-xl shadow-[0_6px_18px_-6px_rgba(0,0,0,0.8)]"
+        style={{ boxShadow: `0 0 0 1px ${meta.ring}, 0 6px 18px -6px rgba(0,0,0,0.85)` }}
+      >
+        <rect width="40" height="40" rx="10" fill={meta.bg} />
+        {meta.id === "exness" ? (
+          <>
+            {/* Signature Exness geometric "ex" mark */}
+            <path
+              d="M9 20.2C9 15.8 12.1 13 16.4 13C20.5 13 23.1 15.7 23.1 20.1V21.2H12.7C13 23.3 14.5 24.5 16.7 24.5C18.3 24.5 19.6 23.9 20.5 22.9L22.6 24.9C21.2 26.5 19.1 27.4 16.5 27.4C11.9 27.4 9 24.5 9 20.2ZM19.5 18.8C19.3 16.9 18.1 15.8 16.3 15.8C14.5 15.8 13.1 16.9 12.8 18.8H19.5Z"
+              fill={meta.fg}
+            />
+            <path
+              d="M24.2 13.4H28L29.6 17.5L31.2 13.4H34.9L31.6 20.1L35.2 27H31.3L29.5 22.7L27.7 27H23.9L27.5 20.1L24.2 13.4Z"
+              fill={meta.fg}
+            />
+          </>
+        ) : (
+          <text
+            x="20"
+            y="25"
+            textAnchor="middle"
+            fill={meta.fg}
+            fontFamily="Inter, system-ui, sans-serif"
+            fontWeight="900"
+            fontSize="14"
+            letterSpacing="-0.03em"
+          >
+            {meta.short}
+          </text>
+        )}
+      </svg>
+      {showWordmark && (
+        <span className="font-display text-xs font-black tracking-[0.14em] text-amber-300">
+          {meta.label}
+        </span>
+      )}
+    </span>
+  );
+}
