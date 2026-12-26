@@ -545,14 +545,15 @@ export async function siteApi(request: Request): Promise<Response> {
               errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
             }, 409);
           }
+          const safeOrders = Math.max(1, Math.min(5, Math.floor(Number(entry.orders) || 1)));
           if (entry.auto) {
             // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
-            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: 1, enabled: true, auto: true };
+            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: safeOrders, enabled: true, auto: true };
             continue;
           }
           const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
           if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
-          verifiedPairConfig[sym] = { lot: entry.lot, orders: 1, enabled: true };
+          verifiedPairConfig[sym] = { lot: entry.lot, orders: safeOrders, enabled: true };
         }
         const pairConfig = verifiedPairConfig;
         const pairLots = Object.fromEntries(
