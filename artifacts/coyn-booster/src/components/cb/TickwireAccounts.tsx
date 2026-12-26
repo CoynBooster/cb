@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Wallet } from "lucide-react";
 import { EXNESS_MT5_REFERENCE_SERVERS } from "../../lib/exness-servers";
-import { BrokerLogo } from "./BrokerLogo";
+import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
 import { memberFetch } from "./SiteAuth";
 
 type Account = {
@@ -54,7 +54,21 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 const money = (value: number | null, currency: string | null) =>
   value === null ? "—" : `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency ?? ""}`.trim();
 
-export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: string; showDiagnostics?: boolean }) {
+export function TickwireAccounts({
+  userId,
+  showDiagnostics = false,
+  user,
+  liveBalance = null,
+  liveEquity = null,
+  liveFreeMargin = null,
+}: {
+  userId: string;
+  showDiagnostics?: boolean;
+  user?: { displayName: string; email: string } | null;
+  liveBalance?: number | null;
+  liveEquity?: number | null;
+  liveFreeMargin?: number | null;
+}) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [stream, setStream] = useState<Stream | null>(null);
@@ -97,7 +111,7 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
       if (!stopped) timer = window.setTimeout(poll, 3000);
     };
     void poll();
-    const refresh = window.setInterval(() => void loadAccounts(), 30_000);
+    const refresh = window.setInterval(() => void loadAccounts(), 4_000);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
@@ -139,13 +153,13 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
 
   async function add(event: React.FormEvent) {
     event.preventDefault();
-    if (!window.confirm("Add this account to Tickwire? Tickwire may charge for each hosted account.")) return;
+    if (!window.confirm("Connect this MT5 trading account to Coyn Booster?")) return;
     setBusy(true);
     setNotice("");
     try {
       await api("accounts", { login: form.login.trim(), password: form.password, server: form.server.trim() });
       setForm({ login: "", password: "", server: "" });
-      setNotice("Account added. Connecting can take a few minutes; then press Select.");
+      setNotice("Account added. Connecting can take a moment; then press Select.");
       await loadAccounts();
     } catch (error) {
       setNotice((error as Error).message);
@@ -173,12 +187,14 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
       {accounts === null ? (
         <p className="text-xs text-zinc-400">Loading accounts…</p>
       ) : accounts.length === 0 ? (
-        <p className="text-xs text-zinc-400">No Tickwire accounts yet. Add one below.</p>
+        <p className="text-xs text-zinc-400">No trading accounts connected yet. Add one below.</p>
       ) : (
         <ul className="space-y-3">
           {accounts.map((a) => {
             const revealed = Boolean(revealedIds[a.id]);
-            const floatingPnl = a.equity !== null && a.balance !== null ? a.equity - a.balance : null;
+            const displayBalance = a.selected && liveBalance !== null ? liveBalance : a.balance;
+            const displayEquity = a.selected && liveEquity !== null ? liveEquity : a.equity;
+            const floatingPnl = displayEquity !== null && displayBalance !== null ? displayEquity - displayBalance : null;
             return (
               <li
                 key={a.id}
@@ -188,7 +204,7 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                     : "border-white/10 bg-black/45"
                 }`}
               >
-                {/* Combined Broker Logo + Server Identity Block */}
+                {/* Combined Broker Logo + Server + Holder Identity Block */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <BrokerLogo broker={a.name} server={a.server} size="lg" />
@@ -200,6 +216,12 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                         </span>
                       </div>
                       <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
+                      {a.selected && user && (
+                        <p className="mt-0.5 truncate text-[11px] text-zinc-300">
+                          <span className="font-semibold text-white">{user.displayName}</span>
+                          {user.email ? <span className="text-zinc-500"> · {user.email}</span> : null}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/55 px-2.5 py-1.5">
@@ -220,23 +242,27 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                 {a.selected && (
                   <dl className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-4 text-xs">
                     <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
-                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Balance</dt>
-                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(a.balance, a.currency)}</dd>
+                      <dt className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                        <span>Balance</span>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/70 px-1.5 py-0.5">
+                          <CurrencyBadgeIcon currency={a.currency} size={15} />
+                          <Wallet className="h-3 w-3 text-emerald-400" />
+                        </span>
+                      </dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(displayBalance, a.currency)}</dd>
                     </div>
                     <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
                       <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Equity</dt>
-                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(a.equity, a.currency)}</dd>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(displayEquity, a.currency)}</dd>
+                    </div>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Free Margin</dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(liveFreeMargin, a.currency)}</dd>
                     </div>
                     <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
                       <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Floating P&amp;L</dt>
                       <dd className={`mt-1.5 font-mono text-base font-extrabold tabular-nums ${floatingPnl !== null && floatingPnl > 0 ? "text-emerald-300" : floatingPnl !== null && floatingPnl < 0 ? "text-red-300" : "text-white"}`}>
                         {floatingPnl !== null ? `${floatingPnl >= 0 ? "+" : ""}${money(floatingPnl, a.currency)}` : "—"}
-                      </dd>
-                    </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
-                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Open Trades</dt>
-                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">
-                        {stream?.status === "connected" ? String(stream.openPositions ?? 0) : "—"}
                       </dd>
                     </div>
                   </dl>
@@ -309,7 +335,7 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
             <datalist id="cb-mt5-servers">
               {EXNESS_MT5_REFERENCE_SERVERS.map((server) => <option key={server} value={server} />)}
             </datalist>
-            <p className="text-[11px] text-zinc-400">The password goes to Tickwire only. Coyn Booster does not save it. A new demo account needs the 1-trade test in Admin before the bot can start on it.</p>
+            <p className="text-[11px] text-zinc-400">Your MT5 password is encrypted in transit to your broker and is never stored by Coyn Booster.</p>
             <button type="submit" className="cw-primary h-11 w-full rounded-xl text-sm font-bold" disabled={busy}>{busy ? "Working…" : "Add account"}</button>
           </form>
         </details>

@@ -14,15 +14,22 @@ test("client navigation exposes Dashboard, Certificates, Plans, Support, and Acc
   assert.ok(member.includes("Account Nickname"));
   assert.ok(member.includes("Search Server"));
   assert.ok(member.includes("Free Margin"));
-  assert.ok(member.includes("One Coyn Booster bot"));
+  assert.ok(member.includes("active trading pair"));
+  assert.ok(member.includes("Next Scan"));
   assert.ok(!member.includes("showCertGallery"));
+  assert.ok(!member.includes("DEMO ENGINE"));
 });
 
-test("TickwireAccounts hides raw webhook diagnostics on client dashboard by default", () => {
+test("TickwireAccounts hides raw webhook diagnostics and internal backend names on client dashboard by default", () => {
   const tickwire = read("artifacts/coyn-booster/src/components/cb/TickwireAccounts.tsx");
   assert.ok(tickwire.includes("showDiagnostics = false"));
   assert.ok(tickwire.includes("{showDiagnostics && ("));
   assert.ok(tickwire.includes("Reveal account number"));
+  assert.ok(tickwire.includes("CurrencyBadgeIcon"));
+  assert.ok(tickwire.includes("4_000"));
+  assert.ok(!tickwire.includes("Add this account to Tickwire"));
+  assert.ok(!tickwire.includes("No Tickwire accounts yet"));
+  assert.ok(!tickwire.includes("1-trade test in Admin"));
 });
 
 test("Admin Portal separates administration sections and wires clickable AdminHelpTip popovers", () => {
@@ -118,4 +125,23 @@ test("HFT Fast Market mode detects confirmed pullback continuation while still b
     /opposes the M15/,
   );
 });
+
+test("quickScalpProfitTargetUsd scales with lot size, Exness SVG is centered, and RouterLab uses compact candles + 30s timeout", async () => {
+  const { quickScalpProfitTargetUsd } = await import(
+    "../artifacts/coyn-booster/src/lib/tickwire-worker.server"
+  );
+  assert.equal(quickScalpProfitTargetUsd(0.01), 0.8);
+  assert.equal(quickScalpProfitTargetUsd(0.05), 2);
+  assert.equal(quickScalpProfitTargetUsd(0.1), 4);
+  assert.equal(quickScalpProfitTargetUsd(1), 40);
+
+  const logoSrc = read("artifacts/coyn-booster/src/components/cb/BrokerLogo.tsx");
+  assert.ok(logoSrc.includes('translate(-2.1 0)'), "Exness ex mark should be centered");
+  assert.ok(logoSrc.includes("export function CurrencyBadgeIcon"));
+
+  const routerlabSrc = read("artifacts/coyn-booster/src/lib/routerlab-trading.server.ts");
+  assert.ok(routerlabSrc.includes("m1: m1.slice(-20), m5: m5.slice(-25), m15: m15.slice(-12)"));
+  assert.ok(routerlabSrc.includes("positiveInteger(env.AI_TIMEOUT_SECONDS, 30, 45)"));
+});
+
 

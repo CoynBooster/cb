@@ -77,6 +77,31 @@ let loopTimer: ReturnType<typeof setInterval> | null = null;
 let cycleInFlight = false;
 let cycleRunning = false;
 let shutdownHooked = false;
+const verifiedLossTickValueCache = new Map<string, { value: number; atMs: number }>();
+const VERIFIED_TICK_VALUE_TTL_MS = 5 * 60_000;
+
+function readCachedLossTickValue(accountRef: string, symbol: string, nowMs: number): number | null {
+  const entry = verifiedLossTickValueCache.get(`${accountRef}:${symbol}`);
+  if (!entry) return null;
+  if (nowMs - entry.atMs > VERIFIED_TICK_VALUE_TTL_MS || nowMs < entry.atMs - 5_000) return null;
+  return entry.value;
+}
+
+function rememberLossTickValue(accountRef: string, symbol: string, value: number | undefined, nowMs: number): void {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    verifiedLossTickValueCache.set(`${accountRef}:${symbol}`, { value, atMs: nowMs });
+  }
+}
+
+/**
+ * Lot-scaled quick scalp profit capture target in USD for Fast Market Mode (hft_tick).
+ * Scales proportionally with lot size so small lots bank fast ($0.80 at 0.01) and larger lots
+ * capture scaled dollar profits ($4.00 at 0.10, $40.00 at 1.00) without waiting forever for a distant TP.
+ */
+export function quickScalpProfitTargetUsd(volume: number): number {
+  const safeVol = Number.isFinite(volume) && volume > 0 ? volume : 0.01;
+  return Math.max(0.8, Number((safeVol * 40).toFixed(2)));
+}
 
 export function getProcessWorkerId(): string {
   return PROCESS_WORKER_ID;
@@ -870,6 +895,43 @@ async function runSingleTickwireCycle(
     // Default safely when tables are absent in unit tests
   }
 
+  // 3b. Fast Market Mode (hft_tick) lot-scaled profit capture: close winning scalps quickly instead of waiting for distant TP.
+  if (executionMode === "hft_tick" && acct.currency.trim().toUpperCase() === "USD" && reconciled.positions.length > 0) {
+    const closedScalps: string[] = [];
+    for (const pos of reconciled.positions) {
+      const targetUsd = quickScalpProfitTargetUsd(pos.volume);
+      if (pos.profit < targetUsd) continue;
+      const closed = await closeSingleDemoPosition(
+        env,
+        pos.id,
+        `cb-fastscalp-${pos.id}-${Math.floor(nowMs / 10000)}`,
+        fetcher,
+      );
+      if (closed.ok) {
+        const msg = `${pos.symbol} #${pos.id} (${pos.volume} lot) banked +USD ${pos.profit.toFixed(2)} (quick scalp target USD ${targetUsd.toFixed(2)}).`;
+        closedScalps.push(msg);
+        await recordTickwireEvent(pool, null, "worker", "FAST_SCALP_PROFIT_CLOSED", msg, undefined, env);
+      }
+    }
+    if (closedScalps.length > 0) {
+      const summary = `Fast scalp closed ${closedScalps.length} winner(s): ${closedScalps.join(" ")}`;
+      await updateTickwireSession(
+        pool,
+        "worker",
+        () => ({
+          startingBalance,
+          highWaterMark: vaultEval.state.highWaterMarkBalance,
+          protectedProfitFloor: vaultEval.state.protectedProfitFloor,
+          lastCycleAt: new Date(nowMs).toISOString(),
+          lastSignalSummary: summary,
+        }),
+        env,
+      );
+      await acquireOrRenewTickwireLease(pool, workerId, 45_000, summary, env).catch(() => {});
+      return { status: "NO_SIGNAL", summary };
+    }
+  }
+
   // Only scan ENABLED pairs from pairConfig (or pairLots/watchlist fallback)
   const enabledConfigKeys = session.pairConfig
     ? Object.entries(session.pairConfig)
@@ -931,14 +993,24 @@ async function runSingleTickwireCycle(
     const adx = computeTrendStrengthAdxProxy(candles, 14);
     const spreadPrice = priceRes.ok ? priceRes.price.spreadPrice : spec.point * 60;
     const spreadPoints = Math.round(spreadPrice / spec.point);
+    const accountRefKey = tickwireAccountRef(env);
+    if (valuationPriceRes.ok) {
+      rememberLossTickValue(accountRefKey, sym, valuationPriceRes.price.lossTickValue, nowMs);
+    }
+    const freshLossTickValue =
+      valuationPriceRes.ok &&
+      typeof valuationPriceRes.price.lossTickValue === "number" &&
+      Number.isFinite(valuationPriceRes.price.lossTickValue) &&
+      valuationPriceRes.price.lossTickValue > 0
+        ? valuationPriceRes.price.lossTickValue
+        : priceRes.ok
+          ? readCachedLossTickValue(accountRefKey, sym, nowMs)
+          : null;
     const entryPolicyReady =
       acct.currency.trim().toUpperCase() === "USD" &&
       typeof spec.tickSize === "number" && spec.tickSize > 0 &&
       spec.stopsLevelVerified &&
-      valuationPriceRes.ok &&
-      typeof valuationPriceRes.price.lossTickValue === "number" &&
-      Number.isFinite(valuationPriceRes.price.lossTickValue) &&
-      valuationPriceRes.price.lossTickValue > 0;
+      freshLossTickValue !== null;
     const entryPolicyBlock = entryPolicyReady
       ? null
       : acct.currency.trim().toUpperCase() !== "USD"
@@ -998,18 +1070,30 @@ async function runSingleTickwireCycle(
       const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
       const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
       const initialRiskDist = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.5, minBrokerGap * 1.5);
-      const trigger1R = typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4 ? session.trailTrigger1R : 1.0;
-      const trigger2R = typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R ? session.trailTrigger2R : 2.0;
+      const trigger1R =
+        executionMode === "hft_tick"
+          ? 0.45
+          : typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4
+            ? session.trailTrigger1R
+            : 1.0;
+      const trigger2R =
+        executionMode === "hft_tick"
+          ? 0.9
+          : typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R
+            ? session.trailTrigger2R
+            : 2.0;
       const currentR = favorableMove / Math.max(initialRiskDist, 1e-9);
       if (switches.trailing && pos.profit > 0 && favorableMove > minBrokerGap && currentR >= trigger1R) {
         let targetSl: number | null = null;
         let trailLabel = "";
         if (currentR >= trigger2R) {
-          const lock1RPrice = side === "BUY" ? pos.openPrice + initialRiskDist : pos.openPrice - initialRiskDist;
+          const lockFloorDist = executionMode === "hft_tick" ? initialRiskDist * 0.5 : initialRiskDist;
+          const lockFloorPrice = side === "BUY" ? pos.openPrice + lockFloorDist : pos.openPrice - lockFloorDist;
+          const trailAtrMult = executionMode === "hft_tick" ? 0.7 : 1.2;
           const structureTrailPrice =
             side === "BUY"
-              ? Math.max(lock1RPrice, pos.currentPrice - Math.max(atr * 1.2, minBrokerGap))
-              : Math.min(lock1RPrice, pos.currentPrice + Math.max(atr * 1.2, minBrokerGap));
+              ? Math.max(lockFloorPrice, pos.currentPrice - Math.max(atr * trailAtrMult, minBrokerGap))
+              : Math.min(lockFloorPrice, pos.currentPrice + Math.max(atr * trailAtrMult, minBrokerGap));
           targetSl = roundToDigits(
             side === "BUY"
               ? Math.min(pos.currentPrice - minBrokerGap, structureTrailPrice)
@@ -1161,10 +1245,7 @@ async function runSingleTickwireCycle(
         ask: priceRes.ok ? priceRes.price.ask : candles[candles.length - 1].close,
         quoteTimeMs: priceRes.ok ? priceRes.price.timeMs ?? nowMs : nowMs,
         quoteSource: priceRes.ok ? priceRes.source : "REST",
-        lossTickValue:
-          valuationPriceRes.ok && typeof valuationPriceRes.price.lossTickValue === "number"
-            ? valuationPriceRes.price.lossTickValue
-            : null,
+        lossTickValue: freshLossTickValue,
         regime,
         signal,
         zoneInvalidationPrice,
@@ -1272,11 +1353,15 @@ async function runSingleTickwireCycle(
     }
   }
   const rewardMultiple =
-    chosenAdx >= 35 && signal.score >= 88
-      ? 4.0
-      : chosenAdx >= 25 || signal.score >= 84
-        ? 3.0
-        : 2.0;
+    executionMode === "hft_tick"
+      ? chosenAdx >= 30 && signal.score >= 86
+        ? 2.0
+        : 1.5
+      : chosenAdx >= 35 && signal.score >= 88
+        ? 4.0
+        : chosenAdx >= 25 || signal.score >= 84
+          ? 3.0
+          : 2.0;
   const tpDist = slDist * rewardMultiple;
   // Both strategy modes execute immediately at the available market price.
   const orderOpenPrice = entryPrice;
@@ -1893,7 +1978,7 @@ export function ensureTickwireWorkerLoop(
       .finally(() => {
         cycleInFlight = false;
       });
-  }, 10_000);
+  }, 6_000);
   if (typeof loopTimer.unref === "function") {
     loopTimer.unref();
   }

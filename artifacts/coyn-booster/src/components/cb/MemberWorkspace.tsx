@@ -22,10 +22,11 @@ import {
   Search,
   ShieldCheck,
   User,
+  Wallet,
   X,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
-import { BrokerLogo } from "./BrokerLogo";
+import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
 import { CBMark } from "./shared";
 import { RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
@@ -400,8 +401,8 @@ export function MemberWorkspace({
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
-  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(false);
-  const [scanCountdown, setScanCountdown] = useState<number>(10);
+  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
+  const [scanCountdown, setScanCountdown] = useState<number>(6);
   const [tickwireEngine, setTickwireEngine] = useState<{
     config: { autonomousExecutionReady: boolean; accountBindingConfigured?: boolean; blockers?: string[]; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
@@ -592,7 +593,7 @@ export function MemberWorkspace({
       setClock(Date.now());
       setMonotonicNow(performance.now());
       void refreshWorker();
-    }, 5000);
+    }, 4000);
     return () => window.clearInterval(id);
   }, [refreshWorker, refreshBilling]);
 
@@ -636,7 +637,7 @@ export function MemberWorkspace({
         executionMode: data.executionMode === "hft_tick" ? "hft_tick" : "standard",
         certificates: Array.isArray(data.certificates) ? data.certificates : [],
       });
-      setScanCountdown(10);
+      setScanCountdown(6);
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
@@ -700,7 +701,7 @@ export function MemberWorkspace({
   useEffect(() => {
     if (!ownerAccess || preview) return;
     void refreshTickwire();
-    const id = window.setInterval(() => void refreshTickwire(), 10000);
+    const id = window.setInterval(() => void refreshTickwire(), 4000);
     return () => window.clearInterval(id);
   }, [ownerAccess, preview, refreshTickwire]);
 
@@ -960,7 +961,7 @@ export function MemberWorkspace({
         if (v.session) {
           setTickwireEngine((prev) => (prev ? { ...prev, session: v.session } : prev));
         }
-        setWorkerNotice(kind === "session" ? "Bot started on the live Render demo engine." : "Bot stopped.");
+        setWorkerNotice(kind === "session" ? "Bot started. Monitoring active pairs." : "Bot stopped.");
         await refreshTickwire();
         return;
       }
@@ -1003,7 +1004,7 @@ export function MemberWorkspace({
     }
     if (ownerAccess) {
       if (!tickwireReady) {
-        setWorkerNotice(tickwireEngine?.config?.blockers?.[0] || "The demo engine status is still loading.");
+        setWorkerNotice(tickwireEngine?.config?.blockers?.[0] || "Trading status is still loading.");
         return;
       }
       void triggerBot("session");
@@ -1031,11 +1032,11 @@ export function MemberWorkspace({
   const displayedSnapshot = workerOnline ? report?.snapshot : (!w || account.accountNumber === w.account_number) && connected ? account : null;
   useEffect(() => {
     if (!tickwireEngine?.session?.running) {
-      setScanCountdown(10);
+      setScanCountdown(6);
       return;
     }
     const timer = window.setInterval(() => {
-      setScanCountdown((prev) => (prev <= 1 ? 10 : prev - 1));
+      setScanCountdown((prev) => (prev <= 1 ? 6 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
   }, [tickwireEngine?.session?.running]);
@@ -1199,8 +1200,16 @@ export function MemberWorkspace({
                   )}
                 </div>
 
-                {/* Owner Tickwire Account Card */}
-                {ownerAccess && !preview && <TickwireAccounts userId={user.id} />}
+                {/* Connected Broker Account Card */}
+                {ownerAccess && !preview && (
+                  <TickwireAccounts
+                    userId={user.id}
+                    user={user}
+                    liveBalance={displayedSnapshot?.balance ?? null}
+                    liveEquity={displayedSnapshot?.equity ?? null}
+                    liveFreeMargin={displayedSnapshot?.freeMargin ?? null}
+                  />
+                )}
 
                 {/* Member Connected Account Card */}
                 {!ownerUsesTickwire && (w || account.accountNumber) && !switchingAccount && (
@@ -1237,13 +1246,16 @@ export function MemberWorkspace({
                       </button>
                     </div>
 
-                    {/* Account Name & Masked Login with Eye Toggle */}
+                    {/* Account Name, Holder Email & Masked Login with Eye Toggle */}
                     <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/50 px-4 py-3">
                       <div className="min-w-0">
-                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">Account Name</p>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">Account Holder</p>
                         <p className="truncate text-sm font-bold text-white">
                           {accountNickname.trim() || user.displayName || "Trading Account"}
                         </p>
+                        {user.email && (
+                          <p className="truncate text-[11px] text-zinc-400">{user.email}</p>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/60 px-2.5 py-1">
                         <span className="font-mono text-sm font-semibold text-zinc-200">
@@ -1269,7 +1281,15 @@ export function MemberWorkspace({
                         ['Open trades', displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'],
                       ].map(([label, value]) => (
                         <div key={label} className="min-w-0 rounded-2xl border border-white/[0.08] bg-black/60 p-3.5 shadow-inner">
-                          <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">{label}</dt>
+                          <dt className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                            <span>{label}</span>
+                            {label === "Balance" && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/70 px-1.5 py-0.5">
+                                <CurrencyBadgeIcon currency={displayedSnapshot?.currency} size={15} />
+                                <Wallet className="h-3 w-3 text-emerald-400" />
+                              </span>
+                            )}
+                          </dt>
                           <dd className={`mt-1.5 break-words font-mono text-base font-extrabold tabular-nums sm:text-lg ${
                             label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) > 0
                               ? "text-emerald-300"
@@ -1525,21 +1545,69 @@ export function MemberWorkspace({
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-400">
-                          {Object.keys(pairConfig).length} trading pair{Object.keys(pairConfig).length === 1 ? "" : "s"} · One Coyn Booster bot
+                          {Object.keys(pairConfig).length} active trading pair{Object.keys(pairConfig).length === 1 ? "" : "s"}
                         </p>
                       </div>
                     </div>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold text-zinc-300">
-                      {tickwireReady ? "DEMO ENGINE" : ownerAccess ? "DEMO SETUP NEEDED" : "CONNECTED"}
+                      {tickwireReady ? "DEMO READY" : ownerAccess ? "SETUP REQUIRED" : "CONNECTED"}
                     </span>
                   </div>
 
                   {botRunning && (
-                    <div className="flex items-center justify-center">
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-bold tracking-wide text-emerald-200">
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                        Settings Locked While Bot Is Running
-                      </span>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-center">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-bold tracking-wide text-emerald-200">
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                          Settings Locked While Bot Is Running
+                        </span>
+                      </div>
+
+                      {/* Circular Scan Countdown Ring & Real-Time Summary Bar */}
+                      <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-500/25 bg-black/60 p-4 shadow-inner">
+                        <div className="relative flex h-24 w-24 items-center justify-center">
+                          <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+                            <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+                            <circle
+                              cx="48"
+                              cy="48"
+                              r="40"
+                              fill="none"
+                              stroke="#10B981"
+                              strokeWidth="6"
+                              strokeLinecap="round"
+                              strokeDasharray={251.2}
+                              strokeDashoffset={251.2 * (1 - Math.max(0, Math.min(6, scanCountdown)) / 6)}
+                              className="transition-[stroke-dashoffset] duration-700 ease-linear"
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span className="font-mono text-xl font-black tabular-nums text-white">{scanCountdown}s</span>
+                            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-300">Next Scan</span>
+                          </div>
+                        </div>
+
+                        <div className="grid w-full grid-cols-3 gap-2 text-center">
+                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Open Orders</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
+                              {displayedSnapshot ? displayedSnapshot.positions.length : 0}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Wins</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-emerald-300">
+                              {tickwireEngine?.tradeSummary?.wins ?? account.stats.wins}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-2 py-2">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Target</p>
+                            <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
+                              {activeProfitTarget > 0 ? `${activeProfitTarget.toFixed(0)} ${currencyBadge(displayedSnapshot?.currency)}` : "Off"}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -1981,25 +2049,36 @@ export function MemberWorkspace({
                             )}
                           </div>
                         </div>
-                        <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                        <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
                           {(tickwireEngine?.events || []).slice(0, 12).map((ev) => {
-                            const raw = ev.message || "";
+                            const raw = (ev.message || "")
+                              .replace(/\bTickwire\b/gi, "Coyn Booster")
+                              .replace(/\bRouterLab\b/gi, "AI Guard");
+                            const isProfitEvent =
+                              ev.eventType === "FAST_SCALP_PROFIT_CLOSED" ||
+                              ev.eventType === "TRAIL_SL_UPDATED" ||
+                              ev.eventType === "USD_BREAK_EVEN_UPDATED" ||
+                              ev.eventType === "TARGET_HIT";
                             const friendlyTitle =
-                              ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
-                                ? "TRADE EXECUTED"
-                                : ev.eventType === "TRAIL_SL_UPDATED"
-                                  ? "PROFIT PROTECTED"
-                                  : ev.eventType === "MANUAL_PROTECTED"
-                                    ? "ORDER PROTECTED"
-                                    : ev.eventType === "TARGET_HIT"
-                                      ? "PROFIT TARGET HIT"
-                                      : ev.eventType === "AUTO_GUARD_PROTECT"
-                                        ? "AUTO-GUARD SHIELD"
-                                        : ev.eventType === "WORKER_STARTED"
-                                          ? "BOT STARTED"
-                                          : ev.eventType === "WORKER_STOPPED"
-                                            ? "BOT STOPPED"
-                                            : ev.eventType.replaceAll("_", " ");
+                              ev.eventType === "FAST_SCALP_PROFIT_CLOSED"
+                                ? "FAST SCALP PROFIT"
+                                : ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
+                                  ? "TRADE EXECUTED"
+                                  : ev.eventType === "TRAIL_SL_UPDATED"
+                                    ? "PROFIT PROTECTED"
+                                    : ev.eventType === "USD_BREAK_EVEN_UPDATED"
+                                      ? "BREAKEVEN LOCKED"
+                                      : ev.eventType === "MANUAL_PROTECTED"
+                                        ? "ORDER PROTECTED"
+                                        : ev.eventType === "TARGET_HIT"
+                                          ? "PROFIT TARGET HIT"
+                                          : ev.eventType === "AUTO_GUARD_PROTECT"
+                                            ? "AUTO-GUARD SHIELD"
+                                            : ev.eventType === "WORKER_STARTED"
+                                              ? "BOT STARTED"
+                                              : ev.eventType === "WORKER_STOPPED"
+                                                ? "BOT STOPPED"
+                                                : ev.eventType.replaceAll("_", " ");
                             const friendlyMsg =
                               ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
                                 ? raw
@@ -2014,7 +2093,7 @@ export function MemberWorkspace({
                             return (
                               <div key={ev.id} className="rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5">
                                 <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                                  <span className="font-bold text-red-300">{friendlyTitle}</span>
+                                  <span className={`font-bold ${isProfitEvent ? "text-emerald-300" : "text-red-300"}`}>{friendlyTitle}</span>
                                   <span className="font-mono">{new Date(ev.createdAt).toLocaleTimeString()}</span>
                                 </div>
                                 <p className="mt-0.5 text-zinc-200">{friendlyMsg}</p>
