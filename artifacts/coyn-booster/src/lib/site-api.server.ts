@@ -28,6 +28,7 @@ import {
   runBrokerDemoAcceptanceTest,
 } from "./tickwire-execution.server";
 import {
+  acquireOrRenewTickwireLease,
   clearTickwireKillSwitch,
   getTickwireLease,
   getTickwireSession,
@@ -424,13 +425,16 @@ export async function siteApi(request: Request): Promise<Response> {
       if (path === "/api/cb/owner/tickwire-engine/close-all" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
         const flatten = await flattenAllDemoPositions(twEnv, `manual-closeall-${Date.now()}`, fetch, true);
-        const msg = `Close All Trades requested: ${flatten.message}`;
+        const cleanDetail = flatten.ok
+          ? flatten.message
+          : flatten.message.replace(/^Kill switch engaged locally,\s*but\s*/i, "Broker close-all timed out: ");
+        const msg = `Close All Trades: ${cleanDetail}`;
         await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg, undefined, twEnv);
         const saved = await updateTickwireSession(database(), owner, () => ({
           lastSignalSummary: msg,
           lastReason: msg,
         }), twEnv);
-        return json({ ok: flatten.ok, message: flatten.message, session: saved });
+        return json({ ok: flatten.ok, message: cleanDetail, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -615,6 +619,7 @@ export async function siteApi(request: Request): Promise<Response> {
           lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
         }), twEnv);
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
+        await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
         ensureTickwireWorkerLoop(database(), process.env);
         const firstCycle = await runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch((err) => ({
           status: "NO_SIGNAL" as const,
