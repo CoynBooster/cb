@@ -559,9 +559,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                       <AdminHelpTip
                         icon="eye"
                         title="Order Limit"
-                        whatItDoes="Caps how many simultaneous open + pending orders the bot can hold at once."
-                        whatItControls="Maximum open demo positions allowed across symbols (hard ceiling up to 6 in risk mode)."
-                        whenChanged="Increasing allows multiple basket entries; setting to 1 restricts the bot to one trade at a time."
+                        whatItDoes="Caps how many simultaneous open + pending orders the bot can hold at once (up to 200)."
+                        whatItControls="Maximum open demo positions allowed across symbols (up to 200 when Lot size & safety restrictions is OFF, or up to 6 when ON)."
+                        whenChanged="Set up to 50 or 200 for full demo testing; turn Lot size & safety restrictions ON to enforce the 6-position ceiling."
                       />
                     </div>
                     <p className="text-[10px] text-zinc-400">Shared maximum open demo orders.</p>
@@ -588,7 +588,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF removes this Admin cap only. The hard risk-mode open-position ceiling (up to 6) and broker, margin, and stop-loss checks remain.</p>
+                <p className="text-[10px] text-amber-200/80">Supports 1–200 open orders when Lot size &amp; safety restrictions is OFF (OFF = up to 200). Turn Lot size &amp; safety restrictions ON to enforce the 6-position ceiling. Mandatory Stop Loss and broker margin/volume rules always remain.</p>
               </section>
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">

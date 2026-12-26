@@ -19,12 +19,16 @@ import {
   EyeOff,
   LayoutDashboard,
   Menu,
+  Play,
+  Power,
   RefreshCw,
   Search,
   ShieldCheck,
+  Square,
   User,
   Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
@@ -413,7 +417,8 @@ export function MemberWorkspace({
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
   const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
-  const [scanCountdown, setScanCountdown] = useState<number>(6);
+  const [scanCountdown, setScanCountdown] = useState<number>(1);
+  const [scanPulse, setScanPulse] = useState<boolean>(false);
   const [tickwireEngine, setTickwireEngine] = useState<{
     config: { autonomousExecutionReady: boolean; accountBindingConfigured?: boolean; blockers?: string[]; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
@@ -713,9 +718,10 @@ export function MemberWorkspace({
   useEffect(() => {
     if (!ownerAccess || preview) return;
     void refreshTickwire();
-    const id = window.setInterval(() => void refreshTickwire(), 4000);
+    const intervalMs = tickwireEngine?.session?.running ? 2_000 : 4_000;
+    const id = window.setInterval(() => void refreshTickwire(), intervalMs);
     return () => window.clearInterval(id);
-  }, [ownerAccess, preview, refreshTickwire]);
+  }, [ownerAccess, preview, refreshTickwire, tickwireEngine?.session?.running]);
 
   const connected = !preview && account.connected && account.bridgeLive;
   const w = workerState?.worker;
@@ -1050,11 +1056,14 @@ export function MemberWorkspace({
   const displayedSnapshot = workerOnline ? report?.snapshot : (!w || account.accountNumber === w.account_number) && connected ? account : null;
   useEffect(() => {
     if (!tickwireEngine?.session?.running) {
-      setScanCountdown(6);
+      setScanCountdown(1);
+      setScanPulse(false);
       return;
     }
+    setScanCountdown(1);
     const timer = window.setInterval(() => {
-      setScanCountdown((prev) => (prev <= 1 ? 6 : prev - 1));
+      setScanCountdown(1);
+      setScanPulse((prev) => !prev);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [tickwireEngine?.session?.running]);
@@ -1075,15 +1084,25 @@ export function MemberWorkspace({
   const sessionStartBal = typeof tickwireEngine?.session?.startingBalance === "number" && tickwireEngine.session.startingBalance > 0
     ? tickwireEngine.session.startingBalance
     : null;
-  const liveEquityNum = displayedSnapshot && typeof displayedSnapshot.equity === "number" && Number.isFinite(displayedSnapshot.equity)
-    ? displayedSnapshot.equity
+  const liveBalanceNum = displayedSnapshot && typeof displayedSnapshot.balance === "number" && Number.isFinite(displayedSnapshot.balance)
+    ? displayedSnapshot.balance
     : null;
-  const sessionProfitMade =
-    sessionStartBal !== null && liveEquityNum !== null
-      ? Number((liveEquityNum - sessionStartBal).toFixed(2))
-      : displayedSnapshot && typeof displayedSnapshot.floatingProfit === "number" && Number.isFinite(displayedSnapshot.floatingProfit)
-        ? Number(displayedSnapshot.floatingProfit.toFixed(2))
-        : verifiedClosedProfit ?? 0;
+  // Profit Made tracks closed session profit only, floored at 0.00 (if a loss wipes earlier profit, it stays 0.00).
+  const rawClosedSessionProfit =
+    sessionStartBal !== null && liveBalanceNum !== null
+      ? liveBalanceNum - sessionStartBal
+      : verifiedClosedProfit ?? 0;
+  const sessionProfitMade = Math.max(0, Number(rawClosedSessionProfit.toFixed(2)));
+  const topDownTimeframes = useMemo(() => {
+    const summaryText = tickwireEngine?.session?.lastSignalSummary || "";
+    const labels = ["W1", "D1", "H4", "H1", "M30", "M15", "M5", "M1"] as const;
+    return labels.map((tf) => {
+      const m = summaryText.match(new RegExp(`\\b${tf}([↑↓↔])(\\(CHoCH\\))?`));
+      const dir = m ? m[1] : null;
+      const choch = Boolean(m && m[2]);
+      return { tf, dir, choch };
+    });
+  }, [tickwireEngine?.session?.lastSignalSummary]);
   const targetProgressPct = activeProfitTarget > 0 && sessionProfitMade > 0
     ? Math.min(100, Math.round((sessionProfitMade / activeProfitTarget) * 100))
     : 0;
@@ -1260,6 +1279,7 @@ export function MemberWorkspace({
                     liveBalance={displayedSnapshot?.balance ?? null}
                     liveEquity={displayedSnapshot?.equity ?? null}
                     liveFreeMargin={displayedSnapshot?.freeMargin ?? null}
+                    botRunning={botRunning}
                   />
                 )}
 
@@ -1624,7 +1644,7 @@ export function MemberWorkspace({
                             </span>
                           </div>
                           <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-                            {(Object.keys(pairConfig).join(" · ") || symbol)} · M1 / M5 / M15
+                            {(Object.keys(pairConfig).join(" · ") || symbol)} · W1 → M1
                           </span>
                         </div>
 
@@ -1641,8 +1661,8 @@ export function MemberWorkspace({
                                 strokeWidth="6"
                                 strokeLinecap="round"
                                 strokeDasharray={251.2}
-                                strokeDashoffset={251.2 * (1 - Math.max(0, Math.min(6, scanCountdown)) / 6)}
-                                className="transition-[stroke-dashoffset] duration-700 ease-linear"
+                                strokeDashoffset={scanPulse ? 28 : 72}
+                                className="transition-[stroke-dashoffset] duration-700 ease-in-out"
                               />
                             </svg>
                             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -1654,30 +1674,61 @@ export function MemberWorkspace({
                           <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-left">
                             <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start">
                               <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                                Fast Scalp Active
+                                1s Live Scan
                               </span>
                               <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                                Structure &amp; Momentum
+                                Top-Down 8 TF
                               </span>
                               <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                                0.45R Profit Trail
+                                Pulse &amp; Structure
                               </span>
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-emerald-300 transition-[width] duration-700 ease-linear"
-                                style={{ width: `${Math.max(12, Math.round(((6 - Math.max(0, Math.min(6, scanCountdown))) / 6) * 100))}%` }}
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-emerald-300 transition-[width] duration-700 ease-in-out"
+                                style={{ width: scanPulse ? "94%" : "58%" }}
                               />
                             </div>
                             <p className="text-[11px] leading-relaxed text-zinc-300">
-                              {(tickwireEngine?.session?.lastSignalSummary || "Scanning active pairs for confirmed scalping setups...")
+                              {(tickwireEngine?.session?.lastSignalSummary || "Scanning active pairs across W1, D1, H4, H1, M30, M15, M5, and M1...")
                                 .replace(/\bTickwire\b/gi, "Coyn Booster")
                                 .replace(/\bRouterLab\b/gi, "AI Guard")}
                             </p>
                           </div>
                         </div>
 
-                        <div className="mt-4 grid w-full grid-cols-3 gap-2 border-t border-white/[0.07] pt-3 text-center">
+                        {/* Top-Down 8-Timeframe Live Strip */}
+                        <div className="mt-3.5 border-t border-white/[0.07] pt-3">
+                          <div className="mb-1.5 flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                            <span>Top-Down Timeframes</span>
+                            <span className="text-emerald-300/90">Live Structure</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+                            {topDownTimeframes.map(({ tf, dir, choch }) => {
+                              const tone =
+                                dir === "↑"
+                                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                  : dir === "↓"
+                                    ? "border-red-500/40 bg-red-500/10 text-red-300"
+                                    : "border-white/10 bg-black/60 text-zinc-300";
+                              return (
+                                <div
+                                  key={tf}
+                                  className={`flex flex-col items-center justify-center rounded-lg border px-1.5 py-1 text-center ${tone}`}
+                                  title={choch ? `${tf} Change of Character` : `${tf} live scan`}
+                                >
+                                  <span className="font-mono text-[10px] font-extrabold">{tf}</span>
+                                  <span className="font-mono text-[10px] leading-tight">
+                                    {dir ?? "·"}
+                                    {choch ? "⚡" : ""}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="mt-3.5 grid w-full grid-cols-3 gap-2 border-t border-white/[0.07] pt-3 text-center">
                           <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Open Orders</p>
                             <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
@@ -1686,8 +1737,8 @@ export function MemberWorkspace({
                           </div>
                           <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
                             <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Profit Made</p>
-                            <p className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums ${sessionProfitMade > 0 ? "text-emerald-300" : sessionProfitMade < 0 ? "text-red-300" : "text-white"}`}>
-                              {`${sessionProfitMade >= 0 ? "+" : ""}${sessionProfitMade.toFixed(2)} ${currencyBadge(displayedSnapshot?.currency)}`}
+                            <p className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums ${sessionProfitMade > 0 ? "text-emerald-300" : "text-white"}`}>
+                              {`${sessionProfitMade > 0 ? "+" : ""}${sessionProfitMade.toFixed(2)} ${currencyBadge(displayedSnapshot?.currency)}`}
                             </p>
                           </div>
                           <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
@@ -1752,10 +1803,10 @@ export function MemberWorkspace({
                           <select
                             aria-label="Trades to open per setup"
                             value={pairDraftOrders}
-                            onChange={(e) => setPairDraftOrders(Number(e.target.value) || 1)}
+                            onChange={(e) => setPairDraftOrders(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
                             className="h-10 shrink-0 rounded-xl border border-white/15 bg-black/80 px-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
                           >
-                            {[1, 2, 3, 4, 5].map((n) => (
+                            {[1, 2, 3, 5, 10, 20, 30, 50, 100, 200].map((n) => (
                               <option key={n} value={n}>
                                 {n} {n === 1 ? "Trade" : "Trades"}
                               </option>
@@ -1784,7 +1835,7 @@ export function MemberWorkspace({
                                 ...pairConfig,
                                 [sym]: {
                                   lot: chosen,
-                                  orders: Math.max(1, Math.min(5, pairDraftOrders)),
+                                  orders: Math.max(1, Math.min(200, pairDraftOrders)),
                                   enabled: true,
                                   ...(pairDraftAuto ? { auto: true } : {}),
                                 },
@@ -1813,7 +1864,7 @@ export function MemberWorkspace({
                     <div className="space-y-2 pt-0.5">
                       {Object.entries(pairConfig).map(([pairName, cfg]) => {
                         const isAuto = Boolean(cfg.auto);
-                        const pairOrders = Math.max(1, Math.min(5, Number(cfg.orders) || 1));
+                        const pairOrders = Math.max(1, Math.min(200, Number(cfg.orders) || 1));
                         return (
                           <div
                             key={pairName}
@@ -1880,12 +1931,12 @@ export function MemberWorkspace({
                                 onChange={(e) =>
                                   persistPairConfig({
                                     ...pairConfig,
-                                    [pairName]: { ...cfg, orders: Math.max(1, Math.min(5, Number(e.target.value) || 1)) },
+                                    [pairName]: { ...cfg, orders: Math.max(1, Math.min(200, Number(e.target.value) || 1)) },
                                   })
                                 }
                                 className="h-8 rounded-lg border border-white/15 bg-black px-2 text-[11px] font-bold text-zinc-200 outline-none focus:border-red-500 disabled:opacity-55"
                               >
-                                {[1, 2, 3, 4, 5].map((n) => (
+                                {[1, 2, 3, 5, 10, 20, 30, 50, 100, 200].map((n) => (
                                   <option key={n} value={n}>
                                     {n} {n === 1 ? "Trade" : "Trades"}
                                   </option>
@@ -1928,33 +1979,33 @@ export function MemberWorkspace({
                     </div>
                   )}
 
-                  {/* Profit Target */}
-                  <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    {(botRunning || targetLocked) && Number(profitTargetInput) > 0 && (
-                      <div className="flex justify-center">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-bold tracking-wider text-emerald-300">
-                          TARGET LOCKED
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-end gap-2.5">
-                      <label className="grid min-w-[180px] flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
-                        <span>Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          disabled={botRunning || targetLocked}
-                          value={profitTargetInput}
-                          onChange={(e) => {
-                            setProfitTargetInput(e.target.value);
-                            try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
-                          }}
-                          placeholder="Set your goal (0 = off)"
-                          className="h-10 rounded-xl border border-white/15 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-55"
-                        />
-                      </label>
-                      {!botRunning && (
+                  {/* Profit Target — shown before Start; hidden while bot is running since Target is live inside the Scanner */}
+                  {!botRunning && (
+                    <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                      {targetLocked && Number(profitTargetInput) > 0 && (
+                        <div className="flex justify-center">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-bold tracking-wider text-emerald-300">
+                            TARGET LOCKED
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-end gap-2.5">
+                        <label className="grid min-w-[180px] flex-1 gap-1 text-[11px] font-semibold text-zinc-300">
+                          <span>Profit Target ({currencyBadge(displayedSnapshot?.currency)})</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            disabled={targetLocked}
+                            value={profitTargetInput}
+                            onChange={(e) => {
+                              setProfitTargetInput(e.target.value);
+                              try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
+                            }}
+                            placeholder="Set your goal (0 = off)"
+                            className="h-10 rounded-xl border border-white/15 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-55"
+                          />
+                        </label>
                         <button
                           type="button"
                           onClick={() => {
@@ -1977,12 +2028,12 @@ export function MemberWorkspace({
                         >
                           {targetLocked ? "Edit" : "Set & Lock"}
                         </button>
-                      )}
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        When verified closed profit reaches your target, the bot stops and unlocks your downloadable certificate in the Certificates tab.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-zinc-400">
-                      When verified closed profit reaches your target, the bot stops and unlocks your downloadable certificate in the Certificates tab.
-                    </p>
-                  </div>
+                  )}
 
                   {ownerAccess && botRunning && tickwireEngine?.session?.lastSignalSummary?.includes("Enabled sessions:") && (
                     <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-100">
@@ -1993,55 +2044,80 @@ export function MemberWorkspace({
                     </div>
                   )}
 
-                  {/* Start Bot / Stop Bot Controls */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      className={`h-12 rounded-xl text-sm font-extrabold uppercase tracking-wide transition ${
-                        botRunning
-                          ? "border border-emerald-500/60 bg-emerald-600/25 text-emerald-200"
-                          : "border border-emerald-500/60 bg-emerald-600/20 text-emerald-200 hover:bg-emerald-600/35"
-                      }`}
-                      disabled={workerBusy || preview || botRunning}
-                      onClick={handleBotToggle}
-                    >
-                      {workerBusy && !botRunning ? "Starting..." : botRunning ? "Bot Running ✓" : "Start Bot"}
-                    </button>
-                    <button
-                      type="button"
-                      className={`h-12 rounded-xl text-sm font-extrabold uppercase tracking-wide transition ${
-                        botRunning
-                          ? "border border-red-500/70 bg-red-600/25 text-red-100 hover:bg-red-600/40"
-                          : "border border-red-500/35 bg-red-950/25 text-red-300/70"
-                      }`}
-                      disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
-                      onClick={() => void triggerBot("stop")}
-                    >
-                      {workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Bot Stopped"}
-                    </button>
-                  </div>
+                  {/* Redesigned Dark-Terminal Command Deck: Start / Stop / Close All */}
+                  <div className="space-y-2.5 rounded-2xl border border-white/10 bg-gradient-to-b from-[#0d0f14] to-[#060709] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">
+                        <Zap className={`h-3 w-3 ${botRunning ? "text-emerald-400" : "text-red-400"}`} aria-hidden="true" />
+                        Bot Controls
+                      </span>
+                      <span className={`font-mono text-[10px] font-bold uppercase ${botRunning ? "text-emerald-300" : "text-zinc-500"}`}>
+                        {botRunning ? "Engine Armed · 1s Cycle" : "Standby"}
+                      </span>
+                    </div>
 
-                  {tickwireReady && (
-                    <button
-                      type="button"
-                      disabled={closeAllBusy || preview}
-                      onClick={async () => {
-                        if (preview) return;
-                        setCloseAllBusy(true);
-                        try {
-                          const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
-                          const d = await r.json().catch(() => ({}));
-                          setWorkerNotice(d.message || "Close all trades command sent.");
-                          void refreshTickwire();
-                        } finally {
-                          setCloseAllBusy(false);
-                        }
-                      }}
-                      className="h-10 w-full rounded-xl border border-amber-500/45 bg-amber-500/15 text-xs font-extrabold uppercase tracking-wider text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
-                    >
-                      {closeAllBusy ? "Closing All Trades..." : "Close All Open Trades"}
-                    </button>
-                  )}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
+                          botRunning
+                            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 shadow-[inset_0_0_20px_rgba(16,185,129,0.2)]"
+                            : "border-emerald-400/60 bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-600 text-black shadow-[0_12px_28px_-10px_rgba(16,185,129,0.85)] hover:brightness-110"
+                        } disabled:cursor-not-allowed disabled:opacity-65`}
+                        disabled={workerBusy || preview || botRunning}
+                        onClick={handleBotToggle}
+                      >
+                        <Play className={`h-4 w-4 ${botRunning ? "text-emerald-300" : "fill-black text-black"}`} aria-hidden="true" />
+                        <span>{workerBusy && !botRunning ? "Starting..." : botRunning ? "Running" : "Start Bot"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
+                          botRunning
+                            ? "border-red-500/75 bg-gradient-to-r from-red-700 via-red-600 to-red-700 text-white shadow-[0_12px_28px_-10px_rgba(220,38,38,0.9)] hover:brightness-110"
+                            : "border-white/10 bg-black/70 text-zinc-500"
+                        } disabled:cursor-not-allowed disabled:opacity-55`}
+                        disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
+                        onClick={() => void triggerBot("stop")}
+                      >
+                        {botRunning ? (
+                          <Square className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                        ) : (
+                          <Power className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+                        )}
+                        <span>{workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Stopped"}</span>
+                      </button>
+                    </div>
+
+                    {tickwireReady && (
+                      <button
+                        type="button"
+                        disabled={closeAllBusy || preview}
+                        onClick={async () => {
+                          if (preview) return;
+                          setCloseAllBusy(true);
+                          try {
+                            const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
+                            const d = await r.json().catch(() => ({}));
+                            setWorkerNotice(d.message || "Close all trades command sent.");
+                            void refreshTickwire();
+                          } finally {
+                            setCloseAllBusy(false);
+                          }
+                        }}
+                        className="flex h-11 w-full items-center justify-between rounded-xl border border-red-500/35 bg-gradient-to-r from-red-950/60 via-black/90 to-red-950/60 px-4 text-xs font-extrabold uppercase tracking-[0.1em] text-red-100 transition hover:border-red-400/60 hover:from-red-900/60 hover:to-red-900/60 active:scale-[0.99] disabled:opacity-50"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                          <span>{closeAllBusy ? "Closing All Trades..." : "Close All Open Trades"}</span>
+                        </span>
+                        <span className="rounded-full border border-white/15 bg-black/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                          {displayedSnapshot ? displayedSnapshot.positions.length : 0} open
+                        </span>
+                      </button>
+                    )}
+                  </div>
 
                   {/* Clean 1-line Status Footer (Full Logs live in the Logs menu tab) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#08090c] px-4 py-2.5 text-xs">
