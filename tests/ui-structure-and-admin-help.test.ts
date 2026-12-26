@@ -55,10 +55,16 @@ test("BrokerLogo renders inline SVG marks and auto-detects broker from server na
   assert.equal(detectBrokerId("Exness-MT5Trial10"), "exness");
   assert.equal(detectBrokerId("Deriv-Demo"), "deriv");
   assert.equal(detectBrokerId("Weltrade-Real"), "weltrade");
+  assert.equal(detectBrokerId("VantageInternational-Demo"), "vantage");
+  assert.equal(detectBrokerId("SomeOtherBroker-MT5"), null);
   const tickwire = read("artifacts/coyn-booster/src/components/cb/TickwireAccounts.tsx");
   const member = read("artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx");
   assert.ok(tickwire.includes("<BrokerLogo"));
   assert.ok(member.includes("<BrokerLogo"));
+  const execSrc = read("artifacts/coyn-booster/src/lib/tickwire-execution.server.ts");
+  assert.ok(execSrc.includes("leverage: Number(info.leverage)"));
+  const workerSrc = read("artifacts/coyn-booster/src/lib/tickwire-worker.server.ts");
+  assert.ok(!workerSrc.includes("acct.leverage : Number.NaN"));
 });
 
 test("server boot and read-only tickwire GET never auto-start the trading bot", () => {

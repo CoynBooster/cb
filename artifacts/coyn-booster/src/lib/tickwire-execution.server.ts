@@ -440,6 +440,9 @@ export async function verifyPinnedDemoAccount(
       equity: Number(info.equity),
       margin: Number(info.margin),
       freeMargin: Number(info.freeMargin),
+      ...(typeof info.leverage === "number" && Number.isFinite(info.leverage) && info.leverage > 0
+        ? { leverage: Number(info.leverage) }
+        : {}),
     },
   };
 }

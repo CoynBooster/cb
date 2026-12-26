@@ -1,6 +1,7 @@
 /**
- * Crisp inline SVG broker logos so broker branding renders reliably offline/online
- * without external image failures or broken hotlinks.
+ * Crisp inline SVG broker logos supporting Exness and any other MT5 broker.
+ * Known brokers get their dedicated brand badge; any other broker gets a clean
+ * monogram derived from its real broker/server name (never mislabelled as Exness).
  */
 type BrokerMeta = {
   id: string;
@@ -19,6 +20,11 @@ const BROKERS: Record<string, BrokerMeta> = {
   icmarkets: { id: "icmarkets", label: "IC MARKETS", bg: "#22c55e", fg: "#052e16", ring: "rgba(34,197,94,0.4)", short: "IC" },
   pepperstone: { id: "pepperstone", label: "PEPPERSTONE", bg: "#ea580c", fg: "#ffffff", ring: "rgba(234,88,12,0.45)", short: "PS" },
   justmarkets: { id: "justmarkets", label: "JUSTMARKETS", bg: "#2563eb", fg: "#ffffff", ring: "rgba(37,99,235,0.45)", short: "JM" },
+  fbs: { id: "fbs", label: "FBS", bg: "#16a34a", fg: "#ffffff", ring: "rgba(22,163,74,0.45)", short: "FB" },
+  hfm: { id: "hfm", label: "HFM", bg: "#b91c1c", fg: "#ffffff", ring: "rgba(185,28,28,0.45)", short: "HF" },
+  vantage: { id: "vantage", label: "VANTAGE", bg: "#f97316", fg: "#09090b", ring: "rgba(249,115,22,0.45)", short: "VT" },
+  octa: { id: "octa", label: "OCTA", bg: "#2563eb", fg: "#ffffff", ring: "rgba(37,99,235,0.45)", short: "OC" },
+  roboforex: { id: "roboforex", label: "ROBOFOREX", bg: "#0284c7", fg: "#ffffff", ring: "rgba(2,132,199,0.45)", short: "RF" },
   ftmo: { id: "ftmo", label: "FTMO", bg: "#f4f4f5", fg: "#09090b", ring: "rgba(244,244,245,0.35)", short: "FT" },
   fundednext: { id: "fundednext", label: "FUNDEDNEXT", bg: "#7c3aed", fg: "#ffffff", ring: "rgba(124,58,237,0.45)", short: "FN" },
   fundingpips: { id: "fundingpips", label: "FUNDING PIPS", bg: "#0284c7", fg: "#ffffff", ring: "rgba(2,132,199,0.45)", short: "FP" },
@@ -26,8 +32,9 @@ const BROKERS: Record<string, BrokerMeta> = {
   alphacapital: { id: "alphacapital", label: "ALPHA CAPITAL", bg: "#0d9488", fg: "#ffffff", ring: "rgba(13,148,136,0.45)", short: "AC" },
 };
 
-export function detectBrokerId(nameOrServer?: string | null): string {
+export function detectBrokerId(nameOrServer?: string | null): string | null {
   const value = (nameOrServer || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!value) return null;
   if (value.includes("exness")) return "exness";
   if (value.includes("weltrade")) return "weltrade";
   if (value.includes("deriv")) return "deriv";
@@ -35,12 +42,37 @@ export function detectBrokerId(nameOrServer?: string | null): string {
   if (value.includes("icmarkets")) return "icmarkets";
   if (value.includes("pepperstone")) return "pepperstone";
   if (value.includes("justmarkets")) return "justmarkets";
+  if (value.includes("fbs")) return "fbs";
+  if (value.includes("hfm") || value.includes("hotforex")) return "hfm";
+  if (value.includes("vantage")) return "vantage";
+  if (value.includes("octa")) return "octa";
+  if (value.includes("roboforex")) return "roboforex";
   if (value.includes("ftmo")) return "ftmo";
   if (value.includes("fundednext")) return "fundednext";
   if (value.includes("fundingpips")) return "fundingpips";
   if (value.includes("5ers")) return "the5ers";
   if (value.includes("alphacapital")) return "alphacapital";
-  return "exness";
+  return null;
+}
+
+function fallbackBrokerMeta(broker?: string | null, server?: string | null): BrokerMeta {
+  const raw = (broker || server || "MT5").trim();
+  const words = raw
+    .replace(/[-_./]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !/^mt[45]$/i.test(w) && !/^(demo|real|live|trial|server)$/i.test(w));
+  const initials =
+    words.length >= 2
+      ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+      : (words[0] || raw).slice(0, 2).toUpperCase();
+  return {
+    id: "custom",
+    label: (words[0] || raw).toUpperCase(),
+    bg: "#1f1216",
+    fg: "#fca5a5",
+    ring: "rgba(239,68,68,0.45)",
+    short: initials || "MT",
+  };
 }
 
 export function BrokerLogo({
@@ -55,7 +87,7 @@ export function BrokerLogo({
   showWordmark?: boolean;
 }) {
   const key = detectBrokerId(`${broker ?? ""} ${server ?? ""}`);
-  const meta = BROKERS[key] ?? BROKERS.exness;
+  const meta = (key && BROKERS[key]) || fallbackBrokerMeta(broker, server);
   const px = size === "sm" ? 22 : size === "lg" ? 42 : 34;
 
   return (
@@ -99,7 +131,7 @@ export function BrokerLogo({
         )}
       </svg>
       {showWordmark && (
-        <span className="font-display text-xs font-black tracking-[0.14em] text-amber-300">
+        <span className="font-display text-xs font-black tracking-[0.14em] text-zinc-200">
           {meta.label}
         </span>
       )}
