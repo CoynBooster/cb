@@ -621,12 +621,16 @@ export async function siteApi(request: Request): Promise<Response> {
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
         await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
         ensureTickwireWorkerLoop(database(), process.env);
-        const firstCycle = await runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch((err) => ({
-          status: "NO_SIGNAL" as const,
-          summary: err instanceof Error ? err.message : "Initial cycle scheduled.",
-        }));
+        void runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch(() => {});
         const lease = await getTickwireLease(database(), twEnv);
-        return json({ session: saved, lease, firstCycle, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
+        return json({
+          session: saved,
+          lease,
+          firstCycle: { status: "NO_SIGNAL", summary: "Initial scan started." },
+          account: reconciled.account,
+          positions: reconciled.positions,
+          pendingOrderCount: reconciled.pendingOrderCount,
+        });
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);

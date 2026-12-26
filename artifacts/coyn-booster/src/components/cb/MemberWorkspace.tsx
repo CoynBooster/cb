@@ -936,6 +936,12 @@ export function MemberWorkspace({
         if (kind === "session") {
           if (parsedTarget > 0) setTargetLocked(true);
         }
+        // Optimistic instant state switch so Start & Stop react immediately; reverts via refreshTickwire on error.
+        setTickwireEngine((prev) =>
+          prev && prev.session
+            ? { ...prev, session: { ...prev.session, running: kind === "session" } }
+            : prev,
+        );
         const r = await memberFetch(api(endpoint), {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -961,7 +967,7 @@ export function MemberWorkspace({
           setTickwireEngine((prev) => (prev ? { ...prev, session: v.session } : prev));
         }
         setWorkerNotice(kind === "session" ? "Bot started. Monitoring active pairs." : "Bot stopped.");
-        await refreshTickwire();
+        void refreshTickwire();
         return;
       }
       const r = await memberFetch(api(`/owner/vps/${kind}`), {
@@ -2086,60 +2092,98 @@ export function MemberWorkspace({
                             )}
                           </div>
                         </div>
-                        <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
-                          {(tickwireEngine?.events || []).slice(0, 12).map((ev) => {
-                            const raw = (ev.message || "")
-                              .replace(/\bTickwire\b/gi, "Coyn Booster")
-                              .replace(/\bRouterLab\b/gi, "AI Guard");
-                            const isProfitEvent =
-                              ev.eventType === "FAST_SCALP_PROFIT_CLOSED" ||
-                              ev.eventType === "TRAIL_SL_UPDATED" ||
-                              ev.eventType === "USD_BREAK_EVEN_UPDATED" ||
-                              ev.eventType === "TARGET_HIT";
-                            const friendlyTitle =
-                              ev.eventType === "FAST_SCALP_PROFIT_CLOSED"
-                                ? "FAST SCALP PROFIT"
-                                : ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
-                                  ? "TRADE EXECUTED"
-                                  : ev.eventType === "TRAIL_SL_UPDATED"
-                                    ? "PROFIT PROTECTED"
-                                    : ev.eventType === "USD_BREAK_EVEN_UPDATED"
-                                      ? "BREAKEVEN LOCKED"
-                                      : ev.eventType === "MANUAL_PROTECTED"
-                                        ? "ORDER PROTECTED"
-                                        : ev.eventType === "TARGET_HIT"
-                                          ? "PROFIT TARGET HIT"
-                                          : ev.eventType === "AUTO_GUARD_PROTECT"
-                                            ? "AUTO-GUARD SHIELD"
-                                            : ev.eventType === "WORKER_STARTED"
-                                              ? "BOT STARTED"
-                                              : ev.eventType === "WORKER_STOPPED"
-                                                ? "BOT STOPPED"
-                                                : ev.eventType.replaceAll("_", " ");
-                            const friendlyMsg =
-                              ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
-                                ? raw
-                                    .replace(/\(.*?strategies:[^)]+\)/gi, "")
-                                    .replace(/EMA\(5\/13\)[^.(]*/gi, "Confirmed setup ")
-                                    .replace(/Council\s+/gi, "")
-                                    .replace(/Playbook\s+/gi, "")
-                                    .replace(/score \d+\/100/gi, "verified")
-                                    .replace(/\s+/g, " ")
-                                    .trim()
-                                : raw;
-                            return (
-                              <div key={ev.id} className="rounded-lg border border-white/5 bg-white/[0.02] px-2.5 py-1.5">
-                                <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                                  <span className={`font-bold ${isProfitEvent ? "text-emerald-300" : "text-red-300"}`}>{friendlyTitle}</span>
-                                  <span className="font-mono">{new Date(ev.createdAt).toLocaleTimeString()}</span>
+                        <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-[11px]">
+                          {(() => {
+                            const cleanEvents = (tickwireEngine?.events || [])
+                              .filter((ev) => !ev.eventType.includes(".") && ev.eventType !== "ROUTERLAB_FALLBACK")
+                              .slice(0, 12);
+                            if (cleanEvents.length === 0) {
+                              return (
+                                <p className="rounded-xl border border-white/[0.06] bg-black/60 py-4 text-center text-zinc-500">
+                                  Waiting for confirmed trading activity…
+                                </p>
+                              );
+                            }
+                            return cleanEvents.map((ev) => {
+                              const raw = (ev.message || "")
+                                .replace(/\bTickwire\b/gi, "Coyn Booster")
+                                .replace(/\bRouterLab\b/gi, "AI Guard");
+                              const isProfitEvent =
+                                ev.eventType === "FAST_SCALP_PROFIT_CLOSED" ||
+                                ev.eventType === "TRAIL_SL_UPDATED" ||
+                                ev.eventType === "USD_BREAK_EVEN_UPDATED" ||
+                                ev.eventType === "TARGET_HIT";
+                              const isStatusEvent =
+                                ev.eventType === "WORKER_STARTED" ||
+                                ev.eventType === "WORKER_STOPPED";
+                              const friendlyTitle =
+                                ev.eventType === "FAST_SCALP_PROFIT_CLOSED"
+                                  ? "FAST SCALP PROFIT"
+                                  : ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
+                                    ? "TRADE EXECUTED"
+                                    : ev.eventType === "TRAIL_SL_UPDATED"
+                                      ? "PROFIT PROTECTED"
+                                      : ev.eventType === "USD_BREAK_EVEN_UPDATED"
+                                        ? "BREAKEVEN LOCKED"
+                                        : ev.eventType === "MANUAL_PROTECTED"
+                                          ? "ORDER PROTECTED"
+                                          : ev.eventType === "TARGET_HIT"
+                                            ? "PROFIT TARGET HIT"
+                                            : ev.eventType === "AUTO_GUARD_PROTECT"
+                                              ? "AUTO-GUARD SHIELD"
+                                              : ev.eventType === "WORKER_STARTED"
+                                                ? "BOT STARTED"
+                                                : ev.eventType === "WORKER_STOPPED"
+                                                  ? "BOT STOPPED"
+                                                  : ev.eventType.replaceAll("_", " ");
+                              const friendlyMsg =
+                                ev.eventType === "ORDER_ACKNOWLEDGED" || ev.eventType === "ORDER_SUBMITTED"
+                                  ? raw
+                                      .replace(/\(.*?strategies:[^)]+\)/gi, "")
+                                      .replace(/EMA\(5\/13\)[^.(]*/gi, "Confirmed setup ")
+                                      .replace(/Council\s+/gi, "")
+                                      .replace(/Playbook\s+/gi, "")
+                                      .replace(/score \d+\/100/gi, "verified")
+                                      .replace(/\s+/g, " ")
+                                      .trim()
+                                  : raw;
+                              return (
+                                <div
+                                  key={ev.id}
+                                  className="rounded-xl border border-white/[0.07] bg-[#08090c] px-3 py-2.5 shadow-inner transition hover:border-white/15"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <span
+                                        className={`h-1.5 w-1.5 rounded-full ${
+                                          isProfitEvent
+                                            ? "bg-emerald-400"
+                                            : isStatusEvent
+                                              ? "bg-zinc-400"
+                                              : "bg-red-400"
+                                        }`}
+                                      />
+                                      <span
+                                        className={`font-extrabold tracking-wider ${
+                                          isProfitEvent
+                                            ? "text-emerald-300"
+                                            : isStatusEvent
+                                              ? "text-zinc-200"
+                                              : "text-red-300"
+                                        }`}
+                                      >
+                                        {friendlyTitle}
+                                      </span>
+                                    </span>
+                                    <span className="font-mono text-[10px] text-zinc-500">
+                                      {new Date(ev.createdAt).toLocaleTimeString()}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 leading-relaxed text-zinc-300">{friendlyMsg}</p>
                                 </div>
-                                <p className="mt-0.5 text-zinc-200">{friendlyMsg}</p>
-                              </div>
-                            );
-                          })}
-                          {(!tickwireEngine?.events || tickwireEngine.events.length === 0) && (
-                            <p className="py-2 text-center text-zinc-500">No trade events recorded yet.</p>
-                          )}
+                              );
+                            });
+                          })()}
                         </div>
                       </div>
                     )}

@@ -1388,7 +1388,13 @@ async function runSingleTickwireCycle(
   const targetTickets = Math.max(1, Math.min(remainingSlots, elevatedVol ? 1 : perSignal));
   const allowBasket = globalOrderLimit > 1;
   const riskMode = allowBasket ? "HIGH_RISK_BASKET" : session.riskMode;
-  const hardBasketRiskBudget = Math.max(1, acct.equity) * RISK_MODE_POLICIES[riskMode].maxBasketLossPct;
+  const effectiveBasketCapPct = !tradePolicy.riskLimitEnabled
+    ? 0.5
+    : Math.max(RISK_MODE_POLICIES[riskMode].maxBasketLossPct, Math.min(0.5, tradePolicy.riskLimitPercent / 100));
+  const effectivePerTradeCapPct = !tradePolicy.riskLimitEnabled
+    ? 0.25
+    : Math.max(RISK_MODE_POLICIES[riskMode].maxRiskPerTradePct, Math.min(0.25, tradePolicy.riskLimitPercent / 100));
+  const hardBasketRiskBudget = Math.max(1, acct.equity) * effectiveBasketCapPct;
   const activeRiskBudget = Math.min(
     tradePolicy.riskLimitEnabled ? configuredMaxRisk : Number.POSITIVE_INFINITY,
     hardBasketRiskBudget,
@@ -1464,13 +1470,12 @@ async function runSingleTickwireCycle(
     );
   }
 
-  // Auto sizing receives only the remaining portfolio budget. Fixed lots are never
-  // silently changed: the same verified stop-risk math rejects a lot that exceeds it.
-  // The pre-trade check caps every single order at the risk mode's per-trade limit (0.5% of equity in
-  // Low-Risk mode, 1% in basket mode). Size against that cap here so orders are not rejected after sizing.
-  const perTradeCapPct = RISK_MODE_POLICIES[riskMode].maxRiskPerTradePct;
+  // Auto sizing stays conservative (up to 2% per trade), while manual lots honor the Admin risk policy
+  // (up to effectivePerTradeCapPct) so operators with Risk Limit OFF can run manual lots cleanly.
+  const perTradeCapPct = effectivePerTradeCapPct;
+  const autoTradeCapPct = Math.min(perTradeCapPct, Math.max(RISK_MODE_POLICIES[riskMode].maxRiskPerTradePct, 0.02));
   const perTradeCapAmount = Math.max(1, acct.equity) * perTradeCapPct;
-  const orderRiskBudget = perOrderRiskBudget(remainingRiskBudget, targetTickets, acct.equity, perTradeCapPct);
+  const orderRiskBudget = perOrderRiskBudget(remainingRiskBudget, targetTickets, acct.equity, autoTradeCapPct);
   const accountRiskBase = Math.min(acct.balance, acct.equity);
   const sizingRiskPercent = accountRiskBase > 0 ? ((orderRiskBudget * targetTickets) / accountRiskBase) * 100 : Number.NaN;
   let chosenLot = session.pairConfig?.[chosenSymbol]?.lot ?? session.pairLots?.[chosenSymbol] ?? spec.minVolume;
@@ -1738,6 +1743,8 @@ async function runSingleTickwireCycle(
           regime,
           openPositionCount: openOrders + submittedCount,
           maxOpenPositions: globalOrderLimit,
+          maxRiskPerTradePctOverride: effectivePerTradeCapPct,
+          maxBasketLossPctOverride: effectiveBasketCapPct,
           baseLotSize: roundedVolume,
           requestedLotSize: roundedVolume,
           proposedStopLossPrice: stopLoss,

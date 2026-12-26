@@ -53,6 +53,10 @@ export interface PreTradeCheckInput {
   killSwitchActive: boolean;
   /** Admin order limit. Infinity when the limit is OFF. Defaults to the risk-mode cap. */
   maxOpenPositions?: number;
+  /** Optional Admin policy per-trade stop-loss risk cap (fraction of equity). */
+  maxRiskPerTradePctOverride?: number;
+  /** Optional Admin policy basket floating-loss cap (fraction of equity). */
+  maxBasketLossPctOverride?: number;
 }
 
 export interface PreTradeHookResult {
@@ -156,7 +160,13 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
   }
 
   const equity = Math.max(1, input.vault.floatingEquity);
-  const maxTradeRiskUsd = equity * policy.maxRiskPerTradePct;
+  const effectiveMaxTradeRiskPct =
+    typeof input.maxRiskPerTradePctOverride === "number" &&
+    Number.isFinite(input.maxRiskPerTradePctOverride) &&
+    input.maxRiskPerTradePctOverride > 0
+      ? input.maxRiskPerTradePctOverride
+      : policy.maxRiskPerTradePct;
+  const maxTradeRiskUsd = equity * effectiveMaxTradeRiskPct;
   if (!Number.isFinite(input.estimatedTradeRiskUsd) || input.estimatedTradeRiskUsd < 0 || input.estimatedTradeRiskUsd > maxTradeRiskUsd + 0.01) {
     return {
       decision: "deny",
@@ -165,7 +175,13 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
     };
   }
 
-  const maxBasketLossUsd = equity * policy.maxBasketLossPct;
+  const effectiveMaxBasketLossPct =
+    typeof input.maxBasketLossPctOverride === "number" &&
+    Number.isFinite(input.maxBasketLossPctOverride) &&
+    input.maxBasketLossPctOverride > 0
+      ? input.maxBasketLossPctOverride
+      : policy.maxBasketLossPct;
+  const maxBasketLossUsd = equity * effectiveMaxBasketLossPct;
   if (!Number.isFinite(input.currentBasketFloatingLossUsd) || input.currentBasketFloatingLossUsd < 0 || input.currentBasketFloatingLossUsd >= maxBasketLossUsd) {
     return {
       decision: "deny",
