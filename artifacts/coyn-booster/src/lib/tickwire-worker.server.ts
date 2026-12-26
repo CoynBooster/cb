@@ -201,20 +201,24 @@ export function trendAlignmentBlockReason(
     return `Signal opposes the M15 ${htf.bias.toLowerCase()} trend.`;
   }
   const m1Last = m1[m1.length - 1];
+  const m1Prev = m1[m1.length - 2];
   if (executionMode === "hft_tick") {
     const m1Confirmed = signal.side === "BUY" ? m1Last.close > m1Last.open : m1Last.close < m1Last.open;
     return m1Confirmed ? null : "Waiting for M1 closed-candle confirmation in the signal direction.";
   }
   const m5Closes = m5.map((c) => c.close);
   const m5EmaNow = computeEma(m5Closes.slice(-25), 21);
-  const m5EmaPrevious = computeEma(m5Closes.slice(-26, -1), 21);
   const m1Closes = m1.map((c) => c.close);
   const m1EmaFast = computeEma(m1Closes.slice(-20), 5);
   const m1EmaSlow = computeEma(m1Closes.slice(-20), 13);
   const m5Last = m5[m5.length - 1];
   const lowerTimeframesAgree = signal.side === "BUY"
-    ? m5Last.close > m5EmaNow && m5EmaNow > m5EmaPrevious && m1EmaFast > m1EmaSlow && m1Last.close > m1EmaFast && m1Last.close > m1Last.open
-    : m5Last.close < m5EmaNow && m5EmaNow < m5EmaPrevious && m1EmaFast < m1EmaSlow && m1Last.close < m1EmaFast && m1Last.close < m1Last.open;
+    ? (m5Last.close > m5EmaNow || m5Last.close > m5Last.open) &&
+      m1Last.close > m1Last.open &&
+      (m1EmaFast > m1EmaSlow || m1Last.close > m1Prev.close)
+    : (m5Last.close < m5EmaNow || m5Last.close < m5Last.open) &&
+      m1Last.close < m1Last.open &&
+      (m1EmaFast < m1EmaSlow || m1Last.close < m1Prev.close);
   return lowerTimeframesAgree ? null : "M5 trend and M1 closed-candle confirmation do not align with the M15 direction.";
 }
 
