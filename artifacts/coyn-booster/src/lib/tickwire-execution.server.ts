@@ -1608,3 +1608,35 @@ export async function flattenAllDemoPositions(
       : `Kill switch engaged: ${closedCount} closed, ${remainingCount} remaining, ${failedCount} rejected, ${unknownCount} unknown. Check MT5.`,
   };
 }
+
+/** Higher-timeframe candles for top-down analysis. Lenient (weekend/session gaps allowed); callers must fail soft. */
+export async function fetchHtfCandles(
+  env: Env,
+  symbol: string,
+  timeframe: "30m" | "1h" | "4h" | "1d" | "1w",
+  limit = 60,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; candles: TickwireCandle[] } | { ok: false; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const tfSec = { "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800 }[timeframe];
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/historical-market-data/symbols/${encodeURIComponent(symbol)}/timeframes/${timeframe}/candles?limit=${Math.max(10, Math.min(300, limit))}`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!res.ok || !Array.isArray(res.body)) return { ok: false, message: `Could not read ${timeframe} candles for ${symbol}.` };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const candles: TickwireCandle[] = [];
+  for (const raw of res.body) {
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as Record<string, unknown>;
+    const tMs = typeof c.time === "number" ? c.time * 1000 : utcTimeMs(c.time);
+    const bar = { time: tMs / 1000, open: c.open, high: c.high, low: c.low, close: c.close } as TickwireCandle;
+    if (![bar.time, bar.open, bar.high, bar.low, bar.close].every((n) => typeof n === "number" && Number.isFinite(n))) continue;
+    if (bar.time + tfSec > nowSec) continue;
+    candles.push(bar);
+  }
+  candles.sort((a, b) => a.time - b.time);
+  return candles.length >= 10 ? { ok: true, candles } : { ok: false, message: `Not enough ${timeframe} candles for ${symbol}.` };
+}
