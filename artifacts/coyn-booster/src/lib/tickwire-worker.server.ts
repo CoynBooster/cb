@@ -1156,12 +1156,13 @@ async function runSingleTickwireCycle(
         : null;
     if (regime.allowNewEntries) {
       const isReEntry = openOnSym.length > 0;
-      // Primary: 16-Strategy Independent Confluence Council (M15 Bias + M5 Zones/LSD/OB/FVG/Eagle + M1 Trigger)
+      // Primary: Unified Sniper Council (Pharoah Scalper EA + Alchemist MSNR + PabiFX + Drive Strategy Library)
       const evalResult = evaluatePlaybookCouncil({
         m1Candles: candles,
         m5Candles: m5Res.ok ? m5Res.candles : [],
         m15Candles: m15Res.ok ? m15Res.candles : [],
         isReEntry,
+        executionMode,
       });
       council = evalResult.council;
       if (switches.strategyCouncil && evalResult.decision) {
@@ -1384,8 +1385,15 @@ async function runSingleTickwireCycle(
     await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
     return { status: "ORDER_BLOCKED", summary };
   }
-  const perSignal = switches.ordersPerSignal || (Number.isFinite(globalOrderLimit) ? globalOrderLimit : 1);
-  const targetTickets = Math.max(1, Math.min(remainingSlots, elevatedVol ? 1 : perSignal));
+  const configuredPairOrders = Math.max(1, Math.min(5, Math.floor(Number(session.pairConfig?.[chosenSymbol]?.orders) || 1)));
+  const perSignal = Math.max(
+    configuredPairOrders,
+    switches.ordersPerSignal || 1,
+  );
+  // Automatically scale stacked orders down if free margin is tight relative to equity (< 35% free margin)
+  const marginRatio = acct.equity > 0 ? acct.freeMargin / acct.equity : 0;
+  const marginSafeTickets = marginRatio < 0.25 ? 1 : marginRatio < 0.45 ? Math.min(2, perSignal) : perSignal;
+  const targetTickets = Math.max(1, Math.min(remainingSlots, elevatedVol ? 1 : marginSafeTickets));
   const allowBasket = globalOrderLimit > 1;
   const riskMode = allowBasket ? "HIGH_RISK_BASKET" : session.riskMode;
   const effectiveBasketCapPct = !tradePolicy.riskLimitEnabled
