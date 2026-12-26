@@ -449,7 +449,7 @@ export function evaluatePlaybookCouncil(input: {
   const m1TrigBear = m1Last.close < m1Last.open && m1Last.close < m1Prev.close && m5Last.close <= m5Last.open;
   addVote("M1_TRIGGER", "M1 Trigger", m1TrigBull ? 1 : m1TrigBear ? -1 : 0, 1.2);
 
-  // 18. Chart Pattern: Bull/Bear Flag & Falling/Rising Channel Breakout + Retest
+  // 18. Chart Patterns: Bull/Bear Flags, Rising/Falling Channels, Wedges & Symmetrical Triangles
   let patternVote: -1 | 0 | 1 = 0;
   if (m1Candles.length >= 16) {
     const ch = m1Candles.slice(-14, -2);
@@ -457,16 +457,31 @@ export function evaluatePlaybookCouncil(input: {
     const chSecondHalfHigh = Math.max(...ch.slice(6).map((c) => c.high));
     const chFirstHalfLow = Math.min(...ch.slice(0, 6).map((c) => c.low));
     const chSecondHalfLow = Math.min(...ch.slice(6).map((c) => c.low));
-    const fallingChannel = chSecondHalfHigh < chFirstHalfHigh && chSecondHalfLow < chFirstHalfLow;
-    if (fallingChannel && m1Last.close > chSecondHalfHigh && m1Last.close > m1Last.open && m1Prev.low <= chSecondHalfHigh + m1Atr * 0.5) {
+    const firstRange = Math.max(chFirstHalfHigh - chFirstHalfLow, 1e-9);
+    const secondRange = Math.max(chSecondHalfHigh - chSecondHalfLow, 1e-9);
+    const fallingChannelOrFlag = chSecondHalfHigh < chFirstHalfHigh && chSecondHalfLow < chFirstHalfLow;
+    const risingChannelOrFlag = chSecondHalfHigh > chFirstHalfHigh && chSecondHalfLow > chFirstHalfLow;
+    const triangleOrWedgeSqueeze =
+      chSecondHalfHigh < chFirstHalfHigh &&
+      chSecondHalfLow > chFirstHalfLow &&
+      secondRange < firstRange * 0.8;
+    if (
+      (fallingChannelOrFlag || triangleOrWedgeSqueeze) &&
+      m1Last.close > chSecondHalfHigh &&
+      m1Last.close > m1Last.open &&
+      m1Prev.low <= chSecondHalfHigh + m1Atr * 0.5
+    ) {
       patternVote = 1;
-    }
-    const risingChannel = chSecondHalfHigh > chFirstHalfHigh && chSecondHalfLow > chFirstHalfLow;
-    if (risingChannel && m1Last.close < chSecondHalfLow && m1Last.close < m1Last.open && m1Prev.high >= chSecondHalfLow - m1Atr * 0.5) {
+    } else if (
+      (risingChannelOrFlag || triangleOrWedgeSqueeze) &&
+      m1Last.close < chSecondHalfLow &&
+      m1Last.close < m1Last.open &&
+      m1Prev.high >= chSecondHalfLow - m1Atr * 0.5
+    ) {
       patternVote = -1;
     }
   }
-  addVote("CHART_PATTERN", "Channel Breakout", patternVote, 1.8);
+  addVote("CHART_PATTERN", "Flag / Wedge / Triangle", patternVote, 1.9);
 
   // 19. Double-Top (M) / Double-Bottom (W) Second-Leg Rejection
   const m5Swings = findSwings(m5Candles);
@@ -487,7 +502,63 @@ export function evaluatePlaybookCouncil(input: {
   }
   addVote("MW_PATTERN", "Double-Top/Bottom Rejection", mwVote, 1.6);
 
-  // 20. Sniper Pullback / Wick Entry Filter (rewards clean pullback/rejection at EMA9/zone, penalizes chasing)
+  // 20. Trendline Break & Retest / 3rd-Touch Bounce (M5 swing-high & swing-low trendlines)
+  let trendlineVote: -1 | 0 | 1 = 0;
+  const lastM5Idx = m5Candles.length - 1;
+  if (m5Swings.highs.length >= 2) {
+    const h1 = m5Swings.highs[m5Swings.highs.length - 2];
+    const h2 = m5Swings.highs[m5Swings.highs.length - 1];
+    if (h2.idx > h1.idx && h2.price < h1.price) {
+      const slope = (h2.price - h1.price) / (h2.idx - h1.idx);
+      const tlNow = h2.price + slope * (lastM5Idx - h2.idx);
+      // Descending trendline broken upside & retested from above -> BUY
+      if (m1Last.close > tlNow && m1Last.close > m1Last.open && Math.min(m1Last.low, m1Prev.low) <= tlNow + m5Atr * 0.45) {
+        trendlineVote = 1;
+      } else if (m1Last.high >= tlNow - m5Atr * 0.3 && m1Last.close < tlNow && bearRej) {
+        // 3rd touch rejection off descending trendline -> SELL
+        trendlineVote = -1;
+      }
+    }
+  }
+  if (trendlineVote === 0 && m5Swings.lows.length >= 2) {
+    const l1 = m5Swings.lows[m5Swings.lows.length - 2];
+    const l2 = m5Swings.lows[m5Swings.lows.length - 1];
+    if (l2.idx > l1.idx && l2.price > l1.price) {
+      const slope = (l2.price - l1.price) / (l2.idx - l1.idx);
+      const tlNow = l2.price + slope * (lastM5Idx - l2.idx);
+      // Ascending trendline broken downside & retested from below -> SELL
+      if (m1Last.close < tlNow && m1Last.close < m1Last.open && Math.max(m1Last.high, m1Prev.high) >= tlNow - m5Atr * 0.45) {
+        trendlineVote = -1;
+      } else if (m1Last.low <= tlNow + m5Atr * 0.3 && m1Last.close > tlNow && bullRej) {
+        // 3rd touch bounce off ascending trendline -> BUY
+        trendlineVote = 1;
+      }
+    }
+  }
+  addVote("TRENDLINE_BR", "Trendline Break & Retest", trendlineVote, 1.9);
+
+  // 21. Inverse Fair Value Gap (IFVG): disrespected FVG flipped into opposing support/resistance
+  let ifvgVote: -1 | 0 | 1 = 0;
+  for (let i = Math.max(0, m5Candles.length - 18); i < m5Candles.length - 4; i++) {
+    const c0 = m5Candles[i];
+    const c2 = m5Candles[i + 2];
+    const after = m5Candles.slice(i + 3, -1);
+    // Prior bearish FVG (c2.high < c0.low) closed decisively ABOVE c0.low -> Bullish IFVG on retest
+    if (c2.high < c0.low && after.some((c) => c.close > c0.low)) {
+      if (m1Last.low <= c0.low + m5Atr * 0.3 && m1Last.close >= c2.high && m1Last.close > m1Last.open) {
+        ifvgVote = 1;
+      }
+    }
+    // Prior bullish FVG (c2.low > c0.high) closed decisively BELOW c0.high -> Bearish IFVG on retest
+    if (c2.low > c0.high && after.some((c) => c.close < c0.high)) {
+      if (m1Last.high >= c0.high - m5Atr * 0.3 && m1Last.close <= c2.low && m1Last.close < m1Last.open) {
+        ifvgVote = -1;
+      }
+    }
+  }
+  addVote("IFVG", "Inverse FVG (IFVG)", ifvgVote, 1.8);
+
+  // 22. Sniper Pullback / Wick Entry Filter (rewards clean pullback/rejection at EMA9/zone, penalizes chasing)
   const distFromEma9 = Math.abs(m1Last.close - ema9);
   const sniperBuy =
     distFromEma9 <= m1Atr * 1.4 &&
@@ -499,7 +570,7 @@ export function evaluatePlaybookCouncil(input: {
     (m1UpperWick >= m1Body * 0.45 || m1Last.high >= ema9 - m1Atr * 0.25);
   addVote("SNIPER_ENTRY", "Sniper Pullback", sniperBuy ? 1 : sniperSell ? -1 : 0, 1.5);
 
-  // 21. Liquidity Sniper (EMA 21/50 trend + 2-bar liquidity grab / strong body momentum + EMA 9 minimal-wick trigger)
+  // 23. Liquidity Sniper (EMA 21/50 trend + 2-bar liquidity grab / strong body momentum + EMA 9 minimal-wick trigger)
   const ema50M1 = calcEma(m1Closes, Math.min(50, m1Closes.length));
   const ema21PrevM1 = calcEma(m1Closes.slice(0, -1), 21);
   const ema50PrevM1 = calcEma(m1Closes.slice(0, -1), Math.min(50, Math.max(2, m1Closes.length - 1)));
@@ -539,7 +610,7 @@ export function evaluatePlaybookCouncil(input: {
     ((bearLiqGrab && trend2150 <= 0) || (bearMomImpulse && trend2150 < 0));
   addVote("PHAROAH_SCALPER", "Liquidity Sniper", liqSniperBuy ? 1 : liqSniperSell ? -1 : 0, 2.2);
 
-  // 22. Key Level Flip / Retest (M5 swing level tap + rejection)
+  // 24. Key Level Flip / Retest (M5 swing level tap + rejection)
   const recentKeySupport = m5Swings.lows.slice(-3);
   const recentKeyResistance = m5Swings.highs.slice(-3);
   const keyLevelBull =
@@ -554,7 +625,7 @@ export function evaluatePlaybookCouncil(input: {
     );
   addVote("MSNR_KEY_LEVEL", "Key Level Sniper", keyLevelBull && !keyLevelBear ? 1 : keyLevelBear && !keyLevelBull ? -1 : 0, 1.8);
 
-  // 23. Institutional Sweep + Zone Trigger
+  // 25. Institutional Sweep + Zone Trigger
   const instSniperBuy =
     (sweptLowReclaim || bullLiqGrab) &&
     (Boolean(nearDemand) || keyLevelBull || m1Last.close > ema9) &&
@@ -580,12 +651,14 @@ export function evaluatePlaybookCouncil(input: {
     SND_ZONE: "LOCATION",
     ORDER_BLOCK: "LOCATION",
     FVG_GAP: "LOCATION",
+    IFVG: "LOCATION",
     EAGLE_ZONE: "LOCATION",
     MSNR_KEY_LEVEL: "LOCATION",
     LSD_SWEEP: "LIQUIDITY",
     CRT_RAID: "LIQUIDITY",
     PULSE_RETURN: "TRIGGER",
     SR_RETEST: "TRIGGER",
+    TRENDLINE_BR: "TRIGGER",
     CANDLE_CONF: "TRIGGER",
     CHART_PATTERN: "TRIGGER",
     MW_PATTERN: "TRIGGER",
