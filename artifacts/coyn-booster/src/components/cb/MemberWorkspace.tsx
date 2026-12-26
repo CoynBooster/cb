@@ -1194,7 +1194,7 @@ export function MemberWorkspace({
                       }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${isConnected ? "bg-emerald-400" : "bg-red-500"}`} />
-                      {workerOnline ? "Connected" : connected ? "Data Ready" : "Not Connected"}
+                      {workerOnline ? "ACCOUNT CONNECTED" : connected ? "ACCOUNT DATA AVAILABLE" : "CONNECTION UNAVAILABLE"}
                     </span>
                   )}
                 </div>
