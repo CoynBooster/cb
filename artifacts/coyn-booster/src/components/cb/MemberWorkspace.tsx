@@ -1108,27 +1108,46 @@ export function MemberWorkspace({
     : 0;
   const certificatesList = tickwireEngine?.certificates || [];
   useEffect(() => {
-    if (preview) return;
-    if (seenCertCountRef.current === null) {
+    if (preview || !tickwireEngine) return;
+    const storageKey = `cb-seen-certs-v1:${user.id}`;
+    let seenIds: string[] = [];
+    let hasStoredKey = false;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw !== null) {
+        hasStoredKey = true;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) seenIds = parsed.map((v) => String(v));
+      }
+    } catch {}
+    const seenSet = new Set(seenIds);
+    const currentIds = certificatesList.map((c) => String(c.id));
+
+    // On first visit on this browser, mark already-existing historical certificates as seen so they never spam the user.
+    if (!hasStoredKey) {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(currentIds));
+      } catch {}
       seenCertCountRef.current = certificatesList.length;
       return;
     }
-    if (certificatesList.length > seenCertCountRef.current) {
-      const newest = certificatesList[0];
-      if (newest) {
-        setCertPopupCert({
-          id: newest.id,
-          profitMade: newest.profitMade,
-          targetAmount: newest.targetAmount,
-          currency: newest.currency || "USD",
-          symbol: newest.symbol || symbol,
-        });
-      }
-      seenCertCountRef.current = certificatesList.length;
-    } else if (certificatesList.length < seenCertCountRef.current) {
-      seenCertCountRef.current = certificatesList.length;
+
+    const unseen = certificatesList.find((c) => !seenSet.has(String(c.id)));
+    if (unseen) {
+      const updated = Array.from(new Set([...seenIds, ...currentIds]));
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(updated));
+      } catch {}
+      setCertPopupCert({
+        id: unseen.id,
+        profitMade: unseen.profitMade,
+        targetAmount: unseen.targetAmount,
+        currency: unseen.currency || "USD",
+        symbol: unseen.symbol || symbol,
+      });
     }
-  }, [certificatesList, preview, symbol]);
+    seenCertCountRef.current = certificatesList.length;
+  }, [certificatesList, preview, symbol, tickwireEngine, user.id]);
   const activeSectionLabel = navItems.find((item) => item.id === section)?.label ?? "Dashboard";
 
   return (
