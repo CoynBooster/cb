@@ -646,3 +646,84 @@ export function evaluatePlaybookMtfSetup(input: {
 }): PlaybookDecision | null {
   return evaluatePlaybookCouncil(input).decision;
 }
+
+/* ------------------------------------------------------------------ */
+/* Multi-timeframe top-down analysis (W1 > D1 > H4 > H1 > M30 > M15 > M5 > M1) */
+/* ------------------------------------------------------------------ */
+export type TopDownTf = "1w" | "1d" | "4h" | "1h" | "30m" | "15m" | "5m" | "1m";
+export const TOP_DOWN_ORDER: TopDownTf[] = ["1w", "1d", "4h", "1h", "30m", "15m", "5m", "1m"];
+const TOP_DOWN_LABEL: Record<TopDownTf, string> = {
+  "1w": "W1", "1d": "D1", "4h": "H4", "1h": "H1", "30m": "M30", "15m": "M15", "5m": "M5", "1m": "M1",
+};
+const TOP_DOWN_WEIGHT: Record<TopDownTf, number> = {
+  "1w": 1, "1d": 2, "4h": 3, "1h": 3, "30m": 2, "15m": 2, "5m": 1, "1m": 0.5,
+};
+
+export type TopDownSummary = {
+  perTf: { tf: TopDownTf; label: string; bias: StructureBias; choch: "BULLISH_CHOCH" | "BEARISH_CHOCH" | null }[];
+  overall: StructureBias;
+  /** -1 (fully bearish) .. +1 (fully bullish) */
+  score: number;
+  zoneReaction: { type: "SUPPLY" | "DEMAND"; tf: TopDownTf; label: string } | null;
+  line: string;
+};
+
+export function evaluateTopDownBias(
+  candlesByTf: Partial<Record<TopDownTf, PlaybookCandle[]>>,
+): TopDownSummary {
+  const perTf: TopDownSummary["perTf"] = [];
+  let weighted = 0;
+  let totalWeight = 0;
+  for (const tf of TOP_DOWN_ORDER) {
+    const candles = candlesByTf[tf];
+    if (!candles || candles.length < 10) continue;
+    const { bias, choch } = evaluateHtfBias(candles);
+    perTf.push({ tf, label: TOP_DOWN_LABEL[tf], bias, choch });
+    const dir = bias === "BULLISH" ? 1 : bias === "BEARISH" ? -1 : 0;
+    // A fresh CHoCH is the earliest sign of a turn: count it a little extra.
+    const w = TOP_DOWN_WEIGHT[tf] * (choch ? 1.25 : 1);
+    weighted += dir * w;
+    totalWeight += w;
+  }
+  let zoneReaction: TopDownSummary["zoneReaction"] = null;
+  for (const tf of ["4h", "1h", "30m"] as TopDownTf[]) {
+    const candles = candlesByTf[tf];
+    if (!candles || candles.length < 14) continue;
+    const price = candles[candles.length - 1].close;
+    const atr = Math.max(calcAtr(candles, 14), 1e-6);
+    const zones = detectM5Zones(candles);
+    const hit = zones.find((z) => {
+      const lo = Math.min(z.nearLine, z.farLine) - atr * 0.25;
+      const hi = Math.max(z.nearLine, z.farLine) + atr * 0.25;
+      return price >= lo && price <= hi;
+    });
+    if (hit) {
+      zoneReaction = { type: hit.type === "SUPPLY" ? "SUPPLY" : "DEMAND", tf, label: TOP_DOWN_LABEL[tf] };
+      weighted += (hit.type === "SUPPLY" ? -1 : 1) * 2;
+      totalWeight += 2;
+      break;
+    }
+  }
+  const score = totalWeight > 0 ? Math.max(-1, Math.min(1, weighted / totalWeight)) : 0;
+  const overall: StructureBias = score >= 0.2 ? "BULLISH" : score <= -0.2 ? "BEARISH" : "RANGING";
+  const arrow = (b: StructureBias) => (b === "BULLISH" ? "↑" : b === "BEARISH" ? "↓" : "↔");
+  const chips = perTf.map((p) => `${p.label}${arrow(p.bias)}${p.choch ? "(CHoCH)" : ""}`).join(" ");
+  const line = perTf.length
+    ? `${chips} → ${overall}${zoneReaction ? ` · at ${zoneReaction.label} ${zoneReaction.type.toLowerCase()} zone` : ""}`
+    : "Higher-timeframe data loading";
+  return { perTf, overall, score, zoneReaction, line };
+}
+
+/** Returns a block reason if the trade fights the multi-timeframe picture, otherwise null. */
+export function topDownBlockReason(side: "BUY" | "SELL", td: TopDownSummary | null): string | null {
+  if (!td || td.perTf.length < 3) return null; // fail soft when HTF data is not available yet
+  if (side === "BUY" && td.zoneReaction?.type === "SUPPLY") {
+    return `Price is reacting from ${td.zoneReaction.label} supply; buys are paused.`;
+  }
+  if (side === "SELL" && td.zoneReaction?.type === "DEMAND") {
+    return `Price is reacting from ${td.zoneReaction.label} demand; sells are paused.`;
+  }
+  if (side === "BUY" && td.overall === "BEARISH") return "Higher timeframes (H4/H1/D1) are bearish; buys are paused.";
+  if (side === "SELL" && td.overall === "BULLISH") return "Higher timeframes (H4/H1/D1) are bullish; sells are paused.";
+  return null;
+}

@@ -8,6 +8,7 @@ import {
   calculateUsdLockStop,
   fetchClosedSessionResult,
   fetchDemoCandles,
+  fetchHtfCandles,
   fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
   flattenAllDemoPositions,
@@ -39,7 +40,7 @@ import {
 } from "./scalper-engine/profit-vault";
 import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
 import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
-import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
+import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, evaluateTopDownBias, topDownBlockReason, type TopDownSummary, type TopDownTf, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
 import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
@@ -971,6 +972,7 @@ async function runSingleTickwireCycle(
     entryPolicyReady: boolean;
     entryPolicyBlock: string | null;
     trendBlock: string | null;
+    topDown: TopDownSummary | null;
   };
 
   // Scan all enabled pairs in PARALLEL for fast multi-pair reaction
@@ -985,6 +987,14 @@ async function runSingleTickwireCycle(
         fetchDemoCurrentPrice(env, sym, fetcher, nowMs),
       ]);
       if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) return null;
+      // Full top-down: W1/D1/H4/H1/M30 (cached, fail-soft) + live M15/M5/M1
+      const htfCandles = await getHtfCandlesCached(env, sym, fetcher, nowMs);
+      const topDown = evaluateTopDownBias({
+        ...htfCandles,
+        "15m": m15Res.ok ? m15Res.candles : undefined,
+        "5m": m5Res.ok ? m5Res.candles : undefined,
+        "1m": candleRes.candles,
+      });
 
     const candles = candleRes.candles;
     const spec = specRes.spec;
@@ -1177,7 +1187,7 @@ async function runSingleTickwireCycle(
       const m5CandlesForTrend = m5Res.ok ? m5Res.candles : [];
       const m15CandlesForTrend = m15Res.ok ? m15Res.candles : [];
       if (signal) {
-        trendBlock = trendAlignmentBlockReason(
+        trendBlock = topDownBlockReason(signal.side, topDown) ?? trendAlignmentBlockReason(
           signal,
           candles,
           m5CandlesForTrend,
@@ -1204,7 +1214,7 @@ async function runSingleTickwireCycle(
           },
         });
         if (fallbackSignal) {
-          const fallbackBlock = trendAlignmentBlockReason(
+          const fallbackBlock = topDownBlockReason(fallbackSignal.side, topDown) ?? trendAlignmentBlockReason(
             fallbackSignal,
             candles,
             m5CandlesForTrend,
@@ -1254,6 +1264,7 @@ async function runSingleTickwireCycle(
         entryPolicyReady,
         entryPolicyBlock,
         trendBlock,
+        topDown,
       };
     }),
   );
@@ -1316,7 +1327,7 @@ async function runSingleTickwireCycle(
         ? `New entries paused: ${entryPolicyBlockReason}`
         : trendBlocked
           ? `New entries paused: ${trendBlocked}`
-          : `Scanning ${listSummary} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for 4+ strategy consensus.`;
+          : `Scanning ${listSummary}${allowedScans[0]?.topDown?.perTf.length ? ` | ${allowedScans[0].topDown.line}` : ""} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for 4+ strategy consensus.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -1822,6 +1833,42 @@ async function runSingleTickwireCycle(
     status: outcome.ok ? "ORDER_SUBMITTED" : "ORDER_BLOCKED",
     summary,
   };
+}
+
+const HTF_TTL_MS: Record<"30m" | "1h" | "4h" | "1d" | "1w", number> = {
+  "30m": 60_000, "1h": 120_000, "4h": 300_000, "1d": 900_000, "1w": 3_600_000,
+};
+const htfCache = new Map<string, { at: number; candles: TickwireCandle[] }>();
+
+/** Cached higher-timeframe candles; never blocks the fast cycle for long and fails soft. */
+async function getHtfCandlesCached(
+  env: Record<string, string | undefined>,
+  symbol: string,
+  fetcher: typeof fetch,
+  nowMs: number,
+): Promise<Partial<Record<TopDownTf, TickwireCandle[]>>> {
+  const out: Partial<Record<TopDownTf, TickwireCandle[]>> = {};
+  const tfs = ["30m", "1h", "4h", "1d", "1w"] as const;
+  await Promise.all(tfs.map(async (tf) => {
+    const key = `${env.TICKWIRE_ACCOUNT_ID ?? ""}:${symbol}:${tf}`;
+    const hit = htfCache.get(key);
+    if (hit && nowMs - hit.at < HTF_TTL_MS[tf]) { out[tf] = hit.candles; return; }
+    try {
+      const res = await Promise.race([
+        fetchHtfCandles(env as never, symbol, tf, 60, fetcher),
+        new Promise<null>((r) => setTimeout(() => r(null), 3500)),
+      ]);
+      if (res && res.ok) {
+        htfCache.set(key, { at: nowMs, candles: res.candles });
+        out[tf] = res.candles;
+      } else {
+        // Back off 30s on failure so we do not hammer a missing timeframe each cycle.
+        htfCache.set(key, { at: nowMs - HTF_TTL_MS[tf] + 30_000, candles: hit?.candles ?? [] });
+        if (hit?.candles.length) out[tf] = hit.candles;
+      }
+    } catch { if (hit?.candles.length) out[tf] = hit.candles; }
+  }));
+  return out;
 }
 
 /** Live WebSocket data when it is verified fresh; otherwise one REST read, which also seeds the stream history. */
