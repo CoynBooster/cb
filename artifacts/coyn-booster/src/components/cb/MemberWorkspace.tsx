@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
+import { BrokerLogo } from "./BrokerLogo";
 import { CBMark } from "./shared";
 import { RollingCoinBackdrop } from "./AnimatedMascot";
 import { TargetHitCertificate } from "./TargetHitCertificate";
@@ -385,7 +386,7 @@ export function MemberWorkspace({
   const [pairSpecs, setPairSpecs] = useState<Record<string, { minVolume: number; maxVolume: number; volumeStep: number; contractSize: number; price: number; leverage: number; point: number }>>({});
   const [pairDraftSymbol, setPairDraftSymbol] = useState<string>("");
   const [pairDraftLot, setPairDraftLot] = useState<string>("");
-  const [pairDraftAuto, setPairDraftAuto] = useState(false);
+  const [pairDraftAuto, setPairDraftAuto] = useState(true);
   const [detectedSpec, setDetectedSpec] = useState<{ symbol: string; minVolume: number | null; volumeStep: number | null; loading: boolean; error?: string } | null>(null);
   const [accountNickname, setAccountNickname] = useState<string>(() => {
     try {
@@ -1206,22 +1207,16 @@ export function MemberWorkspace({
                 {!ownerUsesTickwire && (w || account.accountNumber) && !switchingAccount && (
                   <section aria-label="Trading account summary" className="mt-4 space-y-3">
                     {/* Combined Broker + Server Identity Block */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-gradient-to-b from-[#160b0f] via-[#0f0d12] to-[#0a0a0e] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
-                            activeBrokerEntry?.accentBg || "bg-red-600/25 text-red-200"
-                          }`}
-                        >
-                          {activeBrokerEntry?.badge || broker.slice(0, 2).toUpperCase()}
-                        </span>
+                        <BrokerLogo broker={broker} server={w?.server || account.server} size="lg" />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <strong className="text-sm font-bold text-white">{broker}</strong>
+                            <strong className="text-sm font-extrabold tracking-tight text-white">{broker}</strong>
                             <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-bold text-zinc-200">
                               {currencyBadge(displayedSnapshot?.currency)}
                             </span>
-                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
                               {isRealServer ? "Real" : "Demo"}
                             </span>
                           </div>
@@ -1244,14 +1239,14 @@ export function MemberWorkspace({
                     </div>
 
                     {/* Account Name & Masked Login with Eye Toggle */}
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/45 px-4 py-3">
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/50 px-4 py-3">
                       <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">Account Name</p>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">Account Name</p>
                         <p className="truncate text-sm font-bold text-white">
                           {accountNickname.trim() || user.displayName || "Trading Account"}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/60 px-2.5 py-1">
                         <span className="font-mono text-sm font-semibold text-zinc-200">
                           {showAccountNumber ? fullAccountNumber || "—" : `••••${fullAccountNumber.slice(-4)}`}
                         </span>
@@ -1259,7 +1254,7 @@ export function MemberWorkspace({
                           type="button"
                           aria-label={showAccountNumber ? "Hide account number" : "Reveal account number"}
                           onClick={() => setShowAccountNumber((v) => !v)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 transition hover:border-red-500/50 hover:text-white"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
                         >
                           {showAccountNumber ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -1267,16 +1262,16 @@ export function MemberWorkspace({
                     </div>
 
                     {/* Compact 2x2 Key Metrics Grid + Free Margin */}
-                    <dl className="grid grid-cols-2 gap-3">
+                    <dl className="grid grid-cols-2 gap-2.5">
                       {[
                         ['Balance', money(displayedSnapshot?.balance ?? null)],
                         ['Equity', money(displayedSnapshot?.equity ?? null)],
                         ['Floating P&L', money(displayedSnapshot?.floatingProfit ?? null)],
                         ['Open trades', displayedSnapshot ? String(displayedSnapshot.positions.length) : '—'],
                       ].map(([label, value]) => (
-                        <div key={label} className="min-w-0 rounded-2xl border border-white/10 bg-[#101014] p-3.5">
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{label}</dt>
-                          <dd className={`mt-1.5 break-words text-base font-bold tabular-nums sm:text-lg ${
+                        <div key={label} className="min-w-0 rounded-2xl border border-white/[0.08] bg-black/60 p-3.5 shadow-inner">
+                          <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">{label}</dt>
+                          <dd className={`mt-1.5 break-words font-mono text-base font-extrabold tabular-nums sm:text-lg ${
                             label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) > 0
                               ? "text-emerald-300"
                               : label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) < 0
@@ -1289,7 +1284,7 @@ export function MemberWorkspace({
                       ))}
                     </dl>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-4 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/50 px-4 py-2.5 text-xs">
                       <span className="font-semibold text-zinc-400">Free Margin</span>
                       <strong className="font-mono font-bold tabular-nums text-white">
                         {money(displayedSnapshot?.freeMargin ?? null)}
@@ -1326,15 +1321,13 @@ export function MemberWorkspace({
                                 setServerSearch("");
                                 if (b.servers[0]) setServer(b.servers[0]);
                               }}
-                              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                              className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                                 active
-                                  ? "border-red-500/75 bg-red-600/20 text-white"
+                                  ? "border-red-500/75 bg-red-600/20 text-white shadow-[0_0_18px_-8px_rgba(239,68,68,0.8)]"
                                   : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
                               }`}
                             >
-                              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-black ${b.accentBg}`}>
-                                {b.badge}
-                              </span>
+                              <BrokerLogo broker={b.id} size="sm" />
                               <span>{b.name}</span>
                             </button>
                           );
@@ -1758,6 +1751,15 @@ export function MemberWorkspace({
                             } as Record<string, string>)[report?.trailStatus ?? ""] ?? "Standby"}
                     </span>
                   </div>
+
+                  {ownerAccess && tickwireEngine?.session?.lastReason && /safety limit|risk budget|Auto Lot/i.test(tickwireEngine.session.lastReason) && (
+                    <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs text-amber-100">
+                      <p className="font-bold text-amber-200">Lot size above safety limit</p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-amber-100/90">
+                        {tickwireEngine.session.lastReason}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Profit Target */}
                   <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">

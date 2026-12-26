@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { EXNESS_MT5_REFERENCE_SERVERS } from "../../lib/exness-servers";
+import { BrokerLogo } from "./BrokerLogo";
 import { memberFetch } from "./SiteAuth";
 
 type Account = {
@@ -155,12 +156,15 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
   }
 
   const dot = stream?.status === "connected" ? "bg-emerald-400" : stream?.status === "connecting" ? "bg-amber-400" : "bg-red-500";
+  const freshSymbols = (stream?.symbols ?? []).filter(
+    (s) => s.bid !== null && (s.ageSeconds === null || s.ageSeconds <= 300),
+  );
   return (
-    <section id="trading-accounts" aria-label="Trading accounts" className="mt-4 space-y-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
+    <section id="trading-accounts" aria-label="Trading accounts" className="mt-4 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">Broker Connection</span>
-        <span role="status" className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase text-zinc-200">
-          <span className={`h-2 w-2 rounded-full ${dot}`} />
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-zinc-400">Broker Connection</span>
+        <span role="status" className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-200 shadow-inner">
+          <span className={`h-2 w-2 rounded-full ${dot} ${stream?.status === "connected" ? "shadow-[0_0_8px_rgba(52,211,153,0.9)]" : ""}`} />
           Live stream {stream?.status ?? "checking"}
         </span>
       </div>
@@ -171,34 +175,42 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
       ) : accounts.length === 0 ? (
         <p className="text-xs text-zinc-400">No Tickwire accounts yet. Add one below.</p>
       ) : (
-        <ul className="space-y-2.5">
+        <ul className="space-y-3">
           {accounts.map((a) => {
             const revealed = Boolean(revealedIds[a.id]);
             const floatingPnl = a.equity !== null && a.balance !== null ? a.equity - a.balance : null;
             return (
-              <li key={a.id} className={`rounded-2xl border p-3.5 ${a.selected ? "border-red-500/60 bg-red-950/15" : "border-white/10 bg-black/45"}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/20 text-[10px] font-black text-amber-300">
-                        EX
-                      </span>
-                      <strong className="truncate text-sm font-bold text-white">{a.name || "Exness"}</strong>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${a.kind === "live" ? "bg-amber-500/20 text-amber-200" : "bg-emerald-500/15 text-emerald-300"}`}>
-                        {a.kind === "unknown" ? "type unknown" : a.kind}
-                      </span>
+              <li
+                key={a.id}
+                className={`rounded-2xl border p-4 transition ${
+                  a.selected
+                    ? "border-red-500/45 bg-gradient-to-b from-[#160b0f] via-[#0f0d12] to-[#0a0a0e] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_-24px_rgba(220,38,38,0.55)]"
+                    : "border-white/10 bg-black/45"
+                }`}
+              >
+                {/* Combined Broker Logo + Server Identity Block */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <BrokerLogo broker={a.name} server={a.server} size="lg" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="truncate text-sm font-extrabold tracking-tight text-white">{a.name || "Exness"}</strong>
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${a.kind === "live" ? "border-amber-500/40 bg-amber-500/15 text-amber-200" : "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"}`}>
+                          {a.kind === "unknown" ? "type unknown" : a.kind}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
                     </div>
-                    <p className="mt-0.5 break-words font-mono text-[11px] text-zinc-400">{a.server}</p>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs font-semibold text-zinc-200">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/55 px-2.5 py-1.5">
+                    <span className="font-mono text-xs font-semibold tracking-wider text-zinc-200">
                       {revealed ? a.login : `••••${a.login.slice(-4)}`}
                     </span>
                     <button
                       type="button"
                       aria-label={revealed ? "Hide account number" : "Reveal account number"}
                       onClick={() => setRevealedIds((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
                     >
                       {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
@@ -206,24 +218,24 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                 </div>
 
                 {a.selected && (
-                  <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3 text-xs">
-                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
-                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Balance</dt>
-                      <dd className="mt-1 font-mono text-sm font-bold text-white">{money(a.balance, a.currency)}</dd>
+                  <dl className="mt-4 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-4 text-xs">
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Balance</dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(a.balance, a.currency)}</dd>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
-                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Equity</dt>
-                      <dd className="mt-1 font-mono text-sm font-bold text-white">{money(a.equity, a.currency)}</dd>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Equity</dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">{money(a.equity, a.currency)}</dd>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
-                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Floating P&amp;L</dt>
-                      <dd className={`mt-1 font-mono text-sm font-bold ${floatingPnl !== null && floatingPnl > 0 ? "text-emerald-300" : floatingPnl !== null && floatingPnl < 0 ? "text-red-300" : "text-white"}`}>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Floating P&amp;L</dt>
+                      <dd className={`mt-1.5 font-mono text-base font-extrabold tabular-nums ${floatingPnl !== null && floatingPnl > 0 ? "text-emerald-300" : floatingPnl !== null && floatingPnl < 0 ? "text-red-300" : "text-white"}`}>
                         {floatingPnl !== null ? `${floatingPnl >= 0 ? "+" : ""}${money(floatingPnl, a.currency)}` : "—"}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-white/10 bg-black/50 p-2.5">
-                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Open Trades</dt>
-                      <dd className="mt-1 font-mono text-sm font-bold text-white">
+                    <div className="rounded-xl border border-white/[0.08] bg-black/60 p-3 shadow-inner">
+                      <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">Open Trades</dt>
+                      <dd className="mt-1.5 font-mono text-base font-extrabold tabular-nums text-white">
                         {stream?.status === "connected" ? String(stream.openPositions ?? 0) : "—"}
                       </dd>
                     </div>
@@ -231,14 +243,15 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                 )}
 
                 {!a.selected && (
-                  <p className="mt-2 text-[11px] text-zinc-300">
+                  <p className="mt-2.5 text-[11px] text-zinc-300">
                     {a.connectionStatus.replaceAll("_", " ").toLowerCase()} · Balance {money(a.balance, a.currency)} · Equity {money(a.equity, a.currency)}
                   </p>
                 )}
-                {a.kind === "live" && <p className="mt-1.5 text-[11px] text-amber-200">Live account: view only. The bot trades demo accounts only.</p>}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                {a.kind === "live" && <p className="mt-2 text-[11px] text-amber-200">Live account: view only. The bot trades demo accounts only.</p>}
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
                   {a.selected ? (
-                    <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                       Account Ready ✓
                     </span>
                   ) : (
@@ -247,7 +260,7 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
                   {a.state === "UNDEPLOYED" ? (
                     <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("connect", a)}>Connect</button>
                   ) : (
-                    <button type="button" className={button} disabled={busy || !canManage} onClick={() => void change("disconnect", a)}>Disconnect</button>
+                    <button type="button" className="h-9 rounded-xl border border-white/15 bg-white/[0.03] px-3 text-xs font-semibold text-zinc-300 transition hover:border-red-500/50 hover:text-white disabled:opacity-40" disabled={busy || !canManage} onClick={() => void change("disconnect", a)}>Disconnect</button>
                   )}
                 </div>
               </li>
@@ -256,16 +269,18 @@ export function TickwireAccounts({ userId, showDiagnostics = false }: { userId: 
         </ul>
       )}
 
-      {stream && stream.symbols.length > 0 && (
-        <ul className="space-y-1">
-          {stream.symbols.map((s) => (
-            <li key={s.symbol} className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-black/50 px-3 py-2 text-[11px] text-zinc-400">
-              <strong className="text-white">{s.symbol}</strong>
-              <span className="font-mono text-zinc-200">{s.bid === null ? "waiting for price" : `${s.bid} / ${s.ask}`}</span>
-              <span>
-                {s.ageSeconds === null ? "" : `${s.ageSeconds}s ago`}
+      {freshSymbols.length > 0 && (
+        <ul className="space-y-1.5">
+          {freshSymbols.map((s) => (
+            <li key={s.symbol} className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-white/[0.07] bg-black/55 px-3.5 py-2 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <strong className="font-bold text-white">{s.symbol}</strong>
+              </span>
+              <span className="font-mono font-semibold text-zinc-200">{`${s.bid} / ${s.ask}`}</span>
+              <span className="font-mono text-[10px] text-zinc-400">
+                {s.ageSeconds === null ? "Live" : `${s.ageSeconds}s ago`}
                 {s.m1 ? ` · M1 ${new Date(s.m1.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
-                {s.m5 ? ` · M5 ${new Date(s.m5.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
               </span>
             </li>
           ))}

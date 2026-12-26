@@ -163,6 +163,7 @@ export function trendAlignmentBlockReason(
   m5: TickwireCandle[],
   m15: TickwireCandle[],
   nowMs: number,
+  executionMode: "standard_scalping" | "hft_tick" = "standard_scalping",
 ): string | null {
   if (m1.length < 18 || m5.length < 25 || m15.length < 10 ||
       !timeframeIsFresh(m1, 60, nowMs) || !timeframeIsFresh(m5, 300, nowMs) || !timeframeIsFresh(m15, 900, nowMs)) {
@@ -181,9 +182,14 @@ export function trendAlignmentBlockReason(
   const m1EmaSlow = computeEma(m1Closes.slice(-20), 13);
   const m1Last = m1[m1.length - 1];
   const m5Last = m5[m5.length - 1];
+  const m5SlopeOk = executionMode === "hft_tick"
+    ? true
+    : signal.side === "BUY"
+      ? m5EmaNow > m5EmaPrevious
+      : m5EmaNow < m5EmaPrevious;
   const lowerTimeframesAgree = signal.side === "BUY"
-    ? m5Last.close > m5EmaNow && m5EmaNow > m5EmaPrevious && m1EmaFast > m1EmaSlow && m1Last.close > m1EmaFast && m1Last.close > m1Last.open
-    : m5Last.close < m5EmaNow && m5EmaNow < m5EmaPrevious && m1EmaFast < m1EmaSlow && m1Last.close < m1EmaFast && m1Last.close < m1Last.open;
+    ? m5Last.close > m5EmaNow && m5SlopeOk && m1EmaFast > m1EmaSlow && m1Last.close > m1EmaFast && m1Last.close > m1Last.open
+    : m5Last.close < m5EmaNow && m5SlopeOk && m1EmaFast < m1EmaSlow && m1Last.close < m1EmaFast && m1Last.close < m1Last.open;
   return lowerTimeframesAgree ? null : "M5 trend and M1 closed-candle confirmation do not align with the M15 direction.";
 }
 
@@ -310,19 +316,19 @@ export function evaluateDeterministicM1Signal(
     };
   }
 
-  // 3. Fast Market Mode: confirmed 8-bar micro-structure breakout + strong momentum close (never mid-air)
-  if (options.executionMode === "hft_tick" && bodyRatio >= 0.55) {
-    const microWindow = candles.slice(-10, -2);
+  // 3. Fast Market Mode: confirmed micro-structure breakout + fast EMA pullback continuation
+  if (options.executionMode === "hft_tick" && bodyRatio >= 0.4) {
+    const microWindow = candles.slice(-8, -2);
     const microHigh = Math.max(...microWindow.map((c) => c.high));
     const microLow = Math.min(...microWindow.map((c) => c.low));
-    const microTol = atr * 0.45;
+    const microTol = atr * 0.55;
     if (
       bullishEngulfOrBreak &&
       last.close > microHigh &&
       Math.min(prev.low, last.low) <= microHigh + microTol &&
-      Math.min(prev.low, last.low) >= microHigh - microTol * 2
+      Math.min(prev.low, last.low) >= microHigh - microTol * 2.2
     ) {
-      const score = Math.min(90, 72 + bodyBonus);
+      const score = Math.min(92, 75 + bodyBonus);
       return {
         side: "BUY",
         setupType: "FAST_MICRO_BREAKOUT",
@@ -334,15 +340,55 @@ export function evaluateDeterministicM1Signal(
       bearishEngulfOrBreak &&
       last.close < microLow &&
       Math.max(prev.high, last.high) >= microLow - microTol &&
-      Math.max(prev.high, last.high) <= microLow + microTol * 2
+      Math.max(prev.high, last.high) <= microLow + microTol * 2.2
     ) {
-      const score = Math.min(90, 72 + bodyBonus);
+      const score = Math.min(92, 75 + bodyBonus);
       return {
         side: "SELL",
         setupType: "FAST_MICRO_BREAKOUT",
         score,
         reason: `${tag}: fast-mode A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
       };
+    }
+  }
+
+  // 3b. Fast Market Mode: confirmed M1 EMA(5/13) pullback-and-resume continuation
+  if (options.executionMode === "hft_tick" && bodyRatio >= 0.35 && options.setups?.momentum !== false) {
+    const closes = candles.map((c) => c.close);
+    const emaFast = computeEma(closes.slice(-20), 5);
+    const emaSlow = computeEma(closes.slice(-20), 13);
+    const emaSpreadAtr = Math.abs(emaFast - emaSlow) / Math.max(atr, 1e-9);
+    if (emaSpreadAtr >= 0.06) {
+      const bullishPullbackResume =
+        emaFast > emaSlow &&
+        bullishClose &&
+        last.close > emaFast &&
+        (last.low <= emaFast + atr * 0.25 || prev.low <= emaFast + atr * 0.25) &&
+        (bullishEngulfOrBreak || last.close > prev.high);
+      if (bullishPullbackResume) {
+        const score = Math.min(90, 74 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
+        return {
+          side: "BUY",
+          setupType: "MOMENTUM_CONTINUATION",
+          score,
+          reason: `${tag}: fast-mode bullish pullback continuation above EMA(5) (score ${score}/100).`,
+        };
+      }
+      const bearishPullbackResume =
+        emaFast < emaSlow &&
+        bearishClose &&
+        last.close < emaFast &&
+        (last.high >= emaFast - atr * 0.25 || prev.high >= emaFast - atr * 0.25) &&
+        (bearishEngulfOrBreak || last.close < prev.low);
+      if (bearishPullbackResume) {
+        const score = Math.min(90, 74 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
+        return {
+          side: "SELL",
+          setupType: "MOMENTUM_CONTINUATION",
+          score,
+          reason: `${tag}: fast-mode bearish pullback continuation below EMA(5) (score ${score}/100).`,
+        };
+      }
     }
   }
 
@@ -1043,10 +1089,27 @@ async function runSingleTickwireCycle(
           reason: evalResult.decision.reason,
         };
         zoneInvalidationPrice = evalResult.decision.zoneInvalidationPrice;
-      } else {
+      }
+      const m5CandlesForTrend = m5Res.ok ? m5Res.candles : [];
+      const m15CandlesForTrend = m15Res.ok ? m15Res.candles : [];
+      if (signal) {
+        trendBlock = trendAlignmentBlockReason(
+          signal,
+          candles,
+          m5CandlesForTrend,
+          m15CandlesForTrend,
+          nowMs,
+          executionMode,
+        );
+        if (trendBlock) {
+          signal = null;
+          zoneInvalidationPrice = null;
+        }
+      }
+      if (!signal) {
         const signalMode =
           regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
-        signal = evaluateDeterministicM1Signal(candles, signalMode, {
+        const fallbackSignal = evaluateDeterministicM1Signal(candles, signalMode, {
           isReEntry,
           atr,
           executionMode,
@@ -1056,21 +1119,27 @@ async function runSingleTickwireCycle(
             momentum: switches.strategyMomentum,
           },
         });
-      }
-      if (signal) {
-        trendBlock = trendAlignmentBlockReason(
-          signal,
-          candles,
-          m5Res.ok ? m5Res.candles : [],
-          m15Res.ok ? m15Res.candles : [],
-          nowMs,
-        );
-        if (trendBlock) signal = null;
-      } else if (!m5Res.ok || !m15Res.ok ||
-                 !timeframeIsFresh(candles, 60, nowMs) ||
-                 !timeframeIsFresh(m5Res.ok ? m5Res.candles : [], 300, nowMs) ||
-                 !timeframeIsFresh(m15Res.ok ? m15Res.candles : [], 900, nowMs)) {
-        trendBlock = "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
+        if (fallbackSignal) {
+          const fallbackBlock = trendAlignmentBlockReason(
+            fallbackSignal,
+            candles,
+            m5CandlesForTrend,
+            m15CandlesForTrend,
+            nowMs,
+            executionMode,
+          );
+          if (!fallbackBlock) {
+            signal = fallbackSignal;
+            trendBlock = null;
+          } else {
+            trendBlock ||= fallbackBlock;
+          }
+        } else if (!m5Res.ok || !m15Res.ok ||
+                   !timeframeIsFresh(candles, 60, nowMs) ||
+                   !timeframeIsFresh(m5CandlesForTrend, 300, nowMs) ||
+                   !timeframeIsFresh(m15CandlesForTrend, 900, nowMs)) {
+          trendBlock = "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
+        }
       }
       // STRICT ONE-DIRECTION LOCK PER SYMBOL: never buy and sell the same pair at the same time!
       if (switches.oneDirection && signal && lockedSide && signal.side !== lockedSide) {

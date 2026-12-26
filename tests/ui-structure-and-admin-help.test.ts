@@ -49,3 +49,67 @@ test("Admin Portal separates administration sections and wires clickable AdminHe
   assert.ok(tip.includes("What it controls"));
   assert.ok(tip.includes("When changed"));
 });
+
+test("BrokerLogo renders inline SVG marks and auto-detects broker from server name", async () => {
+  const { detectBrokerId } = await import("../artifacts/coyn-booster/src/components/cb/BrokerLogo");
+  assert.equal(detectBrokerId("Exness-MT5Trial10"), "exness");
+  assert.equal(detectBrokerId("Deriv-Demo"), "deriv");
+  assert.equal(detectBrokerId("Weltrade-Real"), "weltrade");
+  const tickwire = read("artifacts/coyn-booster/src/components/cb/TickwireAccounts.tsx");
+  const member = read("artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx");
+  assert.ok(tickwire.includes("<BrokerLogo"));
+  assert.ok(member.includes("<BrokerLogo"));
+});
+
+test("server boot and read-only tickwire GET never auto-start the trading bot", () => {
+  const api = read("artifacts/coyn-booster/src/lib/site-api.server.ts");
+  assert.ok(api.includes("Bot disarmed automatically after server restart"));
+  assert.ok(api.includes("Never auto-start the worker loop from a read-only GET"));
+  const loopCalls = (api.match(/ensureTickwireWorkerLoop\(/g) || []).length;
+  assert.equal(loopCalls, 1, "ensureTickwireWorkerLoop should only be called on explicit Start");
+});
+
+test("HFT Fast Market mode detects confirmed pullback continuation while still blocking counter-trend M15 entries", async () => {
+  const { evaluateDeterministicM1Signal, trendAlignmentBlockReason } = await import(
+    "../artifacts/coyn-booster/src/lib/tickwire-worker.server"
+  );
+  const nowSec = Math.floor(Date.now() / 60_000) * 60;
+  const candles = Array.from({ length: 24 }, (_, i) => {
+    const base = 50000 + i * 20;
+    return { time: nowSec - (24 - i) * 60, open: base, high: base + 18, low: base - 10, close: base + 12 };
+  });
+  // Pullback bar touching EMA(5), then bullish resume bar closing above EMA(5) & prior bar high
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  prev.open = 50430;
+  prev.close = 50410;
+  prev.high = 50435;
+  prev.low = 50395;
+  last.open = 50410;
+  last.low = 50400;
+  last.high = 50470;
+  last.close = 50465;
+
+  const sig = evaluateDeterministicM1Signal(candles, "RANGE_MEAN_REVERSION", {
+    executionMode: "hft_tick",
+    atr: 40,
+  });
+  assert.ok(sig && sig.side === "BUY", "expected BUY signal in hft_tick mode");
+
+  const rising = (count: number, stepSec: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const base = 49000 + i * 50;
+      return { time: nowSec - (count - i) * stepSec, open: base, high: base + 40, low: base - 15, close: base + 35 };
+    });
+  const m5 = rising(30, 300);
+  const m15 = rising(15, 900);
+  assert.equal(
+    trendAlignmentBlockReason(sig, candles, m5, m15, (nowSec + 10) * 1000, "hft_tick"),
+    null,
+  );
+  assert.match(
+    trendAlignmentBlockReason({ ...sig, side: "SELL" }, candles, m5, m15, (nowSec + 10) * 1000, "hft_tick") || "",
+    /opposes the M15/,
+  );
+});
+
