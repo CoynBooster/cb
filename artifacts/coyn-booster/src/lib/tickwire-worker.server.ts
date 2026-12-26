@@ -701,11 +701,12 @@ async function runSingleTickwireCycle(
     }
   }
 
-  // 1c. Auto-Guard Margin Protection: only step in when the account is genuinely at risk
-  // (severe margin danger + significant drawdown), never for normal floating wiggles under entry.
+  // 1c. Auto-Guard Margin Protection: only active when Admin local restrictions are ON.
+  // When restrictions are OFF, never auto-close losing trades early; let the broker SL handle losses.
   const marginLevelPct = acct.margin > 0 ? (acct.equity / acct.margin) * 100 : Infinity;
   const floatingDrawdownPct = acct.balance > 0 ? Math.max(0, (acct.balance - acct.equity) / acct.balance) : 0;
   if (
+    restrictionsEnabled &&
     switches.marginGuard &&
     reconciled.positions.length > 0 &&
     acct.margin > 0 &&
@@ -789,8 +790,8 @@ async function runSingleTickwireCycle(
     return { status: "NO_SIGNAL", summary: capMsg };
   }
 
-  // 1f. Daily loss pause. Measures today's loss from the day's opening balance (closed + open P&L).
-  // When reached: close the robot's trades, keep the session armed, open nothing new until 00:00 UTC.
+  // 1f. Daily loss pause. Measures today's loss from the day's opening balance.
+  // When local restrictions are OFF, never auto-close open trades on floating drawdown — only check realized closed losses.
   const nextUtcDay = new Date(Date.UTC(
     new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth(), new Date(nowMs).getUTCDate() + 1,
   )).toISOString().slice(0, 10);
@@ -807,10 +808,9 @@ async function runSingleTickwireCycle(
   const dailyLossLimit = dailyLossLimitAmount(session, switches, dayStartBalance);
   const todayLoss = Math.max(0, Number((dayStartBalance - acct.equity).toFixed(2)));
   const closedTodayLoss = Math.max(0, Number((dayStartBalance - acct.balance).toFixed(2)));
-  const severeAccountDrawdown = dayStartBalance > 0 && todayLoss >= Math.max(dailyLossLimit, dayStartBalance * 0.35);
   const dailyLossHit = restrictionsEnabled
     ? todayLoss >= dailyLossLimit
-    : closedTodayLoss >= dailyLossLimit || severeAccountDrawdown;
+    : closedTodayLoss >= dailyLossLimit;
   const pausedUntil = session.dailyLossPausedUntilUtcDay ?? null;
   if (switches.dailyLossLock && pausedUntil && utcDayNow < pausedUntil) {
     entryPolicyBlockReason ||= `Daily loss limit reached earlier today. New trades resume at 00:00 UTC on ${pausedUntil}. Open-trade protection keeps running.`;
@@ -855,26 +855,24 @@ async function runSingleTickwireCycle(
     return { status: "NO_SIGNAL", summary };
   }
 
-  // When local restrictions are OFF, Profit Vault only flattens at severe 35%+ drawdown so open trades can breathe until SL/TP.
-  const effectiveVaultDrawdownPct = restrictionsEnabled
-    ? session.dailyMaxDrawdownPct
-    : Math.max(session.dailyMaxDrawdownPct, 0.35);
+  // Profit Vault: when local restrictions are OFF, never auto-close open trades at a loss; let broker SL handle losses.
   const vaultState: ProfitVaultState = {
     startingBalance,
     closedBalance: acct.balance,
     highWaterMarkBalance: Math.max(startingBalance, session.highWaterMark || startingBalance),
     protectedProfitFloor: session.protectedProfitFloor || 0,
-    dailyLossFloor: Math.max(0, startingBalance * (1 - effectiveVaultDrawdownPct)),
+    dailyLossFloor: Math.max(0, startingBalance * (1 - session.dailyMaxDrawdownPct)),
     dailyLockedUntilUtcDay: session.dailyLockedUntilUtcDay,
     vaultTriggeredReason: null,
   };
   const vaultEval = evaluateProfitVault(vaultState, acct.balance, floatingPnl, nowMs, {
     profitLockRatio: session.profitLockRatio,
-    dailyMaxDrawdownPct: effectiveVaultDrawdownPct,
+    dailyMaxDrawdownPct: session.dailyMaxDrawdownPct,
   });
 
   // 2. Profit Vault & Daily Drawdown Kill-Switch enforcement (each has an Admin switch)
   const vaultSwitchedOff =
+    (!restrictionsEnabled && (vaultEval.reason === "DAILY_DRAWDOWN_LIMIT" || vaultEval.reason === "DAILY_LOCK_ACTIVE" || floatingPnl <= 0)) ||
     (vaultEval.reason === "PROFIT_FLOOR_HIT" && !switches.profitLock) ||
     ((vaultEval.reason === "DAILY_DRAWDOWN_LIMIT" || vaultEval.reason === "DAILY_LOCK_ACTIVE") && !switches.dailyDrawdownStop);
   if (vaultSwitchedOff) {
@@ -1093,51 +1091,47 @@ async function runSingleTickwireCycle(
         continue;
       }
 
-      // 4b. Protective R-Multiple Trailing Stop (strictly monotonic — SL NEVER moves further away!):
-      // - At +1R (editable trailTrigger1R): move SL to entry + spread/cost buffer (breakeven + costs)
-      // - At +2R (editable trailTrigger2R): lock +1R
-      // - Beyond +2R: trail behind M1 structure / ATR (1.2x ATR)
+      // 4b. Progressive Profit-Securing Trailing Stop (strictly monotonic — SL ONLY moves deeper into profit!):
+      // - Tier 1 (+$2 USD or +0.35R): move SL to breakeven + spread buffer (zero-loss lock)
+      // - Tier 2 (+$5 USD or +0.65R): lock 50% of the open favorable move
+      // - Tier 3 (+$15 USD or +1.2R): lock 70% of the open favorable move (so +$100 floating locks ~$70+)
       const favorableMove = side === "BUY" ? pos.currentPrice - pos.openPrice : pos.openPrice - pos.currentPrice;
       const minBrokerGap = Math.max(spreadPrice * 1.8, spec.point * Math.max(spec.stopsLevel + 20, 40));
       const initialRiskDist = Math.max(Math.abs(pos.openPrice - pos.stopLoss), atr * 1.5, minBrokerGap * 1.5);
-      const trigger1R =
-        executionMode === "hft_tick"
-          ? 0.45
-          : typeof session.trailTrigger1R === "number" && session.trailTrigger1R >= 0.4
-            ? session.trailTrigger1R
-            : 1.0;
-      const trigger2R =
-        executionMode === "hft_tick"
-          ? 0.9
-          : typeof session.trailTrigger2R === "number" && session.trailTrigger2R > trigger1R
-            ? session.trailTrigger2R
-            : 2.0;
       const currentR = favorableMove / Math.max(initialRiskDist, 1e-9);
-      if (switches.trailing && pos.profit > 0 && favorableMove > minBrokerGap && currentR >= trigger1R) {
+      const hitTier3 = pos.profit >= 15 || currentR >= 1.2;
+      const hitTier2 = pos.profit >= 5 || currentR >= 0.65;
+      const hitTier1 = pos.profit >= 2 || currentR >= 0.35;
+      if (switches.trailing && pos.profit > 0 && favorableMove > minBrokerGap && hitTier1) {
         let targetSl: number | null = null;
         let trailLabel = "";
-        if (currentR >= trigger2R) {
-          const lockFloorDist = executionMode === "hft_tick" ? initialRiskDist * 0.5 : initialRiskDist;
-          const lockFloorPrice = side === "BUY" ? pos.openPrice + lockFloorDist : pos.openPrice - lockFloorDist;
-          const trailAtrMult = executionMode === "hft_tick" ? 0.7 : 1.2;
-          const structureTrailPrice =
-            side === "BUY"
-              ? Math.max(lockFloorPrice, pos.currentPrice - Math.max(atr * trailAtrMult, minBrokerGap))
-              : Math.min(lockFloorPrice, pos.currentPrice + Math.max(atr * trailAtrMult, minBrokerGap));
+        if (hitTier3) {
+          const lockDist = Math.max(favorableMove * 0.7, favorableMove - Math.max(atr * 0.8, minBrokerGap));
+          const lockedPrice = side === "BUY" ? pos.openPrice + lockDist : pos.openPrice - lockDist;
           targetSl = roundToDigits(
             side === "BUY"
-              ? Math.min(pos.currentPrice - minBrokerGap, structureTrailPrice)
-              : Math.max(pos.currentPrice + minBrokerGap, structureTrailPrice),
+              ? Math.min(pos.currentPrice - minBrokerGap, lockedPrice)
+              : Math.max(pos.currentPrice + minBrokerGap, lockedPrice),
             spec.digits,
           );
-          trailLabel = `Locked +${currentR.toFixed(1)}R profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+          trailLabel = `Secured 70% profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+        } else if (hitTier2) {
+          const lockDist = favorableMove * 0.5;
+          const lockedPrice = side === "BUY" ? pos.openPrice + lockDist : pos.openPrice - lockDist;
+          targetSl = roundToDigits(
+            side === "BUY"
+              ? Math.min(pos.currentPrice - minBrokerGap, lockedPrice)
+              : Math.max(pos.currentPrice + minBrokerGap, lockedPrice),
+            spec.digits,
+          );
+          trailLabel = `Secured 50% profit (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
         } else {
           const costBuffer = Math.max(spreadPrice * 1.1, spec.point * 15);
           targetSl = roundToDigits(
             side === "BUY" ? pos.openPrice + costBuffer : pos.openPrice - costBuffer,
             spec.digits,
           );
-          trailLabel = `+${trigger1R}R Breakeven + costs locked (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
+          trailLabel = `Breakeven + costs secured (+${acct.currency} ${pos.profit.toFixed(2)}) · SL ${targetSl}`;
         }
 
         const improves =
