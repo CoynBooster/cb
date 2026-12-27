@@ -299,8 +299,7 @@
     "artifacts/coyn-booster/src/lib/telegram.server.ts"
   ],
   "TICKWIRE_ACCOUNT_ID": [
-    "artifacts/coyn-booster/src/lib/site-api.server.ts",
-    "artifacts/coyn-booster/src/routes/api/tickwire-webhook.ts"
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
   ],
   "TICKWIRE_TRADING_API_KEY": [
     "artifacts/coyn-booster/src/lib/site-api.server.ts"

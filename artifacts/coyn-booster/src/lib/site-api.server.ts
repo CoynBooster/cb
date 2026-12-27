@@ -916,13 +916,14 @@ export async function siteApi(request: Request): Promise<Response> {
         }
       }
       if (path === "/api/cb/owner/execution-mode") {
+        if (!permanentOwner) return json({ error: "Only the verified owner can manage the demo profit-exit mode." }, 403);
         if (request.method === "GET") {
           const current = await getOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner));
           return json({ ...current, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
         if (request.method === "PATCH") {
           const input = executionModeSchema.safeParse(await request.json().catch(() => null));
-          if (!input.success) return json({ error: "Select either Standard Scalping or HFT Tick Mode." }, 400);
+          if (!input.success) return json({ error: "Select either standard TP/trailing or quick profit capture." }, 400);
           const saved = await setOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner), input.data.mode);
           return json({ ...saved, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }

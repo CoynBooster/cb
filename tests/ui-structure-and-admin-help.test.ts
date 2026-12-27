@@ -40,6 +40,7 @@ test("Admin Portal separates administration sections and wires clickable AdminHe
     "Users & Accounts",
     "Subscriptions",
     "The Bot & Policies",
+    "Strategies",
     "Connections & Monitor",
     "Website Config",
     "AI status",
@@ -55,6 +56,27 @@ test("Admin Portal separates administration sections and wires clickable AdminHe
   assert.ok(tip.includes("What it does"));
   assert.ok(tip.includes("What it controls"));
   assert.ok(tip.includes("When changed"));
+});
+
+test("strategy switches, profit exits, and worker arbitration remain separate and owner-only", () => {
+  const consoleSrc = read("artifacts/coyn-booster/src/components/cb/ControlConsole.tsx");
+  assert.ok(consoleSrc.includes("data-testid={`switch-strategy-${key}`}"));
+  assert.ok(consoleSrc.includes("data-testid=\"button-pause-all-strategies\""));
+  assert.ok(consoleSrc.includes("data-testid=\"button-save-strategy-selection\""));
+  assert.ok(consoleSrc.includes("It does not enable or disable any entry strategy"));
+
+  const apiSrc = read("artifacts/coyn-booster/src/lib/site-api.server.ts");
+  const exitRoute = apiSrc.split('if (path === "/api/cb/owner/execution-mode")')[1]
+    .split('if (path === "/api/cb/owner/trade-policy")')[0];
+  assert.match(exitRoute, /if \(!permanentOwner\)/);
+
+  const workerSrc = read("artifacts/coyn-booster/src/lib/tickwire-worker.server.ts");
+  assert.match(workerSrc, /SELECT mode FROM public\.cb_owner_execution_modes/);
+  assert.match(workerSrc, /const entryExecutionMode: "standard_scalping" = "standard_scalping"/);
+  assert.match(workerSrc, /executionMode: entryExecutionMode/);
+  assert.match(workerSrc, /if \(!switches\[strategyId\]\) return/);
+  assert.match(workerSrc, /resolveStrategyCandidates/);
+  assert.match(workerSrc, /topDownBlockReason/);
 });
 
 test("BrokerLogo renders inline SVG marks and auto-detects broker from server name", async () => {
@@ -143,5 +165,3 @@ test("quickScalpProfitTargetUsd scales with lot size, Exness SVG is centered, an
   assert.ok(routerlabSrc.includes("m1: m1.slice(-20), m5: m5.slice(-25), m15: m15.slice(-12)"));
   assert.ok(routerlabSrc.includes("positiveInteger(env.AI_TIMEOUT_SECONDS, 30, 45)"));
 });
-
-

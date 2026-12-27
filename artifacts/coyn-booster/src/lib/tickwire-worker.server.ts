@@ -40,7 +40,18 @@ import {
 } from "./scalper-engine/profit-vault";
 import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
 import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
-import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, evaluateTopDownBias, topDownBlockReason, type TopDownSummary, type TopDownTf, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
+import {
+  detectM5Zones,
+  evaluateHtfBias,
+  evaluatePlaybookCouncil,
+  evaluateTopDownBias,
+  topDownBlockReason,
+  type PlaybookCouncilSummary,
+  type TopDownSummary,
+  type TopDownTf,
+} from "./scalper-engine/playbook-strategies";
+import { resolveStrategyCandidates } from "./scalper-engine/strategy-arbitration";
+import { BOT_STRATEGY_TOGGLES, type BotStrategyToggle } from "./bot-switches";
 import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
@@ -166,9 +177,11 @@ export function perOrderRiskBudget(remainingBasketBudget: number, tickets: numbe
 
 export interface SignalDecision {
   side: "BUY" | "SELL";
-  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "FAST_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
+  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "FAST_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION" | "PLAYBOOK_COUNCIL";
   score: number;
   reason: string;
+  strategyId?: string;
+  agreeingStrategyIds?: string[];
 }
 
 function candleTimeSeconds(candle: TickwireCandle | undefined): number {
@@ -242,12 +255,12 @@ export function buildMarketEntryOrder(
 }
 
 /**
- * Deterministic M1 Structure Strategy (Support/Resistance Retest, Completed Reversal, & Fast Micro-Breakout):
+ * Deterministic M1 entry rules (Support/Resistance Retest, Completed Reversal, Momentum, and legacy Fast Micro-Breakout):
  * - Never chases mid-air spikes or enters out of nowhere.
  * - Requires price to interact with a real 15-bar Support/Resistance zone and complete
  *   either a Break-and-Retest rejection or a 2-bar Completed Reversal candle.
- * - In Fast Market Mode (`executionMode = "hft_tick"`), also scores confirmed 8-bar micro-structure
- *   breakout-pullback completions. Valid setups still use market execution.
+ * - The legacy fast micro-breakout is available only when its individual strategy switch is ON.
+ *   It still uses completed M1 candles and is not tick-level HFT.
  * - Returns a deterministic 0..100 confluence score so multi-symbol watchlist scans pick the best A+ pair.
  */
 export function evaluateDeterministicM1Signal(
@@ -905,16 +918,21 @@ async function runSingleTickwireCycle(
     return { status: "VAULT_FLATTENED", summary: reason };
   }
 
-  // 3. Read the owner-only execution preference; shared order limits are loaded above.
+  // This saved preference controls quick profit exits only. Entry rules are selected
+  // independently below; the hft_tick label is retained for backward compatibility.
   let executionMode: "standard_scalping" | "hft_tick" = "standard_scalping";
   try {
     const modeRes = await pool.query("SELECT mode FROM public.cb_owner_execution_modes ORDER BY updated_at DESC LIMIT 1");
     if (modeRes.rows[0]?.mode === "hft_tick") executionMode = "hft_tick";
   } catch {
-    // Default safely when tables are absent in unit tests
+    // Keep the safer standard exit behavior when the preference table is unavailable.
   }
+  const entryExecutionMode: "standard_scalping" = "standard_scalping";
+  const enabledStrategyIds = BOT_STRATEGY_TOGGLES
+    .filter(([key]) => switches[key])
+    .map(([key]) => key);
 
-  // 3b. Fast Market Mode (hft_tick) lot-scaled profit capture: close winning scalps quickly instead of waiting for distant TP.
+  // 3b. Quick profit capture (hft_tick) lot-scaled exit: close winning scalps instead of waiting for distant TP.
   if (executionMode === "hft_tick" && acct.currency.trim().toUpperCase() === "USD" && reconciled.positions.length > 0) {
     const closedScalps: string[] = [];
     for (const pos of reconciled.positions) {
@@ -1180,75 +1198,107 @@ async function runSingleTickwireCycle(
         : null;
     if (regime.allowNewEntries) {
       const isReEntry = openOnSym.length > 0;
-      // Primary: Unified Sniper Council (Pharoah Scalper EA + Alchemist MSNR + PabiFX + Drive Strategy Library)
+      const candidates: Array<{
+        strategyId: string;
+        signal: SignalDecision;
+        zoneInvalidationPrice: number | null;
+      }> = [];
+      const signalMode =
+        regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
+
+      const candidateBlockReasons: string[] = [];
+      const m5CandlesForTrend = m5Res.ok ? m5Res.candles : [];
+      const m15CandlesForTrend = m15Res.ok ? m15Res.candles : [];
+      const considerCandidate = (
+        strategyId: BotStrategyToggle,
+        candidateSignal: SignalDecision,
+        candidateZone: number | null = null,
+      ) => {
+        const blockReason = topDownBlockReason(candidateSignal.side, topDown) ?? trendAlignmentBlockReason(
+          candidateSignal,
+          candles,
+          m5CandlesForTrend,
+          m15CandlesForTrend,
+          nowMs,
+          entryExecutionMode,
+        );
+        if (blockReason) {
+          candidateBlockReasons.push(blockReason);
+          return;
+        }
+        candidates.push({ strategyId, signal: candidateSignal, zoneInvalidationPrice: candidateZone });
+      };
       const evalResult = evaluatePlaybookCouncil({
         m1Candles: candles,
         m5Candles: m5Res.ok ? m5Res.candles : [],
         m15Candles: m15Res.ok ? m15Res.candles : [],
         topDown,
         isReEntry,
-        executionMode,
+        executionMode: entryExecutionMode,
       });
       council = evalResult.council;
       if (switches.strategyCouncil && evalResult.decision) {
-        signal = {
-          side: evalResult.decision.side,
-          setupType: "SR_RETEST",
-          score: evalResult.decision.score,
-          reason: evalResult.decision.reason,
-        };
-        zoneInvalidationPrice = evalResult.decision.zoneInvalidationPrice;
-      }
-      const m5CandlesForTrend = m5Res.ok ? m5Res.candles : [];
-      const m15CandlesForTrend = m15Res.ok ? m15Res.candles : [];
-      if (signal) {
-        trendBlock = topDownBlockReason(signal.side, topDown) ?? trendAlignmentBlockReason(
-          signal,
-          candles,
-          m5CandlesForTrend,
-          m15CandlesForTrend,
-          nowMs,
-          executionMode,
+        considerCandidate("strategyCouncil", {
+            side: evalResult.decision.side,
+            setupType: "PLAYBOOK_COUNCIL",
+            score: evalResult.decision.score,
+            reason: evalResult.decision.reason,
+          },
+          evalResult.decision.zoneInvalidationPrice,
         );
-        if (trendBlock) {
-          signal = null;
-          zoneInvalidationPrice = null;
-        }
       }
-      if (!signal) {
-        const signalMode =
-          regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
-        const fallbackSignal = evaluateDeterministicM1Signal(candles, signalMode, {
+
+      const evaluateSelectedRule = (
+        strategyId: "strategySrRetest" | "strategyReversal" | "strategyMomentum" | "strategyFastMicroBreakout",
+        setups: { srRetest: boolean; reversal: boolean; momentum: boolean },
+      ) => {
+        if (!switches[strategyId]) return;
+        const candidate = evaluateDeterministicM1Signal(candles, signalMode, {
           isReEntry,
           atr,
-          executionMode,
-          setups: {
-            srRetest: switches.strategySrRetest,
-            reversal: switches.strategyReversal,
-            momentum: switches.strategyMomentum,
-          },
+          executionMode: strategyId === "strategyFastMicroBreakout" ? "hft_tick" : "standard_scalping",
+          setups,
         });
-        if (fallbackSignal) {
-          const fallbackBlock = topDownBlockReason(fallbackSignal.side, topDown) ?? trendAlignmentBlockReason(
-            fallbackSignal,
-            candles,
-            m5CandlesForTrend,
-            m15CandlesForTrend,
-            nowMs,
-            executionMode,
-          );
-          if (!fallbackBlock) {
-            signal = fallbackSignal;
-            trendBlock = null;
-          } else {
-            trendBlock ||= fallbackBlock;
-          }
-        } else if (!m5Res.ok || !m15Res.ok ||
-                   !timeframeIsFresh(candles, 60, nowMs) ||
-                   !timeframeIsFresh(m5CandlesForTrend, 300, nowMs) ||
-                   !timeframeIsFresh(m15CandlesForTrend, 900, nowMs)) {
-          trendBlock = "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
-        }
+        if (candidate) considerCandidate(strategyId, candidate);
+      };
+      evaluateSelectedRule("strategySrRetest", { srRetest: true, reversal: false, momentum: false });
+      evaluateSelectedRule("strategyReversal", { srRetest: false, reversal: true, momentum: false });
+      evaluateSelectedRule("strategyMomentum", { srRetest: false, reversal: false, momentum: true });
+      evaluateSelectedRule("strategyFastMicroBreakout", { srRetest: false, reversal: false, momentum: false });
+
+      const resolution = resolveStrategyCandidates(
+        candidates.map(({ strategyId, signal: candidate, zoneInvalidationPrice: candidateZone }) => ({
+          strategyId,
+          side: candidate.side,
+          setupType: candidate.setupType,
+          score: candidate.score,
+          reason: candidate.reason,
+          zoneInvalidationPrice: candidateZone,
+        })),
+      );
+      if (resolution.selected) {
+        signal = {
+          side: resolution.selected.side,
+          setupType: resolution.selected.setupType,
+          score: resolution.selected.score,
+          reason: `${resolution.selected.reason} ${resolution.reason}`,
+          strategyId: resolution.selected.strategyId,
+          agreeingStrategyIds: resolution.agreeingStrategyIds,
+        };
+        zoneInvalidationPrice = resolution.selected.zoneInvalidationPrice;
+      } else if (resolution.conflict) {
+        trendBlock = resolution.reason;
+      } else if (enabledStrategyIds.length === 0) {
+        trendBlock = "All strategy entry switches are OFF. Open positions are still managed.";
+      } else if (candidateBlockReasons.length > 0) {
+        trendBlock = candidateBlockReasons[0];
+      }
+
+      if (!signal && !trendBlock && (!m5Res.ok || !m15Res.ok ||
+                 !timeframeIsFresh(candles, 60, nowMs) ||
+                 !timeframeIsFresh(m5CandlesForTrend, 300, nowMs) ||
+                 !timeframeIsFresh(m15CandlesForTrend, 900, nowMs))) {
+        trendBlock = "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
       }
       // STRICT ONE-DIRECTION LOCK PER SYMBOL: never buy and sell the same pair at the same time!
       if (switches.oneDirection && signal && lockedSide && signal.side !== lockedSide) {
@@ -1328,7 +1378,7 @@ async function runSingleTickwireCycle(
   if (!best) {
     const policyBlocked = allowedScans.find((scan) => !scan.entryPolicyReady)?.entryPolicyBlock;
     const trendBlocked = allowedScans.find((scan) => scan.trendBlock)?.trendBlock;
-    const modeTag = executionMode === "hft_tick" ? "Fast market" : "Scalping";
+    const modeTag = executionMode === "hft_tick" ? "quick profit exits" : "standard TP/trailing";
     const listSummary = allowedScans
       .map((s) => {
         const c = s.council;
@@ -1343,7 +1393,7 @@ async function runSingleTickwireCycle(
         ? `New entries paused: ${entryPolicyBlockReason}${tdTag}`
         : trendBlocked
           ? `New entries paused: ${trendBlocked}${tdTag}`
-          : `Scanning ${listSummary}${tdTag} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for multi-family confluence.`;
+          : `Scanning ${listSummary} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for an enabled strategy setup.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -1382,8 +1432,9 @@ async function runSingleTickwireCycle(
       slDist = rawZoneDist;
     }
   }
+  const selectedStrategyMode = signal.strategyId === "strategyFastMicroBreakout" ? "hft_tick" : "standard_scalping";
   const rewardMultiple =
-    executionMode === "hft_tick"
+    selectedStrategyMode === "hft_tick"
       ? chosenAdx >= 30 && signal.score >= 86
         ? 2.0
         : 1.5
@@ -1618,7 +1669,7 @@ async function runSingleTickwireCycle(
       best.quoteTimeMs <= nowMs + 1_000;
     if (quoteFresh && best.lossTickValue !== null && best.spec.tickSize) {
       const candidateId = hashTradeIntent({
-        engine: "tickwire-playbook-council-v1",
+        engine: "tickwire-independent-strategy-arbitration-v1",
         symbol: chosenSymbol,
         timeframe: "M1",
         completedBarTime: latestBar.time,
@@ -1648,9 +1699,8 @@ async function runSingleTickwireCycle(
           reason: signal.reason,
           setupType: signal.setupType,
           score: signal.score,
-          matchedStrategies: best.council
-            ? signal.side === "BUY" ? best.council.activeBuyNames : best.council.activeSellNames
-            : [signal.setupType],
+          matchedStrategies: (signal.agreeingStrategyIds ?? [signal.strategyId ?? signal.setupType])
+            .map((id) => BOT_STRATEGY_TOGGLES.find(([key]) => key === id)?.[1] ?? id),
           m5Bias,
           m15Bias,
           atr,
@@ -1723,7 +1773,7 @@ async function runSingleTickwireCycle(
         },
       };
       // AI API keys are strictly an optional accuracy boost: fast timeout + fail-open so slow/offline APIs never stall or stop the bot.
-      const aiBudgetMs = executionMode === "hft_tick" ? 6_000 : 12_000;
+      const aiBudgetMs = 12_000;
       try {
         const timed = await Promise.race([
           runRouterlabCandidateReview(

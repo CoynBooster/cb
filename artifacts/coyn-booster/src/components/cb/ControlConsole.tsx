@@ -15,21 +15,22 @@ import { OwnerManagement } from "./OwnerManagement";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
 import { CBMark } from "./shared";
 import "./workspace.css";
-import { BOT_TOGGLES, DEFAULT_BOT_SWITCHES, normalizeBotSwitches, type BotSwitches } from "../../lib/bot-switches";
+import { BOT_STRATEGY_TOGGLES, BOT_TOGGLES, DEFAULT_BOT_SWITCHES, normalizeBotSwitches, type BotStrategyToggle, type BotSwitches } from "../../lib/bot-switches";
 
-type Tab = "overview" | "members" | "plans" | "robot" | "connection" | "website" | "ai" | "support";
+type ExecutionMode = "standard_scalping" | "hft_tick";
+type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "strategies" | "connection" | "website";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "members", label: "Users & Accounts", icon: Users },
   { id: "plans", label: "Subscriptions", icon: CreditCard },
   { id: "robot", label: "The Bot & Policies", icon: Bot },
+  { id: "strategies", label: "Strategies", icon: Activity },
   { id: "connection", label: "Connections & Monitor", icon: Settings },
   { id: "website", label: "Website Config", icon: Globe },
   { id: "ai", label: "AI status", icon: Activity },
   { id: "support", label: "Support", icon: LifeBuoy },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
-type ExecutionMode = "standard_scalping" | "hft_tick";
 type TradePolicy = {
   defaultLotSize: number;
   maxOrders: number;
@@ -82,13 +83,20 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   async function loadExecutionMode() {
     if (preview) return;
     try {
-      const [modeRes, policyRes, twRes] = await Promise.all([
-        memberFetch("/api/cb/owner/execution-mode"),
+      const response = await memberFetch("/api/cb/owner/execution-mode");
+      const data = await response.json();
+      if (response.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
+    } catch {
+      setExecModeNote("Could not load the saved profit-exit mode.");
+    }
+  }
+  async function loadTradePolicy() {
+    if (preview) return;
+    try {
+      const [policyRes, twRes] = await Promise.all([
         memberFetch("/api/cb/owner/trade-policy"),
         memberFetch("/api/cb/owner/tickwire-engine"),
       ]);
-      const data = await modeRes.json();
-      if (modeRes.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
       const pData = await policyRes.json();
       if (policyRes.ok && pData && typeof pData.defaultLotSize === "number") {
         setPolicy({
@@ -114,7 +122,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         const twData = await twRes.json().catch(() => null);
         if (twData && Array.isArray(twData.strategyLeaderboard)) setStrategyLeaders(twData.strategyLeaderboard);
       }
-    } catch { /* Keep default mode until verified. */ }
+    } catch { /* Keep defaults until verified policy data loads. */ }
   }
   async function saveTradePolicy() {
     if (preview) return;
@@ -168,6 +176,50 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
       setPolicyBusy(false);
     }
   }
+  async function saveStrategySelection() {
+    if (preview || !policyLoaded) return;
+    setPolicyBusy(true);
+    setPolicyNote("");
+    try {
+      const response = await memberFetch("/api/cb/owner/trade-policy", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ switches: policy.switches }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save strategy selection.");
+      setPolicy((current) => ({
+        ...current,
+        switches: normalizeBotSwitches(data.switches),
+        updatedAt: data.updatedAt ?? null,
+      }));
+      setPolicyNote("Strategy selection saved. The demo worker applies it on its next cycle.");
+    } catch (err) {
+      setPolicyNote(err instanceof Error ? err.message : "Could not save strategy selection.");
+    } finally {
+      setPolicyBusy(false);
+    }
+  }
+  function setStrategyAlone(strategyId: BotStrategyToggle) {
+    setPolicy((current) => ({
+      ...current,
+      switches: {
+        ...current.switches,
+        ...Object.fromEntries(BOT_STRATEGY_TOGGLES.map(([key]) => [key, key === strategyId])),
+      },
+    }));
+    setPolicyNote("Selection changed. Save the strategy selection to apply it.");
+  }
+  function pauseAllStrategies() {
+    setPolicy((current) => ({
+      ...current,
+      switches: {
+        ...current.switches,
+        ...Object.fromEntries(BOT_STRATEGY_TOGGLES.map(([key]) => [key, false])),
+      },
+    }));
+    setPolicyNote("All strategy entries are paused. Save the strategy selection to apply it.");
+  }
   async function switchExecutionMode(next: ExecutionMode) {
     if (preview || next === execMode) return;
     setExecModeBusy(true);
@@ -179,15 +231,15 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         body: JSON.stringify({ mode: next }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not update execution mode.");
+      if (!response.ok) throw new Error(data.error || "Could not update profit-exit mode.");
       setExecMode(data.mode);
       setExecModeNote(
         data.mode === "hft_tick"
-          ? "Saved Fast Market Mode. A confirmed setup is sent as a market order during the next worker scan."
-          : "Saved preference: Standard Scalping. Starting a session still requires the matching connected worker and verified account state.",
+          ? "Quick profit capture is saved. It changes exits only; entry strategies remain controlled in Strategies."
+          : "Standard TP and trailing exits are saved. Entry strategies remain controlled in Strategies.",
       );
     } catch (err) {
-      setExecModeNote(err instanceof Error ? err.message : "Could not save execution mode.");
+      setExecModeNote(err instanceof Error ? err.message : "Could not save profit-exit mode.");
     } finally {
       setExecModeBusy(false);
     }
@@ -203,8 +255,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     try { const response = await memberFetch("/api/cb/owner/tickets"); const data = await response.json(); if (!response.ok) throw new Error(data.error); setTickets(data.tickets); }
     catch { setError("Support tickets could not be loaded."); }
   }
-  useEffect(() => { void refresh(); void loadExecutionMode(); }, [preview]);
-  useEffect(() => { if (tab === "support") void loadTickets(); if (tab === "robot") void loadExecutionMode(); }, [tab]);
+  useEffect(() => { void refresh(); void loadTradePolicy(); void loadExecutionMode(); }, [preview]);
+  useEffect(() => { if (tab === "support") void loadTickets(); if (tab === "robot" || tab === "strategies") void loadTradePolicy(); }, [tab]);
   useEffect(() => {
     if (preview || !user?.id) return;
     try { const saved = sessionStorage.getItem(`cb-control-section:${user.id}`); if (tabs.some((v) => v.id === saved)) setTab(saved as Tab); } catch {}
@@ -419,53 +471,121 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </div>
           </details>
         </div>}
-
+        {tab === "strategies" && <div className="space-y-5 cb-fade-in">
+          <section className="cw-panel space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="cw-tag">ADMIN / OWNER CONTROLS</span>
+              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">Demo worker only</span>
+            </div>
+            <h2>Strategies</h2>
+            <p className="cw-help">
+              Each listed entry rule is evaluated separately. One enabled rule can run alone. If enabled rules signal the same direction, the highest-scoring candidate is used for one entry. If they signal opposite directions, the worker skips the entry and reports the conflict.
+            </p>
+            <p className="rounded-lg border border-white/10 bg-black/40 p-3 text-xs text-zinc-300">
+              <strong className="text-white">{BOT_STRATEGY_TOGGLES.filter(([key]) => policy.switches[key]).length} of {BOT_STRATEGY_TOGGLES.length} entry rules enabled.</strong>{" "}
+              All current rules use completed M1 candles; the worker checks on its cycle. It will wait when no setup qualifies. It cannot promise a trade or fill within 60 seconds.
+            </p>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {BOT_STRATEGY_TOGGLES.map(([key, label, help]) => (
+                <article key={key} className="rounded-xl border border-white/10 bg-black/45 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white">{label}</h3>
+                      <p className="mt-1 text-xs leading-5 text-zinc-400">{help}</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={label}
+                      aria-checked={policy.switches[key]}
+                      data-testid={`switch-strategy-${key}`}
+                      disabled={!policyLoaded || policyBusy || preview}
+                      onClick={() => {
+                        setPolicy((current) => ({ ...current, switches: { ...current.switches, [key]: !current.switches[key] } }));
+                        setPolicyNote("Selection changed. Save the strategy selection to apply it.");
+                      }}
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-bold ${policy.switches[key] ? "bg-emerald-500/20 text-emerald-200" : "bg-white/10 text-zinc-300"} disabled:opacity-50`}
+                    >
+                      {policy.switches[key] ? "ON" : "OFF"}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`button-run-only-${key}`}
+                    disabled={!policyLoaded || policyBusy || preview}
+                    onClick={() => setStrategyAlone(key)}
+                    className="cw-secondary mt-3"
+                  >
+                    Run only this strategy
+                  </button>
+                </article>
+              ))}
+            </div>
+            <section className="rounded-xl border border-amber-400/25 bg-amber-950/15 p-4">
+              <h3 className="text-sm font-bold text-amber-100">Advanced one-tick candidate — research only</h3>
+              <p className="mt-2 text-xs leading-5 text-amber-100/80">
+                This candidate combines completed M5 direction, a confirmed M1 liquidity sweep and inverted fair-value-gap retest, then a fresh tick trigger. Its proposed trail advances in one broker-price-tick steps only after modeled costs, and still obeys the broker stop/freeze distance. It is not connected to order entry; the existing worker has no verified tick-to-broker latency or out-of-sample results for it.
+              </p>
+              <p className="mt-2 text-xs text-amber-100/80">The old fast M1 breakout above is explicitly labeled legacy and is not true HFT. Neither rule guarantees a profit, one-tick gain, immediate fill, or sub-minute trade.</p>
+            </section>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" data-testid="button-pause-all-strategies" className="cw-secondary" disabled={!policyLoaded || policyBusy || preview} onClick={pauseAllStrategies}>Pause all strategies</button>
+              <button type="button" data-testid="button-save-strategy-selection" className="cw-primary" disabled={!policyLoaded || policyBusy || preview} onClick={() => void saveStrategySelection()}>
+                {policyBusy ? "Saving..." : "Save strategy selection"}
+              </button>
+              {!policyLoaded && <span role="status" className="cw-help">Saved strategy settings have not loaded. Controls stay disabled to protect the current selection.</span>}
+            </div>
+            {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
+            {policy.updatedAt && <p className="text-[10px] text-zinc-500">Last saved: {new Date(policy.updatedAt).toLocaleString()}</p>}
+          </section>
+        </div>}
         {tab === "robot" && <div className="space-y-5 cb-fade-in">
           <section className="cw-panel space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h2>Robot Execution Mode</h2>
+              <h2>Profit Exit Mode</h2>
               <AdminHelpTip
-                title="Robot Execution Mode"
-                whatItDoes="Selects how the single Coyn Booster bot evaluates setups on closed 1-minute candles."
-                whatItControls="Standard Scalping vs Fast Market (adds a confirmed micro-breakout setup sent as a market order)."
-                whenChanged="Saves immediately to the database and applies on the worker's next scan cycle."
+                title="Profit Exit Mode"
+                whatItDoes="Chooses between regular take-profit/trailing management and the existing quick profit-capture behavior."
+                whatItControls="How qualifying USD demo positions are closed after they reach the configured lot-scaled profit target."
+                whenChanged="Saves immediately. It does not enable or disable any entry strategy; use the separate Strategies section for that."
               />
             </div>
             <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">Local-first · optional RouterLab review</span>
           </div>
-          <p className="cw-help">Both profiles keep the local multi-strategy engine and its risk checks. When enabled, RouterLab reviews only a locally qualified demo candidate; it cannot place orders or bypass the execution rules.</p>
+          <p className="cw-help">This setting controls exits only. The worker still uses its local demo strategy and risk checks; RouterLab, when configured, can review a candidate but cannot place orders or change order parameters.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
-              disabled={execModeBusy}
+              disabled={preview || execModeBusy}
               onClick={() => void switchExecutionMode("standard_scalping")}
               className={`rounded-xl border p-4 text-left transition ${execMode === "standard_scalping" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-white">Standard Scalping</strong>
+                <strong className="text-sm text-white">Standard TP and trailing</strong>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "standard_scalping" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
                   {execMode === "standard_scalping" ? "Selected" : "Select"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Closed-candle deterministic engine on your demo account. Evaluates trend, momentum, spread, and protective SL/TP rules.</p>
+              <p className="mt-2 text-xs text-zinc-300">Leaves each position under its attached take-profit and the worker's existing trailing-stop management.</p>
             </button>
             <button
               type="button"
-              disabled={execModeBusy}
+              disabled={preview || execModeBusy}
               onClick={() => void switchExecutionMode("hft_tick")}
               className={`rounded-xl border p-4 text-left transition ${execMode === "hft_tick" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-white">Fast Market Mode</strong>
+                <strong className="text-sm text-white">Quick profit capture</strong>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
                   {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
                 </span>
               </div>
-              <p className="mt-2 text-xs text-zinc-300">Adds a confirmed micro-breakout setup and sends it as an immediate market order. Signals use closed 1-minute candles; the engine scans about every 10 seconds. This is not true tick-level HFT.</p>
+              <p className="mt-2 text-xs text-zinc-300">For USD demo accounts, closes a position after its lot-scaled profit target is met. The worker checks on its cycle, so a close is not instant or guaranteed at the observed price.</p>
             </button>
           </div>
           {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
+          <p className="text-[10px] text-zinc-500">Neither option activates the research-only one-tick candidate or changes which entry strategies are enabled.</p>
 
           <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
             <div>
@@ -856,7 +976,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 />
               </div>
               <p className="mt-1 text-xs text-zinc-400">
-                Most active playbook strategies firing together on live demo setups. Higher-confluence combinations receive priority automatically.
+                Counts recorded demo confirmations. These are activity counts, not profit results or proof of strategy performance.
               </p>
             </div>
             {strategyLeaders.length > 0 ? (

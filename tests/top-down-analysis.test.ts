@@ -146,6 +146,3 @@ test("Bullish IFVG triggers +1 when a prior bearish FVG is broken upward and ret
   const res = evaluatePlaybookCouncil({ m1Candles: m1, m5Candles: m5, m15Candles: m5, executionMode: "hft_tick" });
   assert.equal(res.council.votes.find((v) => v.id === "IFVG")?.vote, 1);
 });
-
-
-
