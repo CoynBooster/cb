@@ -39,7 +39,7 @@ export const BROKER_DIRECTORY: BrokerCatalogEntry[] = [
     accentBg: "bg-sky-500 text-white",
     accentText: "text-sky-300",
     servers: ["Weltrade-Demo", "Weltrade-Live", "Weltrade-Synthetics-Demo", "Weltrade-Synthetics-Live"],
-    defaultSymbols: ["XAUUSD", "BTCUSD", "GainX 400", "PainX 400", "FX Vol 20", "SFX Vol 20"],
+    defaultSymbols: ["FX Vol 20", "FlipX 1", "FlipX 2", "FX Vol 40", "XAUUSD", "BTCUSD"],
   },
   {
     id: "deriv",
@@ -49,7 +49,7 @@ export const BROKER_DIRECTORY: BrokerCatalogEntry[] = [
     accentBg: "bg-rose-600 text-white",
     accentText: "text-rose-300",
     servers: ["Deriv-Demo", "Deriv-Server", "Deriv-Server-02", "DerivSVG-Demo", "DerivSVG-Server"],
-    defaultSymbols: ["Volatility 75 Index", "Volatility 100 Index", "Step Index", "Boom 500 Index", "Crash 500 Index", "XAUUSD"],
+    defaultSymbols: ["Volatility 75 Index", "Volatility 100 Index", "Step Index", "XAUUSD"],
   },
   {
     id: "xm",
@@ -170,8 +170,7 @@ export const SEARCHABLE_SYMBOLS: { symbol: string; label: string; group: string 
   { symbol: "Volatility 75 Index", label: "Deriv V75 Synthetic", group: "Synthetics" },
   { symbol: "Volatility 100 Index", label: "Deriv V100 Synthetic", group: "Synthetics" },
   { symbol: "Step Index", label: "Deriv Step Index", group: "Synthetics" },
-  { symbol: "Boom 500 Index", label: "Deriv Boom 500", group: "Synthetics" },
-  { symbol: "Crash 500 Index", label: "Deriv Crash 500", group: "Synthetics" },
-  { symbol: "GainX 400", label: "Weltrade GainX 400", group: "Synthetics" },
-  { symbol: "PainX 400", label: "Weltrade PainX 400", group: "Synthetics" },
+  { symbol: "FX Vol 20", label: "Weltrade FX Vol 20", group: "Synthetics" },
+  { symbol: "FlipX 1", label: "Weltrade FlipX 1", group: "Synthetics" },
+  { symbol: "FlipX 2", label: "Weltrade FlipX 2", group: "Synthetics" },
 ];
