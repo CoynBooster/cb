@@ -22,7 +22,8 @@ test('member source cannot render raw backend blocker messages or references; ad
  for(const forbidden of ['workerState.startBlock.message','workerState.startBlock.commandId','workerState.startBlock.order','workerState.startBlock.deal','Verify closed test in MT5 history','reconcileClosedTrade','Start requests bounded scanning'])assert.ok(!member.includes(forbidden),forbidden);
  assert.ok(!member.includes('setWorkerNotice(v.notice'));
  const console=read('artifacts/coyn-booster/src/components/cb/ControlConsole.tsx');
- assert.ok(console.includes('<AdminWorkerTools preview={preview} />'));
+ assert.ok(!console.includes('<AdminWorkerTools preview={preview} />'), 'obsolete Windows UX is not mounted');
+ assert.ok(console.includes('<TickwireReadOnlyStatus preview={preview} />'));
  const admin=read('artifacts/coyn-booster/src/components/cb/AdminWorkerTools.tsx');
  assert.ok(admin.includes('/api/cb/owner/vps/reconcile'));assert.ok(admin.includes('block.commandId'));
  assert.ok(admin.includes('Verify closed test in MT5 history'));

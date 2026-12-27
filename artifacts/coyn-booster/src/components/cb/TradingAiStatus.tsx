@@ -80,10 +80,18 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
       <div><h2>RouterLab trading review</h2><p className="cw-help">Optional review of a candidate already accepted by the local Tickwire strategy and risk checks.</p></div>
       {ai && <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${modeTone}`}>{ai.modeLabel}</span>}
     </div>
+    <div className="cb-model-grid mt-5" aria-label="Configured analysis models">
+      {([
+        ["Primary analyst", ai?.primaryModel],
+        ["Fallback reviewer", ai?.fallbackModel],
+      ] as const).map(([role, model]) => <article key={role} className="cb-model-card">
+        <span className="cb-model-icon" aria-hidden="true">CB</span>
+        <div><p>{role}</p><h3>{model || "No configuration loaded"}</h3><small>{model ? "Configured model ID · availability requires provider verification" : "Sign in and refresh to read server configuration"}</small></div>
+      </article>)}
+    </div>
+    <p className="cw-help">Model IDs are managed by an authorized administrator on the server. API usage is billed separately; no model purchase or checkout is offered here.</p>
     <dl className="cw-ai-status mt-4">
       <dt>Provider</dt><dd>RouterLab</dd>
-      <dt>Primary model</dt><dd>{ai?.primaryModel ?? "gpt-6-luna-trial"}</dd>
-      <dt>Fallback model</dt><dd>{ai?.fallbackModel ?? "minimax-m3.1-flash-trial"}</dd>
       <dt>Endpoint</dt><dd>{ai?.endpoint ?? "Invalid or unset base URL"}</dd>
       <dt>Configuration</dt><dd>{ai?.configured ? "Server settings present" : "Not configured"}</dd>
       <dt>Successful model review</dt><dd>{ai?.connectionVerified ? "Verified by a real successful review" : "Not yet verified"}</dd>

@@ -1,3 +1,4 @@
+import { useWorkspaceAppearance, WorkspaceAppearance } from "./WorkspaceAppearance";
 import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
 import { scanSessionActive, workerConnectionStatus } from "../../lib/vps-health";
@@ -7,7 +8,7 @@ import { brokerLotProblem, normalizeBrokerMinimumLot } from "../../lib/normalize
 import {
   type BabyPipsSessionId,
 } from "../../lib/babypips-timezones";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -416,9 +417,6 @@ export function MemberWorkspace({
   const [closeAllBusy, setCloseAllBusy] = useState<boolean>(false);
   const [targetLocked, setTargetLocked] = useState<boolean>(false);
   const [resetBusy, setResetBusy] = useState<boolean>(false);
-  const [showTradeLogs, setShowTradeLogs] = useState<boolean>(true);
-  const [scanCountdown, setScanCountdown] = useState<number>(1);
-  const [scanPulse, setScanPulse] = useState<boolean>(false);
   const [tickwireEngine, setTickwireEngine] = useState<{
     config: { autonomousExecutionReady: boolean; accountBindingConfigured?: boolean; blockers?: string[]; symbols: string[] };
     events?: { id: number; eventType: string; message: string; createdAt: string }[];
@@ -654,7 +652,6 @@ export function MemberWorkspace({
         executionMode: data.executionMode === "hft_tick" ? "hft_tick" : "standard",
         certificates: Array.isArray(data.certificates) ? data.certificates : [],
       });
-      setScanCountdown(6);
       if (!tickwireHydrated.current && data.session) {
         tickwireHydrated.current = true;
         if (data.session.symbol) updateSymbol(data.session.symbol);
@@ -1054,19 +1051,6 @@ export function MemberWorkspace({
   };
 
   const displayedSnapshot = workerOnline ? report?.snapshot : (!w || account.accountNumber === w.account_number) && connected ? account : null;
-  useEffect(() => {
-    if (!tickwireEngine?.session?.running) {
-      setScanCountdown(1);
-      setScanPulse(false);
-      return;
-    }
-    setScanCountdown(1);
-    const timer = window.setInterval(() => {
-      setScanCountdown(1);
-      setScanPulse((prev) => !prev);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [tickwireEngine?.session?.running]);
   const parsedProfitTarget = Number(profitTargetInput);
   const activeProfitTarget = Number.isFinite(parsedProfitTarget) && parsedProfitTarget > 0 ? parsedProfitTarget : 0;
   const money = (value: number | null) =>
@@ -1093,16 +1077,10 @@ export function MemberWorkspace({
       ? liveBalanceNum - sessionStartBal
       : verifiedClosedProfit ?? 0;
   const sessionProfitMade = Math.max(0, Number(rawClosedSessionProfit.toFixed(2)));
-  const topDownTimeframes = useMemo(() => {
-    const summaryText = tickwireEngine?.session?.lastSignalSummary || "";
-    const labels = ["W1", "D1", "H4", "H1", "M30", "M15", "M5", "M1"] as const;
-    return labels.map((tf) => {
-      const m = summaryText.match(new RegExp(`\\b${tf}([↑↓↔])(\\(CHoCH\\))?`));
-      const dir = m ? m[1] : null;
-      const choch = Boolean(m && m[2]);
-      return { tf, dir, choch };
-    });
-  }, [tickwireEngine?.session?.lastSignalSummary]);
+  const topDownTimeframes = ["W1", "D1", "H4", "H1", "M30", "M15", "M5", "M1"].map((tf) => {
+    const match = (tickwireEngine?.session?.lastSignalSummary || "").match(new RegExp(`\\b${tf}([↑↓↔])`));
+    return { tf, direction: match?.[1] ?? null };
+  });
   const targetProgressPct = activeProfitTarget > 0 && sessionProfitMade > 0
     ? Math.min(100, Math.round((sessionProfitMade / activeProfitTarget) * 100))
     : 0;
@@ -1148,10 +1126,11 @@ export function MemberWorkspace({
     }
     seenCertCountRef.current = certificatesList.length;
   }, [certificatesList, preview, symbol, tickwireEngine, user.id]);
+  const appearance = useWorkspaceAppearance();
   const activeSectionLabel = navItems.find((item) => item.id === section)?.label ?? "Dashboard";
 
   return (
-    <div className="cw-shell cw-theme-red">
+    <div className={appearance.className}>
       {/* Clean Client Navigation Sidebar */}
       <aside
         className={`cw-sidebar ${mobileOpen ? "cw-sidebar-open" : ""}`}
@@ -1235,6 +1214,8 @@ export function MemberWorkspace({
           </div>
 
           <div className="cw-topbar-right">
+            <WorkspaceAppearance {...appearance} />
+            <AccountActions preview={preview} />
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold tracking-wide ${
                 botRunning
@@ -1247,7 +1228,7 @@ export function MemberWorkspace({
                   botRunning ? "animate-pulse bg-emerald-400" : "bg-red-500"
                 }`}
               />
-              {botRunning ? "ONLINE" : "OFFLINE"}
+              {botRunning ? "Running" : "Stopped"}
             </span>
           </div>
         </header>
@@ -1257,7 +1238,7 @@ export function MemberWorkspace({
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/25 p-3 text-xs text-red-200">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
               <p>
-                <strong>Layout preview</strong> — sign in to connect your live MT5 account and run Coyn Booster.
+                <strong>Layout preview</strong> — no account connection, provider calls or orders are active here.
               </p>
             </div>
           )}
@@ -1266,7 +1247,7 @@ export function MemberWorkspace({
           {section === "dashboard" && (
             <div className="space-y-5 cb-fade-in">
               {/* STEP 1 / 2: ACCOUNT CONNECTION OR CONNECTED ACCOUNT CARD */}
-              <section className="rounded-3xl border border-red-500/30 border-t-2 border-t-red-600 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-4 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.45)] sm:p-5">
+              <section className="cb-account-card rounded-3xl border border-red-500/30 border-t-2 border-t-red-600 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-4 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.45)] sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-red-400">Trading Account</p>
@@ -1604,7 +1585,7 @@ export function MemberWorkspace({
               {/* STEP 3: THE COYN BOOSTER BOT (ONE BOT ONLY) */}
               <section
                 aria-label="Coyn Booster trading bot"
-                className={`relative overflow-hidden rounded-3xl border border-t-2 bg-[#050507] p-4 transition sm:p-5 ${
+                className={`cb-bot-card relative overflow-hidden rounded-3xl border border-t-2 bg-[#050507] p-4 transition sm:p-5 ${
                   botRunning
                     ? "border-emerald-500/45 border-t-emerald-500 shadow-[0_0_32px_-12px_rgba(16,185,129,0.45)]"
                     : "border-red-500/35 border-t-red-600 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.35)]"
@@ -1625,152 +1606,117 @@ export function MemberWorkspace({
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="text-sm font-black uppercase tracking-wide text-white">
-                            {botRunning ? "BOT RUNNING" : "BOT READY"}
+                            {botRunning ? "Bot running" : "Bot stopped"}
                           </h2>
                           <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-300">
-                            HFT
+                            MT5
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-400">
-                          {Object.keys(pairConfig).length} active trading pair{Object.keys(pairConfig).length === 1 ? "" : "s"}
+                          {Object.values(pairConfig).filter((cfg) => cfg.enabled).length} selected instrument{Object.values(pairConfig).filter((cfg) => cfg.enabled).length === 1 ? "" : "s"}
                         </p>
                       </div>
                     </div>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold text-zinc-300">
-                      {tickwireReady ? "DEMO READY" : ownerAccess ? "SETUP REQUIRED" : "CONNECTED"}
+                      {isConnected ? "Account data available" : "Not connected"}
                     </span>
                   </div>
 
-                  {botRunning && (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-center">
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-bold tracking-wide text-emerald-200">
-                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                          Settings Locked While Bot Is Running
-                        </span>
-                      </div>
-
-                      {/* Premium Live Market Scanner Panel */}
-                      <div className="overflow-hidden rounded-2xl border border-emerald-500/30 bg-[#07090b] p-4 shadow-[inset_0_1px_0_rgba(16,185,129,0.12)]">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
-                          <div className="flex items-center gap-2">
-                            <span className="relative flex h-2.5 w-2.5">
-                              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                            </span>
-                            <span className="text-[11px] font-black uppercase tracking-[0.16em] text-emerald-300">
-                              Live Market Scanner
-                            </span>
-                          </div>
-                          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-                            {(Object.keys(pairConfig).join(" · ") || symbol)} · W1 → M1
-                          </span>
-                        </div>
-
-                        <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-                            <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
-                              <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
-                              <circle
-                                cx="48"
-                                cy="48"
-                                r="40"
-                                fill="none"
-                                stroke="#10B981"
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeDasharray={251.2}
-                                strokeDashoffset={scanPulse ? 28 : 72}
-                                className="transition-[stroke-dashoffset] duration-700 ease-in-out"
-                              />
-                            </svg>
-                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                              <span className="font-mono text-xl font-black tabular-nums text-white">{scanCountdown}s</span>
-                              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-300">Next Scan</span>
-                            </div>
-                          </div>
-
-                          <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-left">
-                            <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start">
-                              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                                1s Live Scan
-                              </span>
-                              <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                                Top-Down 8 TF
-                              </span>
-                              <span className="rounded-lg border border-white/10 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                                Pulse &amp; Structure
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-emerald-300 transition-[width] duration-700 ease-in-out"
-                                style={{ width: scanPulse ? "94%" : "58%" }}
-                              />
-                            </div>
-                            <p className="text-[11px] leading-relaxed text-zinc-300">
-                              {(tickwireEngine?.session?.lastSignalSummary || "Scanning active pairs across W1, D1, H4, H1, M30, M15, M5, and M1...")
-                                .replace(/\bTickwire\b/gi, "Coyn Booster")
-                                .replace(/\bRouterLab\b/gi, "AI Guard")}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Top-Down 8-Timeframe Live Strip */}
-                        <div className="mt-3.5 border-t border-white/[0.07] pt-3">
-                          <div className="mb-1.5 flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.14em] text-zinc-400">
-                            <span>Top-Down Timeframes</span>
-                            <span className="text-emerald-300/90">Live Structure</span>
-                          </div>
-                          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
-                            {topDownTimeframes.map(({ tf, dir, choch }) => {
-                              const tone =
-                                dir === "↑"
-                                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                                  : dir === "↓"
-                                    ? "border-red-500/40 bg-red-500/10 text-red-300"
-                                    : "border-white/10 bg-black/60 text-zinc-300";
-                              return (
-                                <div
-                                  key={tf}
-                                  className={`flex flex-col items-center justify-center rounded-lg border px-1.5 py-1 text-center ${tone}`}
-                                  title={choch ? `${tf} Change of Character` : `${tf} live scan`}
-                                >
-                                  <span className="font-mono text-[10px] font-extrabold">{tf}</span>
-                                  <span className="font-mono text-[10px] leading-tight">
-                                    {dir ?? "·"}
-                                    {choch ? "⚡" : ""}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="mt-3.5 grid w-full grid-cols-3 gap-2 border-t border-white/[0.07] pt-3 text-center">
-                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Open Orders</p>
-                            <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
-                              {displayedSnapshot ? displayedSnapshot.positions.length : 0}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Profit Made</p>
-                            <p className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums ${sessionProfitMade > 0 ? "text-emerald-300" : "text-white"}`}>
-                              {`${sessionProfitMade > 0 ? "+" : ""}${sessionProfitMade.toFixed(2)} ${currencyBadge(displayedSnapshot?.currency)}`}
-                            </p>
-                          </div>
-                          <div className="rounded-xl border border-white/[0.07] bg-black/70 px-2 py-2">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Target</p>
-                            <p className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
-                              {activeProfitTarget > 0 ? `${activeProfitTarget.toFixed(0)} ${currencyBadge(displayedSnapshot?.currency)}` : "Off"}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
+                  {/* Redesigned Dark-Terminal Command Deck: Start / Stop / Close All */}
+                  <div className="space-y-2.5 rounded-2xl border border-white/10 bg-gradient-to-b from-[#0d0f14] to-[#060709] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">
+                        <Zap className={`h-3 w-3 ${botRunning ? "text-emerald-400" : "text-red-400"}`} aria-hidden="true" />
+                        Bot Controls
+                      </span>
+                      <span className={`font-mono text-[10px] font-bold uppercase ${botRunning ? "text-emerald-300" : "text-zinc-500"}`}>
+                        {botRunning ? "Running" : "Standby"}
+                      </span>
                     </div>
-                  )}
 
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
+                          botRunning
+                            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 shadow-[inset_0_0_20px_rgba(16,185,129,0.2)]"
+                            : "border-emerald-400/60 bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-600 text-black shadow-[0_12px_28px_-10px_rgba(16,185,129,0.85)] hover:brightness-110"
+                        } disabled:cursor-not-allowed disabled:opacity-65`}
+                        disabled={workerBusy || preview || botRunning}
+                        onClick={handleBotToggle}
+                      >
+                        <Play className={`h-4 w-4 ${botRunning ? "text-emerald-300" : "fill-black text-black"}`} aria-hidden="true" />
+                        <span>{workerBusy && !botRunning ? "Starting..." : botRunning ? "Running" : "Start Bot"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
+                          botRunning
+                            ? "border-red-500/75 bg-gradient-to-r from-red-700 via-red-600 to-red-700 text-white shadow-[0_12px_28px_-10px_rgba(220,38,38,0.9)] hover:brightness-110"
+                            : "border-white/10 bg-black/70 text-zinc-500"
+                        } disabled:cursor-not-allowed disabled:opacity-55`}
+                        disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
+                        onClick={() => void triggerBot("stop")}
+                      >
+                        {botRunning ? (
+                          <Square className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
+                        ) : (
+                          <Power className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+                        )}
+                        <span>{workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Stopped"}</span>
+                      </button>
+                    </div>
+
+                    {tickwireReady && (
+                      <button
+                        type="button"
+                        disabled={closeAllBusy || preview}
+                        onClick={async () => {
+                          if (preview) return;
+                          setCloseAllBusy(true);
+                          try {
+                            const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
+                            const d = await r.json().catch(() => ({}));
+                            setWorkerNotice(d.message || "Close all trades command sent.");
+                            void refreshTickwire();
+                          } finally {
+                            setCloseAllBusy(false);
+                          }
+                        }}
+                        className="flex h-11 w-full items-center justify-between rounded-xl border border-red-500/35 bg-gradient-to-r from-red-950/60 via-black/90 to-red-950/60 px-4 text-xs font-extrabold uppercase tracking-[0.1em] text-red-100 transition hover:border-red-400/60 hover:from-red-900/60 hover:to-red-900/60 active:scale-[0.99] disabled:opacity-50"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                          <span>{closeAllBusy ? "Closing All Trades..." : "Close All Open Trades"}</span>
+                        </span>
+                        <span className="rounded-full border border-white/15 bg-black/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                          {displayedSnapshot ? displayedSnapshot.positions.length : 0} open
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <section className="cb-scan-card" aria-label="Market scan">
+                    <div className="cb-section-title"><h3><Activity size={16} />Market scan</h3><span className="cw-tag">{botRunning ? "Session active" : "Stopped"}</span></div>
+                    <p className="cb-symbols">{Object.entries(pairConfig).filter(([, cfg]) => cfg.enabled).map(([name]) => name).join(" · ") || "No instruments selected"}</p>
+                    <p role="status">{tickwireEngine?.session?.lastSignalSummary || (botRunning ? "Waiting for a reported market decision." : "No new analysis while the bot is stopped.")}</p>
+                    <details className="cb-timeframe-details"><summary>Timeframe context</summary><div className="cb-timeframe-grid">{topDownTimeframes.map(({ tf, direction }) => <span key={tf}><strong>{tf}</strong><small>{direction || "—"}</small></span>)}</div><p>Last reported context, not a live signal or order confirmation.</p></details>
+                    <button type="button" className="cb-text-action" onClick={() => go("logs")}>View activity</button>
+                  </section>
+
+                  <section className="cb-live-positions" aria-label="Open positions">
+                    <div className="cb-section-title"><h3>Open positions</h3><span className="cw-tag">{displayedSnapshot ? displayedSnapshot.positions.length : "—"}</span></div>
+                    {!displayedSnapshot ? <p>Connect an account to see its positions.</p> : displayedSnapshot.positions.length === 0 ? <p>No open positions reported.</p> :
+                      <ul>{displayedSnapshot.positions.map((position, index) => {
+                        const p = (position && typeof position === "object" ? position : {}) as { ticket?: string; symbol?: string; type?: string; volume?: number; profit?: number };
+                        return <li key={p.ticket || index}><span><strong>{p.symbol || "Symbol unavailable"}</strong><small>{p.type || "Side unavailable"} · {typeof p.volume === "number" ? p.volume : "—"} lots</small></span><span className={typeof p.profit === "number" && p.profit < 0 ? "cb-negative" : "cb-neutral-value"}>{typeof p.profit === "number" && Number.isFinite(p.profit) ? money(p.profit) : "—"}</span></li>;
+                      })}</ul>}
+                  </section>
+
+                  <details className="cb-trading-settings">
+                    <summary>Trading settings <span>Instruments, lot size & target</span></summary>
+                    <div className="mt-4 space-y-4">
                   {/* SINGLE UNIFIED TRADING SETUP CARD: Pair + Lot + Auto + Trades Count all inline */}
                   <div className="space-y-3 rounded-2xl border border-white/10 bg-[#08090c] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2054,6 +2000,9 @@ export function MemberWorkspace({
                     </div>
                   )}
 
+                    </div>
+                  </details>
+
                   {ownerAccess && botRunning && tickwireEngine?.session?.lastSignalSummary?.includes("Enabled sessions:") && (
                     <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-100">
                       <p>Waiting, not trading: it is outside your chosen trading hours.</p>
@@ -2063,84 +2012,9 @@ export function MemberWorkspace({
                     </div>
                   )}
 
-                  {/* Redesigned Dark-Terminal Command Deck: Start / Stop / Close All */}
-                  <div className="space-y-2.5 rounded-2xl border border-white/10 bg-gradient-to-b from-[#0d0f14] to-[#060709] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">
-                        <Zap className={`h-3 w-3 ${botRunning ? "text-emerald-400" : "text-red-400"}`} aria-hidden="true" />
-                        Bot Controls
-                      </span>
-                      <span className={`font-mono text-[10px] font-bold uppercase ${botRunning ? "text-emerald-300" : "text-zinc-500"}`}>
-                        {botRunning ? "Engine Armed · 1s Cycle" : "Standby"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
-                          botRunning
-                            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 shadow-[inset_0_0_20px_rgba(16,185,129,0.2)]"
-                            : "border-emerald-400/60 bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-600 text-black shadow-[0_12px_28px_-10px_rgba(16,185,129,0.85)] hover:brightness-110"
-                        } disabled:cursor-not-allowed disabled:opacity-65`}
-                        disabled={workerBusy || preview || botRunning}
-                        onClick={handleBotToggle}
-                      >
-                        <Play className={`h-4 w-4 ${botRunning ? "text-emerald-300" : "fill-black text-black"}`} aria-hidden="true" />
-                        <span>{workerBusy && !botRunning ? "Starting..." : botRunning ? "Running" : "Start Bot"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
-                          botRunning
-                            ? "border-red-500/75 bg-gradient-to-r from-red-700 via-red-600 to-red-700 text-white shadow-[0_12px_28px_-10px_rgba(220,38,38,0.9)] hover:brightness-110"
-                            : "border-white/10 bg-black/70 text-zinc-500"
-                        } disabled:cursor-not-allowed disabled:opacity-55`}
-                        disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
-                        onClick={() => void triggerBot("stop")}
-                      >
-                        {botRunning ? (
-                          <Square className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
-                        ) : (
-                          <Power className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-                        )}
-                        <span>{workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Stopped"}</span>
-                      </button>
-                    </div>
-
-                    {tickwireReady && (
-                      <button
-                        type="button"
-                        disabled={closeAllBusy || preview}
-                        onClick={async () => {
-                          if (preview) return;
-                          setCloseAllBusy(true);
-                          try {
-                            const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
-                            const d = await r.json().catch(() => ({}));
-                            setWorkerNotice(d.message || "Close all trades command sent.");
-                            void refreshTickwire();
-                          } finally {
-                            setCloseAllBusy(false);
-                          }
-                        }}
-                        className="flex h-11 w-full items-center justify-between rounded-xl border border-red-500/35 bg-gradient-to-r from-red-950/60 via-black/90 to-red-950/60 px-4 text-xs font-extrabold uppercase tracking-[0.1em] text-red-100 transition hover:border-red-400/60 hover:from-red-900/60 hover:to-red-900/60 active:scale-[0.99] disabled:opacity-50"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                          <span>{closeAllBusy ? "Closing All Trades..." : "Close All Open Trades"}</span>
-                        </span>
-                        <span className="rounded-full border border-white/15 bg-black/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
-                          {displayedSnapshot ? displayedSnapshot.positions.length : 0} open
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
                   {/* Clean 1-line Status Footer (Full Logs live in the Logs menu tab) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#08090c] px-4 py-2.5 text-xs">
-                    <p role="status" className="min-w-0 flex-1 truncate text-[11px] text-zinc-300">
+                    <p role="status" className="min-w-0 flex-1 break-words text-[12px] leading-relaxed text-zinc-300">
                       {workerNotice ||
                         (tickwireReady
                           ? tickwireEngine?.session?.running

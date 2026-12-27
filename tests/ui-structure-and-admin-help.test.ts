@@ -14,8 +14,9 @@ test("client navigation exposes Dashboard, Certificates, Plans, Support, and Acc
   assert.ok(member.includes("Account Nickname"));
   assert.ok(member.includes("Search Server"));
   assert.ok(member.includes("Free Margin"));
-  assert.ok(member.includes("active trading pair"));
-  assert.ok(member.includes("Next Scan"));
+  assert.ok(member.includes("selected instrument"));
+  assert.ok(member.includes('aria-label="Market scan"'));
+  assert.ok(!member.includes("Next Scan"), "must not invent a live scan countdown");
   assert.ok(!member.includes("showCertGallery"));
   assert.ok(!member.includes("DEMO ENGINE"));
 });

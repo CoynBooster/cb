@@ -1,13 +1,9 @@
+import { useWorkspaceAppearance, WorkspaceAppearance } from "./WorkspaceAppearance";
 import { AdminHelpTip } from "./AdminHelpTip";
-import { AdminWorkerTools } from "./AdminWorkerTools";
-import { VpsConnection } from "./VpsConnection";
 import { TradingAiStatus } from "./TradingAiStatus";
 import { AccountActions } from "./AccountActions";
-import { MonitorOverview } from "./MonitorOverview";
-import { AdminMonitorSetup } from "./AdminMonitorSetup";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
 import { TickwireDemoExecutionPanel } from "./TickwireDemoExecutionPanel";
-import { SandboxEnginePanel } from "./SandboxEnginePanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CreditCard, Globe, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
@@ -213,14 +209,15 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     setTab(next);
     if (!preview && user?.id) { try { sessionStorage.setItem(`cb-control-section:${user.id}`, next); } catch {} }
   }
+  const appearance = useWorkspaceAppearance();
   const current = tabs.find((item) => item.id === tab)!;
-  return <div className="cw-shell cw-theme-red">
+  return <div className={appearance.className}>
     <aside className={`cw-sidebar ${menu ? "cw-sidebar-open" : ""}`}>
       <div className="cw-brand"><CBMark compact /><div><strong>COYN BOOSTER</strong><span>ADMINISTRATION</span></div><button className="cw-mobile-close" aria-label="Close control navigation" onClick={() => setMenu(false)}><X size={20} /></button></div>
       <p className="cw-nav-label">ADMINISTRATION</p><nav aria-label="Control navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} aria-current={tab === id ? "page" : undefined} className={tab === id ? "cw-nav-active" : ""} onClick={() => { selectTab(id); setMenu(false); setError(""); window.scrollTo(0, 0); }}><Icon size={18} />{label}</button>)}</nav>
       <div className="cw-sidebar-bottom"><p className="cw-nav-label">CLIENT VIEW</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-primary cw-full">Open Client Dashboard</Link></div><p className="cw-help">Administrator access has no subscription charge. Client trading controls stay separated on the Client Dashboard.</p></div>
     </aside>{menu && <button className="cw-scrim" aria-label="Close control overlay" onClick={() => setMenu(false)} />}
-    <div className="cw-main"><header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open control navigation" onClick={() => setMenu(true)}><Menu size={20} /></button><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-tag">{preview ? "LAYOUT PREVIEW" : "ADMIN ACCESS"}</span><AccountActions preview={preview} /></div></header>
+    <div className="cw-main"><header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open control navigation" onClick={() => setMenu(true)}><Menu size={20} /></button><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-tag">{preview ? "LAYOUT PREVIEW" : "ADMIN ACCESS"}</span><WorkspaceAppearance {...appearance} /><AccountActions preview={preview} /></div></header>
       <main className="cw-content">{preview && <div className="cw-banner">Layout preview only. No account data or admin operations are available.</div>}
         <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / ADMIN PORTAL</p><h1>{current.label}</h1><p>Separate administrator workspace. Click any info icon beside a section or setting for a plain-language explanation.</p></div>{!preview && <button className="cw-secondary" onClick={() => void refresh()}>Refresh</button>}</div>
         {error && <p role="alert" className="cw-notice">{error}</p>}
@@ -394,30 +391,15 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <h2>Broker Connections &amp; Monitoring</h2>
               <AdminHelpTip
                 title="Connections & Monitor"
-                whatItDoes="Shows your Tickwire broker connection health, read-only MT5 monitor telemetry, and legacy VPS/MQ5 tokens."
-                whatItControls="Credential verification, monitoring EA tokens, and worker diagnostics (admin-only)."
+                whatItDoes="Shows the existing hosted broker connection and current account health."
+                whatItControls="Read-only provider status and account diagnostics (admin-only)."
                 whenChanged="Existing tokens are preserved across updates. Only rotate a token if you want to replace it."
               />
             </div>
-            <p className="cw-help">Admin-only connection diagnostics. Clients never see VPS tokens, secrets, or backend logs.</p>
+            <p className="cw-help">Private connection status. Credentials and raw backend logs are never exposed to members.</p>
           </section>
           <TickwireReadOnlyStatus preview={preview} />
-          <MonitorOverview preview={preview} onSetup={() => selectTab("connection")} />
-          <VpsConnection preview={preview} />
-          <AdminWorkerTools preview={preview} />
-          <details className="cw-panel">
-            <summary className="cursor-pointer font-semibold text-white">Optional: MQ5 Chart Monitor Token &amp; WebRequest Setup</summary>
-            <div className="mt-4 space-y-5">
-              <AdminMonitorSetup preview={preview} />
-              <div className="border-t border-white/10 pt-4">
-                <h3 className="font-semibold text-white">Desktop MetaTrader 5 WebRequest URL</h3>
-                <p className="cw-help">Only needed if you use the standalone MT5 Chart Monitor EA. In MT5 Options → Experts, enable Allow WebRequest for listed URL and add:</p>
-                <div className="cw-webrequest mt-2">https://cb-3gcb.onrender.com</div>
-                <button className="cw-secondary mt-3" onClick={async () => { try { await navigator.clipboard.writeText("https://cb-3gcb.onrender.com"); setError("Trusted MT5 URL copied."); } catch { setError("Copy the displayed URL manually."); } }}>Copy MT5 URL</button>
-                <ol className="cw-mt5-steps mt-4"><li>Keep DLL imports OFF.</li><li>Heartbeat: <code>https://cb-3gcb.onrender.com/api/cb/bridge/heartbeat</code></li><li>Generate a private monitoring token above and paste it into the EA Inputs, then press Check connection.</li></ol>
-              </div>
-            </div>
-          </details>
+
         </div>}
 
         {tab === "robot" && <div className="space-y-5 cb-fade-in">
@@ -880,7 +862,6 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           </div>
         </section>
         <TickwireDemoExecutionPanel preview={preview} />
-        <SandboxEnginePanel />
         </div>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>
       </main>
