@@ -301,21 +301,21 @@ export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {
 }> = {
   standard_scalping: {
     id: "standard_scalping",
-    label: "Standard Scalping",
-    badge: "CLOSED-CANDLE ENGINE",
+    label: "Standard TP and trailing",
+    badge: "STANDARD EXITS",
     cadence: "Closed M1 / multi-timeframe confluence",
     engine: "Deterministic local Python rules · $0 AI API credits",
-    description: "Evaluates completed candles with trend, momentum, spread, and protective SL/TP validation. Default mode used for clean, repeatable demo execution.",
+    description: "Leaves positions under their attached take-profit and the worker's existing trailing-stop management. Entry rules are selected separately in Admin > Strategies.",
     riskNote: "Demo-only guardrails remain enforced on every order.",
   },
   hft_tick: {
     id: "hft_tick",
-    label: "Legacy Fast M1 Breakout",
-    badge: "NOT TICK-LEVEL HFT",
-    cadence: "Completed M1 candles with worker polling",
+    label: "Quick profit capture",
+    badge: "LOT-SCALED USD CLOSE",
+    cadence: "Worker-cycle position checks",
     engine: "Deterministic local Python rules · $0 AI API credits",
-    description: "This old saved preference no longer activates an entry rule. Use the individual Legacy fast M1 breakout switch in Admin > Strategies only for explicit demo testing.",
-    riskNote: "It is a closed-candle scalping rule, not HFT. Demo-only and all broker/risk checks remain enforced.",
+    description: "For eligible USD demo accounts, closes an individual position after its lot-scaled profit target is met. It does not select or enable an entry strategy.",
+    riskNote: "The worker checks on its cycle, so this is not an instant close or tick-level HFT. Demo-only and broker/risk checks remain enforced.",
   },
 };
 

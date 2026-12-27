@@ -33,6 +33,7 @@ export const BOT_TOGGLES = [
   ["spreadPointsCeiling", "Also use a fixed spread ceiling in points", "OFF judges spread only against the stop-loss distance, which works for any symbol and price format. ON also enforces the points boxes.", false],
   ["volatilitySizing", "Reduce size in wide spread", "May lower your chosen lot. OFF uses your lot exactly.", false],
   ["allowAnyBrokerSymbol", "Allow any broker symbol", "OFF limits pairs to the server's symbol list.", false],
+  ["lotSizeLimit", "Lot size & safety restrictions", "OFF removes local lot-size, stop-risk, and 6-order caps for demo testing (mandatory Stop Loss and broker margin/volume rules still apply). Turn ON to enforce local safety caps.", false],
 ] as const;
 
 const ALL_BOT_TOGGLES = [...BOT_TOGGLES, ...BOT_STRATEGY_TOGGLES] as const;

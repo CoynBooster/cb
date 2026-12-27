@@ -157,7 +157,7 @@ export function buildRouterlabSnapshot(input: {
     timeframe: "M1" as const,
     contextTimeframes: ["M5", "M15"] as const,
     quote: input.quote,
-    candles: { m1, m5, m15 },
+    candles: { m1: m1.slice(-20), m5: m5.slice(-25), m15: m15.slice(-12) },
     contract: {
       tickSize: input.spec.tickSize,
       tickValueLoss: input.tickValueLoss,
@@ -295,8 +295,8 @@ export function routerlabConfig(env: RouterlabEnv) {
   const baseUrl = safeBaseUrl(env.ROUTERLAB_BASE_URL);
   const model = (env.ROUTERLAB_MODEL || "gpt-6-luna-trial").trim();
   const fallbackModel = (env.ROUTERLAB_FALLBACK_MODEL || "minimax-m3.1-flash-trial").trim();
-  const maxTokens = positiveInteger(env.AI_MAX_TOKENS, 512, 512);
-  const timeoutSeconds = positiveInteger(env.AI_TIMEOUT_SECONDS, 20, 20);
+  const maxTokens = positiveInteger(env.AI_MAX_TOKENS, 512, 1024);
+  const timeoutSeconds = positiveInteger(env.AI_TIMEOUT_SECONDS, 30, 45);
   const maxCallsPerHour = positiveInteger(env.ROUTERLAB_MAX_API_CALLS_PER_HOUR, 10, 200);
   const validModel = (value: string) => /^[A-Za-z0-9._:/-]{1,120}$/.test(value);
   const key = env.ROUTERLAB_API_KEY?.trim() || "";
@@ -304,7 +304,7 @@ export function routerlabConfig(env: RouterlabEnv) {
     Boolean(key) && maxTokens !== null && timeoutSeconds !== null && maxCallsPerHour !== null;
   return {
     enabled, provider, configured: valid, baseUrl, model, fallbackModel, key,
-    maxTokens: maxTokens ?? 512, timeoutSeconds: timeoutSeconds ?? 20, maxCallsPerHour: maxCallsPerHour ?? 10,
+    maxTokens: maxTokens ?? 512, timeoutSeconds: timeoutSeconds ?? 30, maxCallsPerHour: maxCallsPerHour ?? 10,
     endpoint: baseUrl ? `${baseUrl}/chat/completions` : null,
   };
 }

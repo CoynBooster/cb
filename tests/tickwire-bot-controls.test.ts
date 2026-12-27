@@ -80,7 +80,7 @@ function fakeBroker(options: {
       return Response.json({ minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, digits: 2, point: 0.01, stopsLevel: 10, tickSize: 0.01 });
     }
     if (url.includes("/symbols/") && url.endsWith("/current-price") && options.valuationData) {
-      return Response.json({ bid: 2001, ask: 2001.1, lossTickValue: 1 });
+      return Response.json({ bid: 2001, ask: 2001.1, lossTickValue: 1, time: "2026-12-24T10:00:00Z" });
     }
     if (url.endsWith("/trade")) {
       const body = JSON.parse(String(init?.body));

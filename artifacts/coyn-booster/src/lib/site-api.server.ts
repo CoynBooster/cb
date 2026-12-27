@@ -28,6 +28,7 @@ import {
   runBrokerDemoAcceptanceTest,
 } from "./tickwire-execution.server";
 import {
+  acquireOrRenewTickwireLease,
   clearTickwireKillSwitch,
   getTickwireLease,
   getTickwireSession,
@@ -328,9 +329,7 @@ export async function siteApi(request: Request): Promise<Response> {
             : Promise.resolve(null),
         ]);
         const config = getTickwireExecutionConfigStatus(twEnv, session);
-        if (session.running && config.autonomousExecutionReady) {
-          ensureTickwireWorkerLoop(database(), process.env);
-        }
+        // Never auto-start the worker loop from a read-only GET; only explicit Start activates trading.
         // Entries come from the bot log; wins and losses only from the broker's closed-trade history.
         let buys = 0;
         let sells = 0;
@@ -426,13 +425,16 @@ export async function siteApi(request: Request): Promise<Response> {
       if (path === "/api/cb/owner/tickwire-engine/close-all" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
         const flatten = await flattenAllDemoPositions(twEnv, `manual-closeall-${Date.now()}`, fetch, true);
-        const msg = `Close All Trades requested: ${flatten.message}`;
+        const cleanDetail = flatten.ok
+          ? flatten.message
+          : flatten.message.replace(/^Kill switch engaged locally,\s*but\s*/i, "Broker close-all timed out: ");
+        const msg = `Close All Trades: ${cleanDetail}`;
         await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg, undefined, twEnv);
         const saved = await updateTickwireSession(database(), owner, () => ({
           lastSignalSummary: msg,
           lastReason: msg,
         }), twEnv);
-        return json({ ok: flatten.ok, message: flatten.message, session: saved });
+        return json({ ok: flatten.ok, message: cleanDetail, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -501,7 +503,7 @@ export async function siteApi(request: Request): Promise<Response> {
             if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
-                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(6, Math.round(orders)) : 1,
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
                 enabled: obj.enabled !== false,
                 ...(obj.auto === true ? { auto: true } : {}),
               };
@@ -543,14 +545,15 @@ export async function siteApi(request: Request): Promise<Response> {
               errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
             }, 409);
           }
+          const safeOrders = Math.max(1, Math.min(200, Math.floor(Number(entry.orders) || 1)));
           if (entry.auto) {
             // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
-            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: 1, enabled: true, auto: true };
+            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: safeOrders, enabled: true, auto: true };
             continue;
           }
           const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
           if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
-          verifiedPairConfig[sym] = { lot: entry.lot, orders: 1, enabled: true };
+          verifiedPairConfig[sym] = { lot: entry.lot, orders: safeOrders, enabled: true };
         }
         const pairConfig = verifiedPairConfig;
         const pairLots = Object.fromEntries(
@@ -617,13 +620,18 @@ export async function siteApi(request: Request): Promise<Response> {
           lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
         }), twEnv);
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
+        await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
         ensureTickwireWorkerLoop(database(), process.env);
-        const firstCycle = await runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch((err) => ({
-          status: "NO_SIGNAL" as const,
-          summary: err instanceof Error ? err.message : "Initial cycle scheduled.",
-        }));
+        void runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch(() => {});
         const lease = await getTickwireLease(database(), twEnv);
-        return json({ session: saved, lease, firstCycle, account: reconciled.account, positions: reconciled.positions, pendingOrderCount: reconciled.pendingOrderCount });
+        return json({
+          session: saved,
+          lease,
+          firstCycle: { status: "NO_SIGNAL", summary: "Initial scan started." },
+          account: reconciled.account,
+          positions: reconciled.positions,
+          pendingOrderCount: reconciled.pendingOrderCount,
+        });
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -691,10 +699,11 @@ export async function siteApi(request: Request): Promise<Response> {
             if (!validSym(sym) || !v || typeof v !== "object") continue;
             const obj = v as Record<string, unknown>;
             const lot = Number(obj.lot);
+            const orders = Number(obj.orders);
             if (Number.isFinite(lot) && lot >= 0.001) {
               out[sym] = {
                 lot: Number(lot.toFixed(4)),
-                orders: 1,
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
                 enabled: obj.enabled !== false,
                 ...(obj.auto === true ? { auto: true } : {}),
               };
@@ -907,13 +916,14 @@ export async function siteApi(request: Request): Promise<Response> {
         }
       }
       if (path === "/api/cb/owner/execution-mode") {
+        if (!permanentOwner) return json({ error: "Only the verified owner can manage the demo profit-exit mode." }, 403);
         if (request.method === "GET") {
           const current = await getOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner));
           return json({ ...current, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
         if (request.method === "PATCH") {
           const input = executionModeSchema.safeParse(await request.json().catch(() => null));
-          if (!input.success) return json({ error: "Select either Standard Scalping or HFT Tick Mode." }, 400);
+          if (!input.success) return json({ error: "Select either standard TP/trailing or quick profit capture." }, 400);
           const saved = await setOwnerExecutionMode(database(), await resolveOwnerWorkerUserId(database(), owner, permanentOwner), input.data.mode);
           return json({ ...saved, profiles: EXECUTION_MODE_PROFILES, adminOnly: true });
         }
@@ -1157,12 +1167,28 @@ if (
         startTickwireStreamSupervisor();
         const env = await selectedTickwireEnv();
         const session = await getTickwireSession(database(), "boot", env);
-        const cfg = getTickwireExecutionConfigStatus(env, session);
-        if (session.running && cfg.autonomousExecutionReady) {
-          ensureTickwireWorkerLoop(database(), process.env);
+        if (session.running) {
+          await updateTickwireSession(
+            database(),
+            "boot",
+            () => ({
+              running: false,
+              lastReason: "Bot disarmed automatically after server restart. Tap Start Bot when ready.",
+            }),
+            env,
+          );
+          await recordTickwireEvent(
+            database(),
+            null,
+            "boot",
+            "WORKER_STOPPED",
+            "Bot disarmed automatically on server restart so it never auto-starts without manual Start.",
+            undefined,
+            env,
+          ).catch(() => {});
         }
       } catch {
-        // Non-fatal: owner GET or Start will still resume cleanly
+        // Non-fatal: owner can still start manually when ready
       }
     })();
   }, 4_000);

@@ -1,3 +1,4 @@
+import { AdminHelpTip } from "./AdminHelpTip";
 import { AdminWorkerTools } from "./AdminWorkerTools";
 import { VpsConnection } from "./VpsConnection";
 import { TradingAiStatus } from "./TradingAiStatus";
@@ -9,21 +10,24 @@ import { TickwireDemoExecutionPanel } from "./TickwireDemoExecutionPanel";
 import { SandboxEnginePanel } from "./SandboxEnginePanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Activity, Bot, CreditCard, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
+import { Activity, Bot, CreditCard, Globe, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
 import { OwnerManagement } from "./OwnerManagement";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
 import { CBMark } from "./shared";
 import "./workspace.css";
 import { BOT_STRATEGY_TOGGLES, BOT_TOGGLES, DEFAULT_BOT_SWITCHES, normalizeBotSwitches, type BotStrategyToggle, type BotSwitches } from "../../lib/bot-switches";
 
-type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "strategies" | "connection";
+type ExecutionMode = "standard_scalping" | "hft_tick";
+type Tab = "overview" | "members" | "support" | "ai" | "plans" | "robot" | "strategies" | "connection" | "website";
 const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "connection", label: "VPS & Tokens", icon: Settings },
-  { id: "members", label: "Users & Site", icon: Users },
-  { id: "robot", label: "Robot Controls", icon: Bot },
+  { id: "members", label: "Users & Accounts", icon: Users },
+  { id: "plans", label: "Subscriptions", icon: CreditCard },
+  { id: "robot", label: "The Bot & Policies", icon: Bot },
   { id: "strategies", label: "Strategies", icon: Activity },
-  { id: "plans", label: "Plans", icon: CreditCard },
+  { id: "connection", label: "Connections & Monitor", icon: Settings },
+  { id: "website", label: "Website Config", icon: Globe },
+  { id: "ai", label: "AI status", icon: Activity },
   { id: "support", label: "Support", icon: LifeBuoy },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
@@ -66,6 +70,9 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const [tab, setTab] = useState<Tab>("overview"), [menu, setMenu] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null), [error, setError] = useState("");
   const [tickets, setTickets] = useState<{ id: string; subject: string; message: string; status: string }[]>([]);
+  const [execMode, setExecMode] = useState<ExecutionMode>("standard_scalping");
+  const [execModeBusy, setExecModeBusy] = useState(false);
+  const [execModeNote, setExecModeNote] = useState("");
   const [strategyLeaders, setStrategyLeaders] = useState<{ name: string; count: number }[]>([]);
   const [policy, setPolicy] = useState<TradePolicy>(DEFAULT_POLICY);
   const [policyLoaded, setPolicyLoaded] = useState(false);
@@ -73,6 +80,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const [policyNote, setPolicyNote] = useState("");
   const [basketSymbolDraft, setBasketSymbolDraft] = useState("");
   const [basketTargetDraft, setBasketTargetDraft] = useState("");
+  async function loadExecutionMode() {
+    if (preview) return;
+    try {
+      const response = await memberFetch("/api/cb/owner/execution-mode");
+      const data = await response.json();
+      if (response.ok && (data.mode === "standard_scalping" || data.mode === "hft_tick")) setExecMode(data.mode);
+    } catch {
+      setExecModeNote("Could not load the saved profit-exit mode.");
+    }
+  }
   async function loadTradePolicy() {
     if (preview) return;
     try {
@@ -203,6 +220,30 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     }));
     setPolicyNote("All strategy entries are paused. Save the strategy selection to apply it.");
   }
+  async function switchExecutionMode(next: ExecutionMode) {
+    if (preview || next === execMode) return;
+    setExecModeBusy(true);
+    setExecModeNote("");
+    try {
+      const response = await memberFetch("/api/cb/owner/execution-mode", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: next }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not update profit-exit mode.");
+      setExecMode(data.mode);
+      setExecModeNote(
+        data.mode === "hft_tick"
+          ? "Quick profit capture is saved. It changes exits only; entry strategies remain controlled in Strategies."
+          : "Standard TP and trailing exits are saved. Entry strategies remain controlled in Strategies.",
+      );
+    } catch (err) {
+      setExecModeNote(err instanceof Error ? err.message : "Could not save profit-exit mode.");
+    } finally {
+      setExecModeBusy(false);
+    }
+  }
   async function refresh() {
     if (preview) return;
     setError("");
@@ -214,7 +255,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
     try { const response = await memberFetch("/api/cb/owner/tickets"); const data = await response.json(); if (!response.ok) throw new Error(data.error); setTickets(data.tickets); }
     catch { setError("Support tickets could not be loaded."); }
   }
-  useEffect(() => { void refresh(); void loadTradePolicy(); }, [preview]);
+  useEffect(() => { void refresh(); void loadTradePolicy(); void loadExecutionMode(); }, [preview]);
   useEffect(() => { if (tab === "support") void loadTickets(); if (tab === "robot" || tab === "strategies") void loadTradePolicy(); }, [tab]);
   useEffect(() => {
     if (preview || !user?.id) return;
@@ -227,84 +268,202 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
   const current = tabs.find((item) => item.id === tab)!;
   return <div className="cw-shell cw-theme-red">
     <aside className={`cw-sidebar ${menu ? "cw-sidebar-open" : ""}`}>
-      <div className="cw-brand"><CBMark compact /><div><strong>COYN BOOSTER</strong><span>ADMIN &amp; MENTOR PORTAL</span></div><button className="cw-mobile-close" aria-label="Close control navigation" onClick={() => setMenu(false)}><X size={20} /></button></div>
+      <div className="cw-brand"><CBMark compact /><div><strong>COYN BOOSTER</strong><span>ADMINISTRATION</span></div><button className="cw-mobile-close" aria-label="Close control navigation" onClick={() => setMenu(false)}><X size={20} /></button></div>
       <p className="cw-nav-label">ADMINISTRATION</p><nav aria-label="Control navigation">{tabs.map(({ id, label, icon: Icon }) => <button key={id} aria-current={tab === id ? "page" : undefined} className={tab === id ? "cw-nav-active" : ""} onClick={() => { selectTab(id); setMenu(false); setError(""); window.scrollTo(0, 0); }}><Icon size={18} />{label}</button>)}</nav>
-      <div className="cw-sidebar-bottom"><p className="cw-nav-label">YOUR BOT</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-primary cw-full">Open Bot Dashboard</Link></div><p className="cw-help">Administrator access has no subscription charge.</p></div>
+      <div className="cw-sidebar-bottom"><p className="cw-nav-label">CLIENT VIEW</p><div className="cw-stack"><Link to="/home" preload="intent" className="cw-primary cw-full">Open Client Dashboard</Link></div><p className="cw-help">Administrator access has no subscription charge. Client trading controls stay separated on the Client Dashboard.</p></div>
     </aside>{menu && <button className="cw-scrim" aria-label="Close control overlay" onClick={() => setMenu(false)} />}
     <div className="cw-main"><header className="cw-topbar"><div className="cw-breadcrumb"><button className="cw-menu" aria-label="Open control navigation" onClick={() => setMenu(true)}><Menu size={20} /></button><strong>{current.label}</strong></div><div className="cw-topbar-right"><span className="cw-tag">{preview ? "LAYOUT PREVIEW" : "ADMIN ACCESS"}</span><AccountActions preview={preview} /></div></header>
       <main className="cw-content">{preview && <div className="cw-banner">Layout preview only. No account data or admin operations are available.</div>}
-        <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / CONTROL</p><h1>{current.label}</h1><p>One console. Clear account and website controls.</p></div>{!preview && <button className="cw-secondary" onClick={() => void refresh()}>Refresh</button>}</div>
+        <div className="cw-page-heading"><div><p className="cw-eyebrow">COYN BOOSTER / ADMIN PORTAL</p><h1>{current.label}</h1><p>Separate administrator workspace. Click any info icon beside a section or setting for a plain-language explanation.</p></div>{!preview && <button className="cw-secondary" onClick={() => void refresh()}>Refresh</button>}</div>
         {error && <p role="alert" className="cw-notice">{error}</p>}
-        {tab === "overview" && <><MonitorOverview preview={preview} onSetup={() => selectTab("connection")} /><div className="cw-metrics">{[["Members", overview?.members], ["Support tickets", overview?.supportTickets], ["Open tickets", overview?.openTickets], ["Website", overview ? overview.maintenance ? "Paused" : "Open" : null]].map(([label, value]) => <article className="cw-metric" key={String(label)}><div>{label}</div><strong>{value ?? "—"}</strong><small>{preview ? "No sample totals" : "Current website records"}</small></article>)}</div><section className="cw-panel"><h2>Administration</h2><div className="cw-actions"><button className="cw-secondary" onClick={() => selectTab("members")}>Users, roles & website availability</button><button className="cw-secondary" onClick={() => selectTab("support")}>Support tickets</button><Link to="/home" className="cw-secondary">Dashboard, broker connection & profile</Link></div><p className="cw-help">Legacy RFG/EazyXPro records have not been imported. Counts come from the current database, not your reference screenshots.</p></section></>}
-        {tab === "members" && <section className="cw-panel">{preview ? <p>Member management is private. Sign in as a verified owner to view real members.</p> : <OwnerManagement />}</section>}
-        {tab === "support" && <section className="cw-panel"><h2>Support tickets</h2>{tickets.length ? tickets.map((ticket) => <article key={ticket.id} className="mt-5 rounded-lg border border-white/15 p-4"><h3>{ticket.subject}</h3><p className="my-3 whitespace-pre-wrap text-sm text-zinc-300">{ticket.message}</p><label className="cw-field"><span>Status</span><select value={ticket.status} onChange={async (event) => { try { const r = await memberFetch(`/api/cb/owner/tickets/${ticket.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: event.target.value }) }); if (!r.ok) throw new Error(); await loadTickets(); } catch { setError("Ticket update was not confirmed."); } }}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label></article>) : <p className="cw-help">{preview ? "No private ticket data in layout preview." : "No tickets loaded."}</p>}</section>}
-        {tab === "plans" && <section className="cw-panel space-y-5 cb-fade-in">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="cw-tag">PAYSTACK · ZAR BILLING</span>
-            <button type="button" className="cw-secondary" onClick={() => selectTab("members")}>
-              Pause Subscriptions / Toggle Free Trial →
-            </button>
+
+        {tab === "overview" && <div className="space-y-5 cb-fade-in">
+          <div className="cw-metrics">
+            {[
+              ["Total Users", overview?.members],
+              ["Support Tickets", overview?.supportTickets],
+              ["Open Tickets", overview?.openTickets],
+              ["Website Status", overview ? (overview.maintenance ? "Paused" : "Open") : null],
+            ].map(([label, value]) => (
+              <article className="cw-metric" key={String(label)}>
+                <div>{label}</div>
+                <strong>{value ?? "—"}</strong>
+                <small>{preview ? "No sample totals" : "Live database records"}</small>
+              </article>
+            ))}
           </div>
-          <h2>Subscriptions &amp; Paystack Plans</h2>
-          <p className="cw-help">
-            Plans display both USD and ZAR together so international and South African traders know the exact price, while Paystack always processes checkout in <strong>ZAR</strong>. Administrators always keep full access without buying a plan.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Free Trial</p>
-              <h3 className="mt-1 text-lg font-bold text-white">100 Credits</h3>
-              <p className="mt-1 text-[11px] text-zinc-400">1 hr runtime · 5 hr auto-reset</p>
-              <p className="mt-2 text-xs leading-5 text-zinc-300">
-                Cumulative 1-hour usage with live cooldown timer. Toggle ON/OFF anytime under Users &amp; Access.
-              </p>
-            </article>
-            <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">LITE · 1 Month</p>
-              <h3 className="mt-1 text-lg font-bold text-white">R1,000 <span className="text-xs font-normal text-zinc-400">(~$54)</span></h3>
-              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
-              <p className="mt-2 text-xs leading-5 text-zinc-300">
-                Full 1-month robot access with no 5-hour cooldown.
-              </p>
-            </article>
-            <article className="rounded-2xl border border-red-500/45 bg-gradient-to-b from-[#1a0c10] to-[#0d0d11] p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">PRO · 2 Months 5 Days</p>
-              <h3 className="mt-1 text-lg font-bold text-white">R2,500 <span className="text-xs font-normal text-zinc-400">(~$135)</span></h3>
-              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
-              <p className="mt-2 text-xs leading-5 text-zinc-300">
-                2 months 5 days access + priority support &amp; optional Under Construction bypass.
-              </p>
-            </article>
-            <article className="rounded-2xl border border-amber-500/35 bg-black/40 p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">UNLIMITED · 6 Months</p>
-              <h3 className="mt-1 text-lg font-bold text-white">R10,000 <span className="text-xs font-normal text-zinc-400">(~$541)</span></h3>
-              <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
-              <p className="mt-2 text-xs leading-5 text-zinc-300">
-                6 months uninterrupted full robot access and priority support.
-              </p>
-            </article>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-black/40 p-4 text-xs text-zinc-300">
-            <p className="font-semibold text-white">Verified Paystack Live Endpoints</p>
-            <p className="mt-1.5 font-mono text-[11px] text-zinc-400">Callback: https://cb-3gcb.onrender.com/payment/callback</p>
-            <p className="mt-1 font-mono text-[11px] text-zinc-400">Webhook: https://cb-3gcb.onrender.com/api/paystack-webhook</p>
-          </div>
-        </section>}
-        {tab === "ai" && <TradingAiStatus preview={preview} />}
-        {tab === "connection" && <div className="space-y-5 cb-fade-in">
-          <TickwireReadOnlyStatus preview={preview} />
-          <section className="cw-panel">
-            <h2>Your VPS &amp; MQ5 Tokens (Safe &amp; Preserved)</h2>
-            <p className="cw-help">Your existing tokens in the database are <strong>never deleted</strong> by website updates. If your Python Windows VPS worker is already connected, you do <strong>not</strong> need to generate a new MQ5 token — only generate a new token if you want to rotate credentials.</p>
+
+          <section className="cw-panel border-t-2 border-t-red-600">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2>The Coyn Booster Bot</h2>
+                <AdminHelpTip
+                  title="The Coyn Booster Bot"
+                  whatItDoes="Summarizes your single automated trading engine and links straight to its global policies."
+                  whatItControls="Execution profile, global spread/risk/order limits, bot safety switches, and demo execution controls."
+                  whenChanged="Changes saved under The Bot & Policies are applied by the worker on its next scan cycle."
+                />
+              </div>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("robot")}>
+                Configure Bot &amp; Policies →
+              </button>
+            </div>
+            <p className="cw-help">
+              Single bot configuration · Execution mode: <strong>{execMode === "hft_tick" ? "Fast Market" : "Standard Scalping"}</strong> · Max orders: <strong>{policy.orderLimitEnabled ? policy.maxOrders : "Risk-mode ceiling"}</strong> · Risk limit: <strong>{policy.riskLimitEnabled ? `${policy.riskLimitPercent}%` : "Hard cap only"}</strong>
+            </p>
           </section>
+
+          <section className="cw-panel border-t-2 border-t-emerald-500">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2>System Status &amp; Quick Actions</h2>
+                <AdminHelpTip
+                  title="System Status"
+                  whatItDoes="Gives you one-click access to users, subscriptions, broker connections, website availability, and AI diagnostics."
+                  whatItControls="Navigation to each admin-only management area. No client can access these endpoints."
+                  whenChanged="All admin APIs enforce owner/admin roles server-side."
+                />
+              </div>
+              <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold uppercase text-emerald-300">
+                Admin-Only Isolation
+              </span>
+            </div>
+            <div className="cw-actions">
+              <button type="button" className="cw-secondary" onClick={() => selectTab("members")}>Users &amp; Accounts</button>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("plans")}>Subscriptions &amp; Trial</button>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("connection")}>Connections &amp; Monitor</button>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("website")}>Website Config</button>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("ai")}>AI Status</button>
+              <button type="button" className="cw-secondary" onClick={() => selectTab("support")}>Support Tickets</button>
+            </div>
+          </section>
+        </div>}
+
+        {tab === "members" && <section className="cw-panel cb-fade-in">
+          <div className="flex items-center gap-2">
+            <h2>Users &amp; Accounts</h2>
+            <AdminHelpTip
+              title="Users & Accounts"
+              whatItDoes="Manage every registered member on Coyn Booster."
+              whatItControls="Inviting users, upgrading/downgrading Pro tier, delegating Admin role, and banning/unbanning accounts."
+              whenChanged="Updates take effect immediately in Supabase authentication and user metadata."
+            />
+          </div>
+          {preview ? <p className="cw-help">Member management is private. Sign in as a verified owner to view real members.</p> : <OwnerManagement view="users" />}
+        </section>}
+
+        {tab === "website" && <section className="cw-panel cb-fade-in">
+          <div className="flex items-center gap-2">
+            <h2>Website Configuration</h2>
+            <AdminHelpTip
+              title="Website Configuration"
+              whatItDoes="Controls whether the public website is open or paused for maintenance (Under Construction)."
+              whatItControls="Public access, Pro member bypass during maintenance, and the maintenance notice message."
+              whenChanged="Turning the website off blocks non-admin visitors immediately while keeping this Admin Portal accessible."
+            />
+          </div>
+          {preview ? <p className="cw-help">Website controls are private in layout preview.</p> : <OwnerManagement view="website" />}
+        </section>}
+
+        {tab === "support" && <section className="cw-panel cb-fade-in">
+          <div className="flex items-center gap-2">
+            <h2>Support Tickets</h2>
+            <AdminHelpTip
+              title="Support Tickets"
+              whatItDoes="Displays support requests submitted by clients from their Support page."
+              whatItControls="Ticket workflow status (Open, In progress, Resolved)."
+              whenChanged="Changing a ticket status saves immediately to the database."
+            />
+          </div>
+          {tickets.length ? tickets.map((ticket) => <article key={ticket.id} className="mt-5 rounded-lg border border-white/15 p-4"><h3>{ticket.subject}</h3><p className="my-3 whitespace-pre-wrap text-sm text-zinc-300">{ticket.message}</p><label className="cw-field"><span>Status</span><select value={ticket.status} onChange={async (event) => { try { const r = await memberFetch(`/api/cb/owner/tickets/${ticket.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: event.target.value }) }); if (!r.ok) throw new Error(); await loadTickets(); } catch { setError("Ticket update was not confirmed."); } }}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label></article>) : <p className="cw-help">{preview ? "No private ticket data in layout preview." : "No tickets loaded."}</p>}
+        </section>}
+
+        {tab === "plans" && <div className="space-y-5 cb-fade-in">
+          <section className="cw-panel space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2>Subscriptions &amp; Paystack Plans</h2>
+                <AdminHelpTip
+                  title="Subscriptions & Paystack Plans"
+                  whatItDoes="Shows active ZAR billing tiers and lets you pause checkouts or toggle the Free Trial."
+                  whatItControls="Paystack checkout availability, Free Trial access, and plan pricing reference."
+                  whenChanged="Pausing subscriptions or toggling Free Trial applies immediately on the client Plans screen."
+                />
+              </div>
+              <span className="cw-tag">PAYSTACK · ZAR BILLING</span>
+            </div>
+            <p className="cw-help">
+              Plans display both USD and ZAR together so international and South African traders know the exact price, while Paystack always processes checkout in <strong>ZAR</strong>. Administrators always keep full access without buying a plan.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Free Trial</p>
+                <h3 className="mt-1 text-lg font-bold text-white">100 Credits</h3>
+                <p className="mt-1 text-[11px] text-zinc-400">1 hr runtime · 5 hr auto-reset</p>
+                <p className="mt-2 text-xs leading-5 text-zinc-300">
+                  Cumulative 1-hour usage with live cooldown timer. Toggle ON/OFF below.
+                </p>
+              </article>
+              <article className="rounded-2xl border border-white/15 bg-black/40 p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">LITE · 1 Month</p>
+                <h3 className="mt-1 text-lg font-bold text-white">R1,000 <span className="text-xs font-normal text-zinc-400">(~$54)</span></h3>
+                <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+                <p className="mt-2 text-xs leading-5 text-zinc-300">
+                  Full 1-month robot access with no 5-hour cooldown.
+                </p>
+              </article>
+              <article className="rounded-2xl border border-red-500/45 bg-gradient-to-b from-[#1a0c10] to-[#0d0d11] p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-red-400">PRO · 2 Months 5 Days</p>
+                <h3 className="mt-1 text-lg font-bold text-white">R2,500 <span className="text-xs font-normal text-zinc-400">(~$135)</span></h3>
+                <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+                <p className="mt-2 text-xs leading-5 text-zinc-300">
+                  2 months 5 days access + priority support &amp; optional Under Construction bypass.
+                </p>
+              </article>
+              <article className="rounded-2xl border border-amber-500/35 bg-black/40 p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">UNLIMITED · 6 Months</p>
+                <h3 className="mt-1 text-lg font-bold text-white">R10,000 <span className="text-xs font-normal text-zinc-400">(~$541)</span></h3>
+                <p className="mt-1 text-[11px] text-zinc-400">Charged in ZAR via Paystack</p>
+                <p className="mt-2 text-xs leading-5 text-zinc-300">
+                  6 months uninterrupted full robot access and priority support.
+                </p>
+              </article>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/40 p-4 text-xs text-zinc-300">
+              <p className="font-semibold text-white">Verified Paystack Live Endpoints</p>
+              <p className="mt-1.5 font-mono text-[11px] text-zinc-400">Callback: https://cb-3gcb.onrender.com/payment/callback</p>
+              <p className="mt-1 font-mono text-[11px] text-zinc-400">Webhook: https://cb-3gcb.onrender.com/api/paystack-webhook</p>
+            </div>
+          </section>
+          {!preview && <section className="cw-panel"><OwnerManagement view="subscriptions" /></section>}
+        </div>}
+
+        {tab === "ai" && <TradingAiStatus preview={preview} />}
+
+        {tab === "connection" && <div className="space-y-5 cb-fade-in">
+          <section className="cw-panel">
+            <div className="flex items-center gap-2">
+              <h2>Broker Connections &amp; Monitoring</h2>
+              <AdminHelpTip
+                title="Connections & Monitor"
+                whatItDoes="Shows your Tickwire broker connection health, read-only MT5 monitor telemetry, and legacy VPS/MQ5 tokens."
+                whatItControls="Credential verification, monitoring EA tokens, and worker diagnostics (admin-only)."
+                whenChanged="Existing tokens are preserved across updates. Only rotate a token if you want to replace it."
+              />
+            </div>
+            <p className="cw-help">Admin-only connection diagnostics. Clients never see VPS tokens, secrets, or backend logs.</p>
+          </section>
+          <TickwireReadOnlyStatus preview={preview} />
+          <MonitorOverview preview={preview} onSetup={() => selectTab("connection")} />
           <VpsConnection preview={preview} />
           <AdminWorkerTools preview={preview} />
-          <details className="cw-panel" open>
+          <details className="cw-panel">
             <summary className="cursor-pointer font-semibold text-white">Optional: MQ5 Chart Monitor Token &amp; WebRequest Setup</summary>
             <div className="mt-4 space-y-5">
               <AdminMonitorSetup preview={preview} />
               <div className="border-t border-white/10 pt-4">
                 <h3 className="font-semibold text-white">Desktop MetaTrader 5 WebRequest URL</h3>
-                <p className="cw-help">Only needed if you use the standalone MT5 Chart Monitor EA (not needed if your Python outbound VPS worker is already online). In MT5 Options → Experts, enable Allow WebRequest for listed URL and add:</p>
+                <p className="cw-help">Only needed if you use the standalone MT5 Chart Monitor EA. In MT5 Options → Experts, enable Allow WebRequest for listed URL and add:</p>
                 <div className="cw-webrequest mt-2">https://cb-3gcb.onrender.com</div>
                 <button className="cw-secondary mt-3" onClick={async () => { try { await navigator.clipboard.writeText("https://cb-3gcb.onrender.com"); setError("Trusted MT5 URL copied."); } catch { setError("Copy the displayed URL manually."); } }}>Copy MT5 URL</button>
                 <ol className="cw-mt5-steps mt-4"><li>Keep DLL imports OFF.</li><li>Heartbeat: <code>https://cb-3gcb.onrender.com/api/cb/bridge/heartbeat</code></li><li>Generate a private monitoring token above and paste it into the EA Inputs, then press Check connection.</li></ol>
@@ -339,6 +498,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                       role="switch"
                       aria-label={label}
                       aria-checked={policy.switches[key]}
+                      data-testid={`switch-strategy-${key}`}
                       disabled={!policyLoaded || policyBusy || preview}
                       onClick={() => {
                         setPolicy((current) => ({ ...current, switches: { ...current.switches, [key]: !current.switches[key] } }));
@@ -351,6 +511,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   </div>
                   <button
                     type="button"
+                    data-testid={`button-run-only-${key}`}
                     disabled={!policyLoaded || policyBusy || preview}
                     onClick={() => setStrategyAlone(key)}
                     className="cw-secondary mt-3"
@@ -368,8 +529,8 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <p className="mt-2 text-xs text-amber-100/80">The old fast M1 breakout above is explicitly labeled legacy and is not true HFT. Neither rule guarantees a profit, one-tick gain, immediate fill, or sub-minute trade.</p>
             </section>
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className="cw-secondary" disabled={!policyLoaded || policyBusy || preview} onClick={pauseAllStrategies}>Pause all strategies</button>
-              <button type="button" className="cw-primary" disabled={!policyLoaded || policyBusy || preview} onClick={() => void saveStrategySelection()}>
+              <button type="button" data-testid="button-pause-all-strategies" className="cw-secondary" disabled={!policyLoaded || policyBusy || preview} onClick={pauseAllStrategies}>Pause all strategies</button>
+              <button type="button" data-testid="button-save-strategy-selection" className="cw-primary" disabled={!policyLoaded || policyBusy || preview} onClick={() => void saveStrategySelection()}>
                 {policyBusy ? "Saving..." : "Save strategy selection"}
               </button>
               {!policyLoaded && <span role="status" className="cw-help">Saved strategy settings have not loaded. Controls stay disabled to protect the current selection.</span>}
@@ -381,15 +542,62 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
         {tab === "robot" && <div className="space-y-5 cb-fade-in">
           <section className="cw-panel space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="cw-tag">ADMIN / MENTOR ONLY</span>
+            <div className="flex items-center gap-2">
+              <h2>Profit Exit Mode</h2>
+              <AdminHelpTip
+                title="Profit Exit Mode"
+                whatItDoes="Chooses between regular take-profit/trailing management and the existing quick profit-capture behavior."
+                whatItControls="How qualifying USD demo positions are closed after they reach the configured lot-scaled profit target."
+                whenChanged="Saves immediately. It does not enable or disable any entry strategy; use the separate Strategies section for that."
+              />
+            </div>
             <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">Local-first · optional RouterLab review</span>
           </div>
-          <h2>Robot Controls</h2>
-          <p className="cw-help">The strategy selection is managed in the dedicated Strategies section. When enabled, RouterLab reviews only a locally qualified demo candidate; it cannot place orders or bypass execution or risk checks.</p>
+          <p className="cw-help">This setting controls exits only. The worker still uses its local demo strategy and risk checks; RouterLab, when configured, can review a candidate but cannot place orders or change order parameters.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={preview || execModeBusy}
+              onClick={() => void switchExecutionMode("standard_scalping")}
+              className={`rounded-xl border p-4 text-left transition ${execMode === "standard_scalping" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm text-white">Standard TP and trailing</strong>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "standard_scalping" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
+                  {execMode === "standard_scalping" ? "Selected" : "Select"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-zinc-300">Leaves each position under its attached take-profit and the worker's existing trailing-stop management.</p>
+            </button>
+            <button
+              type="button"
+              disabled={preview || execModeBusy}
+              onClick={() => void switchExecutionMode("hft_tick")}
+              className={`rounded-xl border p-4 text-left transition ${execMode === "hft_tick" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm text-white">Quick profit capture</strong>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
+                  {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-zinc-300">For USD demo accounts, closes a position after its lot-scaled profit target is met. The worker checks on its cycle, so a close is not instant or guaranteed at the observed price.</p>
+            </button>
+          </div>
+          {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
+          <p className="text-[10px] text-zinc-500">Neither option activates the research-only one-tick candidate or changes which entry strategies are enabled.</p>
 
           <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
             <div>
-              <h3 className="text-base font-bold text-white">Global Trading Policies</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-white">Global Trading Policies</h3>
+                <AdminHelpTip
+                  title="Global Trading Policies"
+                  whatItDoes="Sets the safety limits and trade-protection rules for the demo trading worker."
+                  whatItControls="Spread filters, maximum open orders, stop-risk budget, strategy/session switches, USD break-even, and basket close targets."
+                  whenChanged="Nothing changes until you press Save Global Policies at the bottom. Once saved, the running worker applies the new rules on its next cycle."
+                />
+              </div>
               <p className="mt-1 text-xs text-zinc-400">
                 These settings apply to the owner-bound Tickwire demo engine, not separate member broker terminals.
               </p>
@@ -398,7 +606,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-white">Spread filter</h4>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-bold text-white">Spread filter</h4>
+                      <AdminHelpTip
+                        icon="eye"
+                        title="Spread Filter"
+                        whatItDoes="Blocks new trades when the broker's bid/ask spread is too wide."
+                        whatItControls="Maximum allowed spread as a percentage of stop-loss distance (and optional fixed point ceilings)."
+                        whenChanged="Turning OFF allows entries even during wide spreads. Lowering the percentage makes the bot stricter."
+                      />
+                    </div>
                     <p className="text-[10px] text-zinc-400">Pause entries when the spread is too large compared with the stop loss.</p>
                   </div>
                   <button
@@ -457,7 +674,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-white">Order limit</h4>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-bold text-white">Order limit</h4>
+                      <AdminHelpTip
+                        icon="eye"
+                        title="Order Limit"
+                        whatItDoes="Caps how many simultaneous open + pending orders the bot can hold at once (up to 200)."
+                        whatItControls="Maximum open demo positions allowed across symbols (up to 200 when Lot size & safety restrictions is OFF, or up to 6 when ON)."
+                        whenChanged="Set up to 50 or 200 for full demo testing; turn Lot size & safety restrictions ON to enforce the 6-position ceiling."
+                      />
+                    </div>
                     <p className="text-[10px] text-zinc-400">Shared maximum open demo orders.</p>
                   </div>
                   <button
@@ -482,12 +708,21 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                <p className="text-[10px] text-amber-200/80">OFF removes this Admin cap only. The hard risk-mode open-position ceiling (up to 6) and broker, margin, and stop-loss checks remain.</p>
+                <p className="text-[10px] text-amber-200/80">Supports 1–200 open orders when Lot size &amp; safety restrictions is OFF (OFF = up to 200). Turn Lot size &amp; safety restrictions ON to enforce the 6-position ceiling. Mandatory Stop Loss and broker margin/volume rules always remain.</p>
               </section>
               <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-bold text-white">Risk limit</h4>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-bold text-white">Risk limit</h4>
+                      <AdminHelpTip
+                        icon="eye"
+                        title="Risk Limit"
+                        whatItDoes="Limits total stop-loss risk across all open trades as a percentage of starting session balance."
+                        whatItControls="Auto Lot sizing budget and whether manual lot entries are allowed."
+                        whenChanged="Lowering this % reduces lot sizes and blocks high-risk entries. Hard safety caps and mandatory Stop Loss always stay active."
+                      />
+                    </div>
                     <p className="text-[10px] text-zinc-400">Configurable stop-risk budget for new orders.</p>
                   </div>
                   <button
@@ -512,12 +747,21 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
                   />
                 </label>
-                  <p className="text-[10px] text-amber-200/80">OFF disables only this configurable budget. Hard per-trade and risk-mode basket limits, demo-only checks, broker rules, and Stop Loss remain enforced. Gaps or slippage can exceed thresholds.</p>
+                <p className="text-[10px] text-amber-200/80">OFF disables only this configurable budget. Hard per-trade and risk-mode basket limits, demo-only checks, broker rules, and Stop Loss remain enforced. Gaps or slippage can exceed thresholds.</p>
               </section>
             </div>
             <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
               <div>
-                <h4 className="text-xs font-bold text-white">Bot switches</h4>
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-xs font-bold text-white">Bot switches</h4>
+                  <AdminHelpTip
+                    icon="eye"
+                    title="Bot Switches"
+                    whatItDoes="Lets you toggle individual trading filters, sessions, trailing stops, and strategy families ON or OFF."
+                    whatItControls="New entries, trading sessions (Sydney/Tokyo/London/NY), trailing stop, daily loss lock, and setup types."
+                    whenChanged="Tap any switch and click Save Global Policies. Core protections (demo-only, Stop Loss, margin checks) cannot be turned off."
+                  />
+                </div>
                 <p className="text-[10px] text-zinc-400">
                   Tap to turn on or off, then press Save. Always on: demo account only, hard per-trade and basket risk limits, a stop loss on every order, broker margin and volume rules, duplicate-order protection.
                 </p>
@@ -569,7 +813,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </section>
             <section className="grid gap-3 rounded-xl border border-white/10 bg-black/45 p-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <h4 className="text-xs font-bold text-white">USD break-even protection</h4>
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-xs font-bold text-white">USD break-even protection</h4>
+                  <AdminHelpTip
+                    icon="eye"
+                    title="USD Break-Even Protection"
+                    whatItDoes="Automatically moves a winning trade's Stop Loss into profit once it reaches your USD profit trigger."
+                    whatItControls="The USD profit threshold that activates break-even and the minimum USD profit locked in."
+                    whenChanged="Applies to open USD positions on the next worker cycle. It never loosens an existing stop loss."
+                  />
+                </div>
                 <p className="text-[10px] text-zinc-400">
                   Applies per position. The worker uses verified USD account currency, broker tick value, tick size, quote, and stop-distance rules. Unsupported data blocks new entries and never loosens an existing stop. Fixed take-profit stays unchanged.
                 </p>
@@ -603,7 +856,16 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             </section>
             <section className="space-y-3 rounded-xl border border-white/10 bg-black/45 p-3">
               <div>
-                <h4 className="text-xs font-bold text-white">Per-symbol basket close targets</h4>
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-xs font-bold text-white">Per-symbol basket close targets</h4>
+                  <AdminHelpTip
+                    icon="eye"
+                    title="Per-Symbol Basket Close Targets"
+                    whatItDoes="Closes all open positions for one specific symbol as soon as their combined floating profit hits your USD target."
+                    whatItControls="Symbol-specific automatic profit-taking without touching other symbols."
+                    whenChanged="Add or remove targets and click Save Global Policies. Checked every worker cycle."
+                  />
+                </div>
                 <p className="text-[10px] text-zinc-400">
                   When one symbol’s combined open profit reaches its USD target, the worker closes and verifies only that symbol’s positions and pending orders. Other symbols remain untouched. A zero target disables that symbol.
                 </p>
@@ -694,7 +956,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
               >
                 {policyBusy ? "Saving..." : "Save Global Policies"}
               </button>
-              <Link to="/home" className="cw-secondary">Open /home Bot Controls →</Link>
+              <Link to="/home" className="cw-secondary">Open Client Dashboard →</Link>
             </div>
             {policy.updatedAt && <p className="text-[10px] text-zinc-500">Last saved: {new Date(policy.updatedAt).toLocaleString()}</p>}
             {!policyLoaded && <p role="status" className="cw-notice">Saved global policies have not loaded. Saving is disabled to avoid overwriting the current settings.</p>}
@@ -704,9 +966,17 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           {/* Strategy Performance Leaderboard */}
           <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
             <div>
-              <h3 className="text-base font-bold text-white">Strategy Confluence Leaderboard</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-white">Strategy Confluence Leaderboard</h3>
+                <AdminHelpTip
+                  title="Strategy Confluence Leaderboard"
+                  whatItDoes="Shows which deterministic playbook strategies have fired most frequently on your demo setups."
+                  whatItControls="Read-only telemetry from recorded demo cycles."
+                  whenChanged="Updates automatically as the demo worker runs and logs setups."
+                />
+              </div>
               <p className="mt-1 text-xs text-zinc-400">
-                Counts recorded playbook confirmations on demo scans. These are activity counts, not profit results or proof of a winning strategy.
+                Counts recorded demo confirmations. These are activity counts, not profit results or proof of strategy performance.
               </p>
             </div>
             {strategyLeaders.length > 0 ? (

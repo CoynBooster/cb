@@ -1,3 +1,4 @@
+import { finitePositive, utcTimeMs, validBar } from "./tickwire-market-data";
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { classifyTickwireHttp } from "./tickwire-results.server";
@@ -69,7 +70,7 @@ export interface TickwireCurrentPrice {
   bid: number;
   ask: number;
   spreadPrice: number;
-  /** Provider time when available; otherwise the server receipt time for a REST quote. */
+  /** Provider timestamp only. Never replace missing market time with receipt time. */
   timeMs?: number;
   /** Account-currency loss of one lot for one tick (REST quotes only). */
   lossTickValue?: number;
@@ -439,6 +440,9 @@ export async function verifyPinnedDemoAccount(
       equity: Number(info.equity),
       margin: Number(info.margin),
       freeMargin: Number(info.freeMargin),
+      ...(typeof info.leverage === "number" && Number.isFinite(info.leverage) && info.leverage > 0
+        ? { leverage: Number(info.leverage) }
+        : {}),
     },
   };
 }
@@ -679,20 +683,21 @@ export async function fetchDemoCandles(
   const nowSec = Math.floor(Date.now() / 1000);
   const candles: TickwireCandle[] = [];
   for (const raw of res.body) {
-    if (!raw || typeof raw !== "object") continue;
+    if (!raw || typeof raw !== "object") return { ok: false, message: `Invalid ${timeframe} candle data for ${symbol}.` };
     const c = raw as Record<string, unknown>;
-    const tMs = typeof c.time === "string" ? Date.parse(c.time) : typeof c.time === "number" ? c.time * 1000 : NaN;
-    const o = Number(c.open);
-    const h = Number(c.high);
-    const l = Number(c.low);
-    const cl = Number(c.close);
-    if (!Number.isFinite(tMs) || ![o, h, l, cl].every((n) => Number.isFinite(n) && n > 0)) continue;
-    const tSec = Math.floor(tMs / 1000);
-    // Exclude forming candle
-    if (tSec + tfSec > nowSec) continue;
-    candles.push({ time: tSec, open: o, high: h, low: l, close: cl });
+    const tMs = typeof c.time === "number" ? c.time * 1000 : utcTimeMs(c.time);
+    const bar = { time: tMs / 1000, open: c.open, high: c.high, low: c.low, close: c.close } as TickwireCandle;
+    if (!validBar(bar, tfSec) || (c.symbol !== undefined && c.symbol !== symbol) ||
+        (c.timeframe !== undefined && c.timeframe !== timeframe)) {
+      return { ok: false, message: `Invalid or mismatched ${timeframe} candle data for ${symbol}.` };
+    }
+    if (bar.time + tfSec > nowSec) continue;
+    candles.push(bar);
   }
   candles.sort((a, b) => a.time - b.time);
+  if (candles.some((bar, i) => i > 0 && bar.time - candles[i - 1].time !== tfSec)) {
+    return { ok: false, message: `Missing or duplicate ${timeframe} candles for ${symbol}.` };
+  }
   return { ok: true, candles };
 }
 
@@ -702,6 +707,7 @@ export async function fetchDemoCurrentPrice(
   fetcher: typeof fetch = fetch,
   observedAtMs = Date.now(),
 ): Promise<{ ok: true; price: TickwireCurrentPrice } | { ok: false; message: string }> {
+  const began = performance.now();
   const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return { ok: false, message: verified.message };
   const res = await fetchJsonStrict(
@@ -713,20 +719,24 @@ export async function fetchDemoCurrentPrice(
     return { ok: false, message: `Could not read live bid/ask price for ${symbol}.` };
   }
   const p = res.body as Record<string, unknown>;
-  const bid = Number(p.bid);
-  const ask = Number(p.ask);
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) {
+  const bid = p.bid;
+  const ask = p.ask;
+  if (!finitePositive(bid) || !finitePositive(ask) || ask < bid || (p.symbol !== undefined && p.symbol !== symbol)) {
     return { ok: false, message: `Live price quote for ${symbol} is invalid.` };
   }
   const rawTime = p.timeMs ?? p.timestampMs ?? p.time ?? p.timestamp;
   const providerTime = typeof rawTime === "number"
     ? rawTime > 1e12 ? rawTime : rawTime * 1000
-    : typeof rawTime === "string" ? Date.parse(rawTime) : Number.NaN;
+    : utcTimeMs(rawTime);
+  const receivedAtMs = observedAtMs + Math.max(0, performance.now() - began);
+  if (!Number.isFinite(providerTime) || providerTime <= 0 || providerTime > receivedAtMs + 3_000 || receivedAtMs - providerTime > 20_000) {
+    return { ok: false, message: `Provider quote time for ${symbol} is missing, stale, or invalid.` };
+  }
   return {
     ok: true,
     price: {
       symbol, bid, ask, spreadPrice: Math.max(0, ask - bid),
-      timeMs: Number.isFinite(providerTime) ? providerTime : observedAtMs,
+      timeMs: providerTime,
       lossTickValue: Number(p.lossTickValue) > 0 ? Number(p.lossTickValue) : undefined,
     },
   };
@@ -1597,4 +1607,36 @@ export async function flattenAllDemoPositions(
       ? `Kill switch engaged and verified: closed ${closedCount} demo position(s), 0 remaining.`
       : `Kill switch engaged: ${closedCount} closed, ${remainingCount} remaining, ${failedCount} rejected, ${unknownCount} unknown. Check MT5.`,
   };
+}
+
+/** Higher-timeframe candles for top-down analysis. Lenient (weekend/session gaps allowed); callers must fail soft. */
+export async function fetchHtfCandles(
+  env: Env,
+  symbol: string,
+  timeframe: "30m" | "1h" | "4h" | "1d" | "1w",
+  limit = 60,
+  fetcher: typeof fetch = fetch,
+): Promise<{ ok: true; candles: TickwireCandle[] } | { ok: false; message: string }> {
+  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  if (!verified.ok) return { ok: false, message: verified.message };
+  const tfSec = { "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800 }[timeframe];
+  const res = await fetchJsonStrict(
+    `${verified.baseUrl}/historical-market-data/symbols/${encodeURIComponent(symbol)}/timeframes/${timeframe}/candles?limit=${Math.max(10, Math.min(300, limit))}`,
+    { method: "GET", headers: { "auth-token": verified.apiKey, accept: "application/json" } },
+    fetcher,
+  );
+  if (!res.ok || !Array.isArray(res.body)) return { ok: false, message: `Could not read ${timeframe} candles for ${symbol}.` };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const candles: TickwireCandle[] = [];
+  for (const raw of res.body) {
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as Record<string, unknown>;
+    const tMs = typeof c.time === "number" ? c.time * 1000 : utcTimeMs(c.time);
+    const bar = { time: tMs / 1000, open: c.open, high: c.high, low: c.low, close: c.close } as TickwireCandle;
+    if (![bar.time, bar.open, bar.high, bar.low, bar.close].every((n) => typeof n === "number" && Number.isFinite(n))) continue;
+    if (bar.time + tfSec > nowSec) continue;
+    candles.push(bar);
+  }
+  candles.sort((a, b) => a.time - b.time);
+  return candles.length >= 10 ? { ok: true, candles } : { ok: false, message: `Not enough ${timeframe} candles for ${symbol}.` };
 }

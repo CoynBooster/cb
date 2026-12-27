@@ -53,6 +53,14 @@ export interface PreTradeCheckInput {
   killSwitchActive: boolean;
   /** Admin order limit. Infinity when the limit is OFF. Defaults to the risk-mode cap. */
   maxOpenPositions?: number;
+  /** Optional Admin testing override for max open positions (up to 200) when local restrictions are OFF. */
+  maxPositionsOverride?: number;
+  /** When true, skips local per-trade/basket risk percentage caps while keeping mandatory Stop Loss and broker rules. */
+  bypassLotRiskCaps?: boolean;
+  /** Optional Admin policy per-trade stop-loss risk cap (fraction of equity). */
+  maxRiskPerTradePctOverride?: number;
+  /** Optional Admin policy basket floating-loss cap (fraction of equity). */
+  maxBasketLossPctOverride?: number;
 }
 
 export interface PreTradeHookResult {
@@ -129,7 +137,12 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
     };
   }
 
-  const maxPositions = Math.min(input.maxOpenPositions ?? policy.maxConcurrentPositions, policy.maxConcurrentPositions);
+  const maxPositions =
+    typeof input.maxPositionsOverride === "number" &&
+    Number.isFinite(input.maxPositionsOverride) &&
+    input.maxPositionsOverride > 0
+      ? Math.min(200, Math.floor(input.maxPositionsOverride))
+      : Math.min(input.maxOpenPositions ?? policy.maxConcurrentPositions, policy.maxConcurrentPositions);
   if (input.openPositionCount >= maxPositions) {
     return {
       decision: "hold",
@@ -155,23 +168,37 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
     };
   }
 
-  const equity = Math.max(1, input.vault.floatingEquity);
-  const maxTradeRiskUsd = equity * policy.maxRiskPerTradePct;
-  if (!Number.isFinite(input.estimatedTradeRiskUsd) || input.estimatedTradeRiskUsd < 0 || input.estimatedTradeRiskUsd > maxTradeRiskUsd + 0.01) {
-    return {
-      decision: "deny",
-      code: "PER_TRADE_RISK_EXCEEDED",
-      reason: `Estimated trade risk ($${input.estimatedTradeRiskUsd.toFixed(2)}) exceeds ${policy.label} limit ($${maxTradeRiskUsd.toFixed(2)}).`,
-    };
-  }
+  if (!input.bypassLotRiskCaps) {
+    const equity = Math.max(1, input.vault.floatingEquity);
+    const effectiveMaxTradeRiskPct =
+      typeof input.maxRiskPerTradePctOverride === "number" &&
+      Number.isFinite(input.maxRiskPerTradePctOverride) &&
+      input.maxRiskPerTradePctOverride > 0
+        ? input.maxRiskPerTradePctOverride
+        : policy.maxRiskPerTradePct;
+    const maxTradeRiskUsd = equity * effectiveMaxTradeRiskPct;
+    if (!Number.isFinite(input.estimatedTradeRiskUsd) || input.estimatedTradeRiskUsd < 0 || input.estimatedTradeRiskUsd > maxTradeRiskUsd + 0.01) {
+      return {
+        decision: "deny",
+        code: "PER_TRADE_RISK_EXCEEDED",
+        reason: `Estimated trade risk ($${input.estimatedTradeRiskUsd.toFixed(2)}) exceeds ${policy.label} limit ($${maxTradeRiskUsd.toFixed(2)}).`,
+      };
+    }
 
-  const maxBasketLossUsd = equity * policy.maxBasketLossPct;
-  if (!Number.isFinite(input.currentBasketFloatingLossUsd) || input.currentBasketFloatingLossUsd < 0 || input.currentBasketFloatingLossUsd >= maxBasketLossUsd) {
-    return {
-      decision: "deny",
-      code: "BASKET_MAX_LOSS_REACHED",
-      reason: `Open basket loss ($${input.currentBasketFloatingLossUsd.toFixed(2)}) hit hard cap ($${maxBasketLossUsd.toFixed(2)}).`,
-    };
+    const effectiveMaxBasketLossPct =
+      typeof input.maxBasketLossPctOverride === "number" &&
+      Number.isFinite(input.maxBasketLossPctOverride) &&
+      input.maxBasketLossPctOverride > 0
+        ? input.maxBasketLossPctOverride
+        : policy.maxBasketLossPct;
+    const maxBasketLossUsd = equity * effectiveMaxBasketLossPct;
+    if (!Number.isFinite(input.currentBasketFloatingLossUsd) || input.currentBasketFloatingLossUsd < 0 || input.currentBasketFloatingLossUsd >= maxBasketLossUsd) {
+      return {
+        decision: "deny",
+        code: "BASKET_MAX_LOSS_REACHED",
+        reason: `Open basket loss ($${input.currentBasketFloatingLossUsd.toFixed(2)}) hit hard cap ($${maxBasketLossUsd.toFixed(2)}).`,
+      };
+    }
   }
 
   return {

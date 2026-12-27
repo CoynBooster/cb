@@ -24,6 +24,32 @@ export function MonitorOverview({ preview = false, onSetup }: { preview?: boolea
     {state?.lastReportAt && <p className="mb-4 text-xs text-zinc-400">Last report: {new Date(state.lastReportAt).toLocaleString()}</p>}
     <div className="cw-metrics">{[["Balance", money(state?.balance)], ["Equity", money(state?.equity)], ["Free margin", money(state?.freeMargin)], ["Open positions", online ? String(state?.positions.length ?? 0) : "—"]].map(([label, value]) => <article className="cw-metric" key={label}><div>{label}</div><strong>{value}</strong></article>)}</div>
     <div className="cw-actions"><button className="cw-secondary" onClick={onSetup}>Connection setup</button></div><p className="cw-help">Monitoring is separate from automated trading. Order execution remains disabled. You do not need to re-enter a broker password to receive this EA's reports.</p>
-    {online && Boolean(state?.positions.length) && <div className="cw-table-scroll"><table><thead><tr><th>Symbol</th><th>Side</th><th>Volume</th><th>SL</th><th>TP</th><th>P&L</th></tr></thead><tbody>{state?.positions.map((position) => <tr key={position.ticket}><td>{position.symbol}</td><td>{position.type}</td><td>{position.volume}</td><td>{position.sl ?? "—"}</td><td>{position.tp ?? "—"}</td><td>{money(position.profit)}</td></tr>)}</tbody></table></div>}
+    {online && Boolean(state?.positions.length) && (
+      <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-black/50">
+        <div className="flex items-center justify-between border-b border-white/10 bg-black/70 px-3 py-2 text-[11px] font-bold text-zinc-300">
+          <span>Open Positions ({state?.positions.length})</span>
+          <span className="text-[10px] font-normal text-zinc-400">Scroll to view all</span>
+        </div>
+        <div className="cw-table-scroll max-h-72 overflow-y-auto">
+          <table>
+            <thead className="sticky top-0 z-10 bg-[#0b0b0f]">
+              <tr><th>Symbol</th><th>Side</th><th>Volume</th><th>SL</th><th>TP</th><th>P&amp;L</th></tr>
+            </thead>
+            <tbody>
+              {state?.positions.map((position) => (
+                <tr key={position.ticket}>
+                  <td>{position.symbol}</td>
+                  <td>{position.type}</td>
+                  <td>{position.volume}</td>
+                  <td>{position.sl ?? "—"}</td>
+                  <td>{position.tp ?? "—"}</td>
+                  <td>{money(position.profit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )}
   </section>;
 }
