@@ -1,3 +1,4 @@
+import { ModelProviderMark } from "./ModelProviderMark";
 import { useEffect, useState } from "react";
 import { memberFetch } from "./SiteAuth";
 
@@ -80,12 +81,19 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
       <div><h2>RouterLab trading review</h2><p className="cw-help">Optional review of a candidate already accepted by the local Tickwire strategy and risk checks.</p></div>
       {ai && <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${modeTone}`}>{ai.modeLabel}</span>}
     </div>
+    <div className="cb-model-overview" aria-label="Analysis configuration summary">
+      <div><span>Configured models</span><strong>{ai ? [ai.primaryModel, ai.fallbackModel].filter(Boolean).length : "—"}</strong></div>
+      <div><span>Provider review</span><strong>{ai?.connectionVerified ? "Recent response" : "Not verified"}</strong></div>
+      <div><span>API pricing</span><strong>Usage based</strong></div>
+    </div>
+    <h3 className="mt-5 text-base font-semibold text-white">Your analysis models</h3>
+    <p className="cw-help">Primary and fallback configuration—not a model marketplace. Provider logos identify configured namespaces, not verified API access.</p>
     <div className="cb-model-grid mt-5" aria-label="Configured analysis models">
       {([
         ["Primary analyst", ai?.primaryModel],
-        ["Fallback reviewer", ai?.fallbackModel],
+        ["Fallback model", ai?.fallbackModel],
       ] as const).map(([role, model]) => <article key={role} className="cb-model-card">
-        <span className="cb-model-icon" aria-hidden="true">CB</span>
+        <ModelProviderMark model={model} />
         <div><p>{role}</p><h3>{model || "No configuration loaded"}</h3><small>{model ? "Configured model ID · availability requires provider verification" : "Sign in and refresh to read server configuration"}</small></div>
       </article>)}
     </div>
