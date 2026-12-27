@@ -66,6 +66,14 @@ The original uploaded files are under ignored `attached_assets/` and are not ava
 - Preserve broker stop validation, authenticated durable/idempotent commands, fill and restart reconciliation, margin/exposure controls, and unknown-outcome lockouts. A timeout is not proof an order failed; never blindly retry an uncertain order.
 - Never promise profitability, uninterrupted operation, an exact dollar maximum loss, zero delay, or that price will not revisit a stop.
 
+## Strategy controls and fast-entry work status — 2026-12-27
+
+- This implementation adds a dedicated Admin **Strategies** section, individual switches for implemented rules, “Run only this strategy,” “Pause all strategies,” and save status. Legacy saved strategy combinations normalize to the existing Playbook strategy alone; the legacy fast M1 breakout defaults OFF. This is not a new always-on HFT mode.
+- New entry candidates are evaluated independently. Same-direction candidates resolve to one highest-scoring entry; conflicting BUY/SELL candidates block a new entry. Pausing entries leaves existing position management and account protections active. These are global owner/demo-worker controls, not member account authorization.
+- An offline M1 IFVG/liquidity-sweep prototype and one-tick trailing helper are documented in `docs/ADVANCED-TICK-SCALPING-CANDIDATE.md`. They are synthetic-test research only and are not imported by or connected to the demo worker. The current polling worker does not provide verified tick-to-broker execution.
+- No verified lawful target-symbol bid/ask tick dataset is present, so there is no cost-aware replay, out-of-sample result, latency measurement, or broker-demo acceptance for the new candidate. Do not activate it or call it proven HFT. The one-minute chart period is not a promise to enter or fill within one minute.
+- Typecheck, production build, built-route checks, and current synthetic research tests pass. The full safety suite still has an unrelated repository-integrity failure for the unchanged `subscribe.tsx` archive hash. The private Admin route remains protected; a logged-out screenshot only verifies the access gate, not the signed-in Strategies UI.
+
 ## Copilot work order
 
 1. Verify current branch, open PRs, deployment/version status, and authorized scope. Read the project guides above. Do not assume old PR or task-panel status is current.

@@ -1,6 +1,6 @@
 # Stage 1 — offline tick data and backtester
 
-**Status: engineering foundation implemented; a real recorded-gold January2023 sample now completed ([results](../../docs/research/recorded-gold-sample/REPORT.md)). Multi-year Gold, NASDAQ, and BTC performance incomplete. No strategy selected. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
+**Status: engineering foundation implemented; a real recorded-gold January2023 sample now completed ([results](../../docs/research/recorded-gold-sample/REPORT.md)). One M1 IFVG/liquidity-sweep research candidate exists in `ifvg_candidate.py` and has synthetic logic tests only; it has no historical performance result and is not connected to the worker. Multi-year Gold, NASDAQ, and BTC performance remains incomplete. No strategy is qualified for demo or live use. No model/API key, terminal connection or broker order in engine/data/study modules.** The optional `export_mt5.py` is deliberately read-only and separate from engine execution.
 
 Owner's latest requested stage order supersedes earlier AI decision requirements:
 1. Data and backtester → show results, wait for OK.
@@ -9,7 +9,7 @@ Owner's latest requested stage order supersedes earlier AI decision requirements
 4. Demo bot, FAST/STRICT comparison; no fabricated sub-60-second entry guarantee.
 5. PERSONAL/PROP settings and rule enforcement.
 
-Full future-stage requirements are preserved in [docs/SCALPING-ACCEPTANCE-SPEC.md](../../docs/SCALPING-ACCEPTANCE-SPEC.md), including all requested strategy families, FAST/STRICT and prop rules. **Stop after Stage 1**. No AI API key for decisions; no live trading until separately authorized. This change does not edit/deploy website, MQ5, worker, credentials or strategy thresholds. The previously merged bounded scan remains independent and is NOT backtest-qualified by these unit tests.
+Full future-stage requirements are preserved in [docs/SCALPING-ACCEPTANCE-SPEC.md](../../docs/SCALPING-ACCEPTANCE-SPEC.md), including all requested strategy families, FAST/STRICT and prop rules. The owner explicitly authorized the focused Admin strategy-controls work and one research-only IFVG candidate. This does not complete the full Stage 2 evidence gate or authorize demo activation. No AI API key for trade decisions; no live trading until separately authorized. The website/worker source changes are not deployed, and the IFVG candidate is not wired to the worker. The previously merged bounded scan remains independent and is NOT backtest-qualified by these unit tests.
 
 ## Real data, never invented
 
@@ -52,7 +52,7 @@ Create the results folder first. No network/terminal operations in this command.
 
 ## Execution model and deliberate limitations
 
-`engine.simulate(ticks, decide, contract, policy, swaps)` accepts a fresh reviewed deterministic callback; no strategy library/optimizer is shipped before Stage 2 approval. A callback receives current tick and only completed M1/M5 BID bars, bounded to last1000 each. No artificial candle gap fill or ending unfinished-bar emission. No static method can prove a malicious/local callback doesn't access outside files/future data: strategy code review plus streaming/no-lookahead tests required.
+`engine.simulate(ticks, decide, contract, policy, swaps)` accepts a deterministic callback. The single IFVG candidate is a research prototype, not a selectable library or an approved strategy. A callback receives current tick and only completed M1/M5 BID bars, bounded to last1000 each. No artificial candle gap fill or ending unfinished-bar emission. No static method can prove a malicious/local callback doesn't access outside files/future data: strategy code review plus streaming/no-lookahead tests required.
 
 - One pending signal/position; risk >0 to <=0.5% of current equity, rounded DOWN to lot step, margin bounds, no forcing minimum lot. USD linear-CFD, constant contract/margin **scenario**, not universal broker reconstruction.
 - Market entry at next observed eligible tick after modeled latency, BUY ask / SELL bid, adverse absolute-price slippage each side; no same-tick manufactured fill. Spread gate at decision AND fill. SL/TP are signal distances anchored to the execution reference quote; slippage makes realized fill differ. Minimum stops checked; explicit price tick size rounds stops/targets to broker grid and fills adversely. Sizing includes rounding allowance. Time exit uses first observed tick after deadline. Gap/stop closes at observed executable quote, not a guaranteed stop price. TP caps favorable gap benefit, with adverse slippage scenario.

@@ -310,12 +310,12 @@ export const EXECUTION_MODE_PROFILES: Record<ExecutionMode, {
   },
   hft_tick: {
     id: "hft_tick",
-    label: "Fast Market Mode",
-    badge: "ADMIN / MENTOR ONLY",
-    cadence: "Worker scans about every 10 seconds using closed M1 candles",
+    label: "Legacy Fast M1 Breakout",
+    badge: "NOT TICK-LEVEL HFT",
+    cadence: "Completed M1 candles with worker polling",
     engine: "Deterministic local Python rules · $0 AI API credits",
-    description: "Adds a confirmed micro-breakout setup. Entries execute immediately as market orders. This is not true tick-level HFT.",
-    riskNote: "Demo-only. Broker volume, margin, spread and stop-loss checks remain enforced.",
+    description: "This old saved preference no longer activates an entry rule. Use the individual Legacy fast M1 breakout switch in Admin > Strategies only for explicit demo testing.",
+    riskNote: "It is a closed-candle scalping rule, not HFT. Demo-only and all broker/risk checks remain enforced.",
   },
 };
 
