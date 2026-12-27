@@ -562,7 +562,10 @@
   {
     "removed": ".migration-backup/src/lib/scan-engine.server.ts",
     "authoritative": "artifacts/coyn-booster/src/lib/scan-engine.server.ts",
-    "sha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4"
+    "sha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4",
+    "authoritativeSha256": "15dd4bf47da21cb7cf5da2a5e92860e51e9d48e4789a62c82f51c2bc1797c13f",
+    "previousAuthoritativeSha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4",
+    "authoritativeReviewedAtCommit": "6583da0c8d35376973f6a343afb020cd30fbd1a6"
   },
   {
     "removed": ".migration-backup/src/lib/scan-limits.server.ts",

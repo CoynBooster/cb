@@ -16,6 +16,17 @@ import { savedAccountState } from "./saved-account-state";
 import { buildLiveScannerPayload } from "./live-scanner.server";
 import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
+import {
+  buildAiBrainPublicStatus,
+  checkOpenRouterModelAvailability,
+  testAiBrainModel,
+} from "./ai-brain.server";
+import {
+  loadAiBrainState,
+  recordAiBrainUsage,
+  saveAiBrainModelChecks,
+  saveAiBrainSelection,
+} from "./ai-brain-store.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
 import {
@@ -829,6 +840,66 @@ export async function siteApi(request: Request): Promise<Response> {
         }
         if (request.method === "DELETE") { await database().query("DELETE FROM public.cb_site_chart_monitors WHERE user_id=$1", [owner]); return json({ revoked: true }); }
         return json({ error: "Method not allowed." }, 405);
+      }
+      if (path === "/api/cb/owner/ai-models" && request.method === "GET") {
+        if (!siteOwner) return json({ error: "Administrator access required." }, 403);
+        const state = await loadAiBrainState(database());
+        return json(buildAiBrainPublicStatus({ selection: state.selection, usage: state.usage, modelChecks: state.modelChecks, env: process.env }));
+      }
+      if (path === "/api/cb/owner/ai-models" && request.method === "PUT") {
+        if (!siteOwner) return json({ error: "Administrator access required." }, 403);
+        const payload = await request.json().catch(() => null);
+        try {
+          const selection = await saveAiBrainSelection(database(), payload);
+          const state = await loadAiBrainState(database());
+          return json(buildAiBrainPublicStatus({ selection, usage: state.usage, modelChecks: state.modelChecks, env: process.env }));
+        } catch (err) {
+          return json({ error: err instanceof Error ? err.message : "Invalid AI model configuration." }, 400);
+        }
+      }
+      if (path === "/api/cb/owner/ai-models/check" && request.method === "POST") {
+        if (!siteOwner) return json({ error: "Administrator access required." }, 403);
+        const check = await checkOpenRouterModelAvailability(process.env);
+        const checkedAt = new Date().toISOString();
+        const state = await loadAiBrainState(database());
+        if (check.ok) {
+          const availableSet = new Set(check.availableIds);
+          const patch: Record<string, { available: boolean; lastCheckedAt: string; lastErrorCode: string | null }> = {};
+          for (const model of buildAiBrainPublicStatus({ selection: state.selection, usage: state.usage, env: process.env }).allowlist) {
+            patch[model.id] = { available: availableSet.has(model.id), lastCheckedAt: checkedAt, lastErrorCode: availableSet.has(model.id) ? null : "model_unavailable" };
+          }
+          await saveAiBrainModelChecks(database(), patch);
+        }
+        const refreshed = await loadAiBrainState(database());
+        return json({ ...buildAiBrainPublicStatus({ selection: refreshed.selection, usage: refreshed.usage, modelChecks: refreshed.modelChecks, env: process.env }), errorCode: check.errorCode });
+      }
+      if (path === "/api/cb/owner/ai-models/test" && request.method === "POST") {
+        if (!siteOwner) return json({ error: "Administrator access required." }, 403);
+        const body = (await request.json().catch(() => null)) as { modelId?: string } | null;
+        const modelId = typeof body?.modelId === "string" ? body.modelId.trim() : "";
+        if (!modelId) return json({ error: "modelId is required." }, 400);
+        const testResult = await testAiBrainModel(modelId, process.env);
+        const nowIso = new Date().toISOString();
+        await saveAiBrainModelChecks(database(), {
+          [modelId]: {
+            available: testResult.ok ? true : testResult.errorCode === "model_unavailable" ? false : undefined,
+            lastCheckedAt: nowIso,
+            ...(testResult.ok ? { lastTestPassedAt: nowIso } : {}),
+            lastErrorCode: testResult.errorCode,
+            lastLatencyMs: testResult.latencyMs,
+            lastReportedCostUsd: testResult.reportedCostUsd,
+          },
+        });
+        await recordAiBrainUsage(database(), {
+          modelId,
+          role: "connectivity_test",
+          ok: testResult.ok,
+          errorCode: testResult.errorCode,
+          latencyMs: testResult.latencyMs,
+          reportedCostUsd: testResult.reportedCostUsd,
+        }).catch(() => {});
+        const refreshed = await loadAiBrainState(database());
+        return json({ ...buildAiBrainPublicStatus({ selection: refreshed.selection, usage: refreshed.usage, modelChecks: refreshed.modelChecks, env: process.env }), testResult });
       }
       if (path === "/api/cb/owner/trading-ai" && request.method === "GET") {
         const recent = await database().query("SELECT id,created_at,status,result FROM public.cb_site_ai_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 10", [owner]);

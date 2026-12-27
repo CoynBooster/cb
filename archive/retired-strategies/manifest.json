@@ -1,0 +1,56 @@
+{
+  "status": "RETIRED / ARCHIVED / NOT FOR EXECUTION",
+  "archivedAt": "2026-12-27",
+  "reason": "Owner retired all built-in strategies to move to a configurable, demo-only AI decision layer via OpenRouter. Original copies are retained only for audit/rollback safety and must not be imported, discovered, evaluated, or executed by active runtime code.",
+  "simulatorAudit": "SandboxEnginePanel.tsx / sandbox-engine.ts generated deterministic synthetic fixture prices (BREAKOUT_SPIKE, $1,000 fixture balance, 650ms client timer) with no broker connection, no historical ticks, and no real commissions/slippage. Do not treat simulator results as strategy proof or extract rules automatically.",
+  "files": [
+    {
+      "archivedFile": "playbook-strategies.ts",
+      "originalPath": "artifacts/coyn-booster/src/lib/scalper-engine/playbook-strategies.ts",
+      "sha256": "e78e562f2b62ea7babc272e62d278eab50adcdf363ce53e70d69dbbaf10f9b7f",
+      "bytes": 40989,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Built-in multi-strategy playbook council (MSNR, Pharoah, PabiFX, Drive library rules)"
+    },
+    {
+      "archivedFile": "regime-gatekeeper.ts",
+      "originalPath": "artifacts/coyn-booster/src/lib/scalper-engine/regime-gatekeeper.ts",
+      "sha256": "9094d831f7d2d1075c5d72df16d1508f556f75b01280bf0426de991087e4156b",
+      "bytes": 7357,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Legacy volatility/session/spread regime gatekeeper"
+    },
+    {
+      "archivedFile": "sandbox-engine.ts",
+      "originalPath": "artifacts/coyn-booster/src/lib/scalper-engine/sandbox-engine.ts",
+      "sha256": "043da15f0bf1572b4a52d0ac8e02ea8851935505e037656e6a0ed1f1011d10ab",
+      "bytes": 17107,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Client-side synthetic fixture simulator (not real broker ticks or historical backtest)"
+    },
+    {
+      "archivedFile": "strategy-library.server.ts",
+      "originalPath": "artifacts/coyn-booster/src/lib/strategy-library.server.ts",
+      "sha256": "05382dc68b8a40fdcfed9b1587f588d915963a755c7e6a1873cefc99fd123bf5",
+      "bytes": 93863,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Bundled PDF strategy corpus text dump"
+    },
+    {
+      "archivedFile": "strategy_registry.py",
+      "originalPath": "workers/mt5-monitor/strategy_registry.py",
+      "sha256": "9ab1c754d2bd0263af896556a074e6f61b9eb3c2068f3e79f384f8bf393ebcc8",
+      "bytes": 7358,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Legacy local SQLite PDF rule registry"
+    },
+    {
+      "archivedFile": "pulse_entry.py",
+      "originalPath": "workers/mt5-monitor/pulse_entry.py",
+      "sha256": "0dbfaecbb868a57e05e7b7ec5b269757b6759ab827f143ae4acdf85987ca34ec",
+      "bytes": 6049,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Legacy Python pulse entry strategy helper"
+    }
+  ]
+}

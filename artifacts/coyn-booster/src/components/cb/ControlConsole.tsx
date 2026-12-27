@@ -1,5 +1,6 @@
 import { useWorkspaceAppearance, WorkspaceAppearance } from "./WorkspaceAppearance";
 import { AdminHelpTip } from "./AdminHelpTip";
+import { AiModelSelector } from "./AiModelSelector";
 import { TradingAiStatus } from "./TradingAiStatus";
 import { AccountActions } from "./AccountActions";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
@@ -383,6 +384,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           {!preview && <section className="cw-panel"><OwnerManagement view="subscriptions" /></section>}
         </div>}
 
+        {tab === "ai" && <AiModelSelector preview={preview} />}
         {tab === "ai" && <TradingAiStatus preview={preview} />}
 
         {tab === "connection" && <div className="space-y-5 cb-fade-in">
@@ -825,20 +827,20 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
 
-          {/* Strategy Performance Leaderboard */}
+          {/* Archived Legacy Strategy Telemetry */}
           <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">Strategy Confluence Leaderboard</h3>
+                <h3 className="text-base font-bold text-white">Legacy Strategy Telemetry (Archived)</h3>
                 <AdminHelpTip
-                  title="Strategy Confluence Leaderboard"
-                  whatItDoes="Shows which deterministic playbook strategies have fired most frequently on your demo setups."
-                  whatItControls="Read-only telemetry from recorded demo cycles."
-                  whenChanged="Updates automatically as the demo worker runs and logs setups."
+                  title="Legacy Strategy Telemetry (Archived)"
+                  whatItDoes="Read-only historical counts from retired built-in playbook strategies preserved in /archive/retired-strategies/."
+                  whatItControls="Nothing. Retired strategies are disconnected from the new AI decision layer and must not be re-enabled blindly."
+                  whenChanged="Historical data only; new demo decisions use the configured AI model layer under AI status."
                 />
               </div>
               <p className="mt-1 text-xs text-zinc-400">
-                Most active playbook strategies firing together on live demo setups. Higher-confluence combinations receive priority automatically.
+                Historical counts only. Built-in playbook strategies are archived in <code className="text-zinc-200">/archive/retired-strategies/</code> and disconnected from new AI-driven demo decisions.
               </p>
             </div>
             {strategyLeaders.length > 0 ? (
@@ -848,15 +850,15 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     <span className="font-semibold text-zinc-100">
                       #{idx + 1} · {item.name}
                     </span>
-                    <span className="rounded-full bg-red-600/20 px-2 py-0.5 font-mono text-[11px] font-bold text-red-300">
-                      {item.count} trigger{item.count === 1 ? "" : "s"}
+                    <span className="rounded-full bg-zinc-700/40 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-300">
+                      {item.count} historical
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="text-xs text-zinc-500">
-                Start the demo bot to record live strategy confluence performance here.
+                No historical legacy strategy triggers recorded.
               </p>
             )}
           </div>

@@ -46,14 +46,18 @@ export async function loadStrategyCorpus(): Promise<string> {
     description: s.description,
     docs: s.strategy_documents ?? [],
   }));
-  for (const lib of STRATEGY_LIBRARY) {
-    shaped.push({
-      id: `lib:${lib.source}`,
-      name: lib.name,
-      category: "library",
-      description: `Source: ${lib.source}`,
-      docs: [{ kind: "pdf", title: lib.source, extracted_text: lib.content }],
-    });
+  // Retired bundled PDF strategy library is disconnected by default.
+  // See /archive/retired-strategies/README.md.
+  if (process.env.CB_LEGACY_STRATEGY_LIBRARY?.trim().toLowerCase() === "true") {
+    for (const lib of STRATEGY_LIBRARY) {
+      shaped.push({
+        id: `lib:${lib.source}`,
+        name: lib.name,
+        category: "library",
+        description: `Source: ${lib.source}`,
+        docs: [{ kind: "pdf", title: lib.source, extracted_text: lib.content }],
+      });
+    }
   }
   return buildStrategyCorpus(shaped);
 }

@@ -41,6 +41,7 @@ import {
 import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
 import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
 import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, evaluateTopDownBias, topDownBlockReason, type TopDownSummary, type TopDownTf, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
+import { areLegacyStrategiesEnabled } from "./ai-brain.server";
 import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
@@ -1178,9 +1179,11 @@ async function runSingleTickwireCycle(
           ? "BUY"
           : "SELL"
         : null;
-    if (regime.allowNewEntries) {
+    if (regime.allowNewEntries && (env.CB_AI_BRAIN_MODE?.trim().toLowerCase() === "openrouter" || env.CB_LEGACY_STRATEGIES_RETIRED?.trim().toLowerCase() === "true") && !areLegacyStrategiesEnabled(env)) {
+      trendBlock = "Retired built-in strategies are archived and disabled (AI Brain mode). Waiting for a validated AI decision; open positions remain under safety management.";
+    } else if (regime.allowNewEntries) {
       const isReEntry = openOnSym.length > 0;
-      // Primary: Unified Sniper Council (Pharoah Scalper EA + Alchemist MSNR + PabiFX + Drive Strategy Library)
+      // Legacy built-in strategies preserved only when not retired for AI-only staging.
       const evalResult = evaluatePlaybookCouncil({
         m1Candles: candles,
         m5Candles: m5Res.ok ? m5Res.candles : [],
