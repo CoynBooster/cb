@@ -84,6 +84,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/coyn-booster-logo-blue.svg?v=cb3", type: "image/svg+xml" },
       { rel: "icon", href: "/icon-192.png?v=cb2", type: "image/png" },
       { rel: "shortcut icon", href: "/favicon-v2.ico?v=cb2" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon-v2.png?v=cb2" },
@@ -172,7 +173,7 @@ function TopBar() {
           to="/"
           className="flex items-center gap-2 font-display text-lg font-black tracking-tight"
         >
-          <img src="/coyn-booster-mascot.png" alt="" className="h-8 w-8" />
+          <img src="/coyn-booster-logo-blue.svg" alt="Coyn Booster" className="h-8 w-8 rounded-lg" />
           <span className="text-primary">CB</span>
         </Link>
         <nav className="flex items-center gap-2 text-sm">
@@ -448,7 +449,7 @@ function SiteFooter() {
       />
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 px-4 py-12">
         <div className="flex items-center gap-2 font-display text-lg font-bold">
-          <img src="/coyn-booster-mascot.png" alt="" className="h-9 w-9" />
+          <img src="/coyn-booster-logo-blue.svg" alt="Coyn Booster" className="h-9 w-9 rounded-lg" />
           <span>CB</span>
         </div>
 

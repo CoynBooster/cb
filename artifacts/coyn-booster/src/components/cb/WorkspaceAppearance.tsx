@@ -4,12 +4,12 @@ import { normalizeWorkspaceTheme, readWorkspaceTheme, saveWorkspaceTheme, WORKSP
 
 const EVENT = "cb-workspace-theme-change";
 export function useWorkspaceAppearance() {
-  // Stable branded SSR; browser preference is loaded only after hydration.
-  const [theme, setTheme] = useState<WorkspaceTheme>("brand");
+  // Stable blue SSR default matching the updated Coyn Booster identity; browser preference loads after hydration.
+  const [theme, setTheme] = useState<WorkspaceTheme>("blue");
   const [saved, setSaved] = useState(true);
   useEffect(() => {
     const load = () => {
-      try { setTheme(readWorkspaceTheme(window.localStorage)); } catch { setTheme("brand"); }
+      try { setTheme(readWorkspaceTheme(window.localStorage)); } catch { setTheme("blue"); }
     };
     const local = (event: Event) => setTheme(normalizeWorkspaceTheme((event as CustomEvent).detail));
     const remote = (event: StorageEvent) => { if (event.key === WORKSPACE_THEME_KEY || event.key === null) load(); };
@@ -23,7 +23,7 @@ export function useWorkspaceAppearance() {
     try { setSaved(saveWorkspaceTheme(window.localStorage, next)); } catch { setSaved(false); }
     window.dispatchEvent(new CustomEvent(EVENT, { detail: next }));
   }
-  return { theme, choose, saved, className: `cw-shell cw-theme-${theme === "blue" ? "blue" : "red"} cw-clean-workspace` };
+  return { theme, choose, saved, className: `cw-shell cw-theme-${theme === "brand" ? "red" : "blue"} cw-clean-workspace` };
 }
 
 export function WorkspaceAppearance({ theme, choose, saved }: Pick<ReturnType<typeof useWorkspaceAppearance>, "theme" | "choose" | "saved">) {
@@ -33,7 +33,7 @@ export function WorkspaceAppearance({ theme, choose, saved }: Pick<ReturnType<ty
       <strong>Colour theme</strong>
       <p>Your preference on this browser. Trading settings stay unchanged.</p>
       <div role="group" aria-label="Workspace colour theme">
-        {([['brand', 'CB Original', 'Crimson & charcoal'], ['blue', 'Ocean Blue', 'Blue & midnight']] as const).map(([value, label, description]) =>
+        {([['blue', 'Ocean Blue', 'Blue & midnight (default)'], ['brand', 'Crimson Classic', 'Crimson & charcoal']] as const).map(([value, label, description]) =>
           <button key={value} type="button" aria-pressed={theme === value} onClick={() => choose(value)}>
             <span className={`cw-theme-swatch cw-theme-swatch-${value}`} aria-hidden="true" />
             <span><strong>{label}</strong><small>{description}</small></span>

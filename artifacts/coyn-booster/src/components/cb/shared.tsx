@@ -12,44 +12,93 @@ import {
 import type { CBAccountStatus, CBEAStatus } from "./types";
 
 const statusCopy: Record<CBAccountStatus, { label: string; icon: typeof Wifi; tone: string }> = {
-  connected: { label: "Connected", icon: Wifi, tone: "text-red-300 bg-red-500/15 border-red-500/40" },
-  disconnected: { label: "Not connected", icon: WifiOff, tone: "text-zinc-300 bg-white/[0.05] border-white/15" },
+  connected: { label: "Connected", icon: Wifi, tone: "text-sky-300 bg-sky-500/15 border-sky-400/40" },
+  disconnected: { label: "Not connected", icon: WifiOff, tone: "text-slate-300 bg-white/[0.05] border-white/15" },
   error: { label: "Connection issue", icon: AlertCircle, tone: "text-red-400 bg-red-500/10 border-red-500/30" },
 };
 
 const eaCopy: Record<CBEAStatus, { label: string; tone: string; note: string }> = {
-  running: { label: "Running", tone: "text-red-300 bg-red-500/15 border-red-500/40", note: "Your EA reports that it is running." },
-  stopped: { label: "Stopped", tone: "text-red-400 bg-red-500/10 border-red-500/30", note: "The EA is not currently running." },
-  "setup-required": { label: "Setup required", tone: "text-zinc-200 bg-white/[0.06] border-white/15", note: "Connect your Exness demo account in Settings to continue." },
+  running: { label: "Running", tone: "text-sky-300 bg-sky-500/15 border-sky-400/40", note: "Your EA reports that it is running." },
+  stopped: { label: "Stopped", tone: "text-slate-300 bg-white/[0.06] border-white/15", note: "The EA is not currently running." },
+  "setup-required": { label: "Setup required", tone: "text-slate-200 bg-white/[0.06] border-white/15", note: "Connect your MT5 demo account in Settings to continue." },
 };
 
 export function CBMark({ compact = false }: { compact?: boolean }) {
-  const size = compact ? 42 : 50;
+  const size = compact ? 40 : 48;
   return (
     <span className="inline-flex items-center" aria-label="CB · Coyn Booster">
       <img
         width={size}
         height={size}
-        src={`${import.meta.env.BASE_URL}coyn-booster-mascot.png`}
+        src={`${import.meta.env.BASE_URL}coyn-booster-logo-blue.svg`}
         alt="Coyn Booster"
-        className="object-contain drop-shadow-[0_6px_14px_rgba(239,68,68,0.35)]"
+        className="rounded-xl object-contain drop-shadow-[0_6px_18px_rgba(56,189,248,0.38)]"
       />
     </span>
   );
 }
 
-export function CBPageFrame({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function CBPageFrame({ children, className = "", tradingBackdrop = false }: { children: ReactNode; className?: string; tradingBackdrop?: boolean }) {
   return (
-    <main className={`min-h-[100dvh] bg-[#050505] text-white ${className}`}>
+    <main className={`relative min-h-[100dvh] overflow-x-hidden bg-[#040a14] text-white ${className}`}>
+      <div
+        className="pointer-events-none fixed inset-0"
+        aria-hidden="true"
+        style={{
+          background:
+            "radial-gradient(65% 48% at 50% 0%, rgba(14,165,233,0.20), rgba(2,132,199,0.06) 52%, transparent 100%), radial-gradient(45% 40% at 85% 65%, rgba(37,99,235,0.12), transparent 100%)",
+        }}
+      />
       <div
         className="pointer-events-none fixed inset-0 opacity-[0.14]"
         aria-hidden="true"
         style={{
-          backgroundImage: "radial-gradient(rgba(255,255,255,.32) .7px, transparent .7px)",
-          backgroundSize: "20px 20px",
-          maskImage: "linear-gradient(to bottom, black, transparent 72%)",
+          backgroundImage: "radial-gradient(rgba(125,211,252,.42) .7px, transparent .7px)",
+          backgroundSize: "22px 22px",
+          maskImage: "linear-gradient(to bottom, black, transparent 78%)",
         }}
       />
+      {tradingBackdrop && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1200 720"
+          preserveAspectRatio="xMidYMid slice"
+          className="pointer-events-none fixed inset-0 h-full w-full opacity-[0.22]"
+        >
+          {/* Subtle network constellation lines */}
+          <g stroke="#38bdf8" strokeWidth="1" opacity="0.32">
+            <line x1="60" y1="140" x2="220" y2="210" />
+            <line x1="220" y1="210" x2="360" y2="120" />
+            <line x1="220" y1="210" x2="180" y2="380" />
+            <line x1="180" y1="380" x2="340" y2="330" />
+            <line x1="880" y1="160" x2="1040" y2="240" />
+            <line x1="1040" y1="240" x2="1140" y2="130" />
+            <line x1="880" y1="160" x2="940" y2="360" />
+          </g>
+          <g fill="#7dd3fc" opacity="0.55">
+            <circle cx="60" cy="140" r="3" />
+            <circle cx="220" cy="210" r="3.5" />
+            <circle cx="360" cy="120" r="2.5" />
+            <circle cx="180" cy="380" r="3" />
+            <circle cx="340" cy="330" r="2.5" />
+            <circle cx="880" cy="160" r="3" />
+            <circle cx="1040" cy="240" r="3.5" />
+            <circle cx="1140" cy="130" r="2.5" />
+            <circle cx="940" cy="360" r="2.5" />
+          </g>
+          {/* Subtle background candlestick silhouettes */}
+          <g fill="#0ea5e9" stroke="#38bdf8" strokeWidth="1.5" opacity="0.45">
+            <line x1="760" y1="430" x2="760" y2="540" /><rect x="750" y="458" width="20" height="52" rx="3" fillOpacity="0.22" />
+            <line x1="810" y1="390" x2="810" y2="520" /><rect x="800" y="420" width="20" height="68" rx="3" fillOpacity="0.32" />
+            <line x1="860" y1="410" x2="860" y2="535" /><rect x="850" y="438" width="20" height="54" rx="3" fillOpacity="0.18" />
+            <line x1="910" y1="340" x2="910" y2="490" /><rect x="900" y="368" width="20" height="84" rx="3" fillOpacity="0.35" />
+            <line x1="960" y1="295" x2="960" y2="440" /><rect x="950" y="322" width="20" height="78" rx="3" fillOpacity="0.42" />
+            <line x1="1010" y1="315" x2="1010" y2="450" /><rect x="1000" y="340" width="20" height="62" rx="3" fillOpacity="0.20" />
+            <line x1="1060" y1="245" x2="1060" y2="410" /><rect x="1050" y="274" width="20" height="92" rx="3" fillOpacity="0.38" />
+            <line x1="1110" y1="210" x2="1110" y2="365" /><rect x="1100" y="238" width="20" height="80" rx="3" fillOpacity="0.46" />
+          </g>
+        </svg>
+      )}
       <div className="relative">{children}</div>
     </main>
   );

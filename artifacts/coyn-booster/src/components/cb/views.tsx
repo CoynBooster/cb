@@ -401,154 +401,129 @@ function ReadOnlySetting({ label, value }: { label: string; value: React.ReactNo
   );
 }
 
-export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => void; onCreateAccount?: () => void }) {
+export function CBPublicEntry({
+  onSignIn,
+  onCreateAccount,
+  authCard,
+}: {
+  onSignIn?: () => void;
+  onCreateAccount?: () => void;
+  authCard?: ReactNode;
+}) {
   return (
-    <CBPageFrame className="bg-[#050507]">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-[440px]"
-        style={{
-          background:
-            "radial-gradient(60% 55% at 50% 0%, rgba(220,38,38,0.18), rgba(220,38,38,0.03) 55%, transparent 100%)",
-        }}
-      />
-      <header className="relative mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-5 sm:px-7">
-        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+    <CBPageFrame tradingBackdrop>
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-7">
+        <div className="flex shrink-0 items-center gap-2.5">
           <CBMark compact />
-          <span className="whitespace-nowrap font-display text-base font-extrabold tracking-[0.09em] text-white sm:text-xl">
+          <span className="whitespace-nowrap font-display text-sm font-extrabold tracking-[0.12em] text-white sm:text-base">
             COYN BOOSTER
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <nav aria-label="Primary links" className="hidden items-center gap-5 text-xs font-medium text-zinc-300 md:flex">
-            <Link to="/about" className="transition hover:text-white">About Us</Link>
-            <Link to="/legal/terms" className="transition hover:text-white">Terms</Link>
-            <Link to="/legal/refund" className="transition hover:text-white">Refund Policy</Link>
+          <nav aria-label="Primary links" className="hidden items-center gap-5 text-xs font-medium text-slate-300 md:flex">
+            <Link to="/about" className="transition hover:text-sky-300">About Us</Link>
+            <Link to="/legal/terms" className="transition hover:text-sky-300">Terms</Link>
+            <Link to="/legal/refund" className="transition hover:text-sky-300">Refund Policy</Link>
           </nav>
-          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-red-200 sm:px-3.5 sm:text-[11px]">
-            <span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.9)]" />
-            MT5 Ready
-          </span>
+          <a
+            href={TELEGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-3.5 py-2 text-xs font-bold text-[#031020] shadow-[0_0_24px_-6px_rgba(56,189,248,0.85)] transition hover:brightness-110"
+          >
+            <TelegramIcon className="h-3.5 w-3.5" />
+            Join Community
+          </a>
         </div>
       </header>
-      <main className="relative mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-7 sm:pt-12">
-        <section className="grid items-center gap-10 lg:grid-cols-[1.1fr_.9fr] lg:gap-14">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-red-500/35 bg-red-500/10 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[.17em] text-red-300">
-              <Radio className="h-3.5 w-3.5 text-red-400" />
-              Multi-Pair · Automated MT5 Trading
-            </p>
-            <h1 className="mt-6 font-display text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-white sm:text-6xl">
-              Smarter MT5 automation.<br />
-              <span className="bg-gradient-to-r from-red-400 via-red-500 to-rose-400 bg-clip-text text-transparent">
-                Built for every market.
-              </span>
-            </h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-zinc-300">
-              Connect your MT5 broker account, monitor live market setups across your active pairs, and control your trading robot from one clean mobile-first dashboard.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <button
-                type="button"
-                data-testid="button-create-account"
-                onClick={onCreateAccount}
-                disabled={!onCreateAccount}
-                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-gradient-to-b from-red-500 via-red-600 to-red-700 px-6 py-3.5 text-sm font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_14px_34px_-10px_rgba(239,68,68,0.85)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Sign up
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onCreateAccount}
-                disabled={!onCreateAccount}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-5 py-3.5 text-sm font-bold text-red-200 transition hover:bg-red-500/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Free Trial · 100 Credits
-              </button>
-              <button
-                type="button"
-                data-testid="button-public-sign-in"
-                onClick={onSignIn}
-                disabled={!onSignIn}
-                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/15 bg-gradient-to-b from-[#1a1a20] to-[#0d0d11] px-6 py-3.5 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_-12px_rgba(0,0,0,0.8)] transition hover:border-red-500/50 hover:from-[#221518] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Sign in
-              </button>
-            </div>
-            <p className="mt-5 text-xs leading-6 text-zinc-400">
-              Start on a demo account first. Your funds always stay with your own MT5 broker.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-zinc-300">
-              <span className="inline-flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                MT5 broker &amp; server verification
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                Live multi-pair market scanner
-              </span>
-            </div>
-          </div>
 
-          <div className="relative flex flex-col items-center gap-5">
-            <AnimatedMascot variant="home" />
-            <div className="relative w-full overflow-hidden rounded-3xl border border-red-500/30 bg-gradient-to-b from-[#181014] via-[#100d10] to-[#09090c] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_28px_80px_-34px_rgba(220,38,38,0.5)]">
-              <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-[.16em] text-red-400">Direct workflow</p>
-                  <p className="mt-1 text-base font-semibold text-white">From Broker to Robot Control</p>
+      <main className="relative mx-auto max-w-5xl px-4 pb-16 pt-8 sm:px-7 sm:pt-12">
+        <section className="mx-auto flex max-w-lg flex-col items-center text-center">
+          <img
+            src={`${import.meta.env.BASE_URL}coyn-booster-logo-blue.svg`}
+            alt="Coyn Booster"
+            className="h-24 w-24 rounded-3xl shadow-[0_18px_50px_-10px_rgba(56,189,248,0.5)] sm:h-28 sm:w-28"
+          />
+          <h1 className="mt-6 font-display text-3xl font-bold leading-[1.1] tracking-[-0.035em] text-white sm:text-5xl">
+            Automate your trading with{" "}
+            <span className="bg-gradient-to-r from-sky-300 via-sky-400 to-blue-500 bg-clip-text text-transparent">
+              AI-powered
+            </span>{" "}
+            MT5 bots
+          </h1>
+          <p className="mt-3 max-w-md text-sm leading-6 text-slate-300 sm:text-base">
+            Connect your MT5 demo account, choose your AI models, and manage trading from one clean workspace.
+          </p>
+
+          <div className="mt-7 w-full text-left">
+            {authCard ?? (
+              <div className="rounded-3xl border border-sky-400/20 bg-[#071324]/90 p-6 text-center shadow-[0_24px_80px_-32px_rgba(14,165,233,0.42)] backdrop-blur-xl">
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    data-testid="button-create-account"
+                    onClick={onCreateAccount}
+                    disabled={!onCreateAccount}
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 px-5 py-3 text-sm font-bold text-[#031020] shadow-[0_10px_28px_-8px_rgba(56,189,248,0.75)] transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    Sign up
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="button-public-sign-in"
+                    onClick={onSignIn}
+                    disabled={!onSignIn}
+                    className="inline-flex min-h-12 items-center justify-center rounded-xl border border-sky-400/25 bg-white/[0.04] px-5 py-3 text-sm font-semibold text-white transition hover:border-sky-400/50 hover:bg-white/[0.08] disabled:opacity-50"
+                  >
+                    Sign in
+                  </button>
                 </div>
-                <span className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/45 bg-red-500/20 px-3 py-1.5 text-[11px] font-extrabold leading-none tracking-wide text-white shadow-[0_0_18px_-4px_rgba(239,68,68,0.8)]">
-                  🤖 CB READY
-                </span>
+                <p className="mt-4 text-xs text-slate-400">
+                  Start on a demo account first. Your funds always stay with your own MT5 broker.
+                </p>
               </div>
-              <ul className="mt-5 space-y-4">
-                <li className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
-                    <PlugZap className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-white">1. Connect your MT5 broker &amp; server</p>
-                    <p className="text-xs leading-5 text-zinc-400">Choose your MT5 broker, enter your exact server name, and verify your account directly.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
-                    <Activity className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-white">2. Monitor Live Market Scanner</p>
-                    <p className="text-xs leading-5 text-zinc-400">Track live MT5 prices and structured multi-timeframe setups across your active pairs.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400">
-                    <Bot className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-white">3. Control your robot on one screen</p>
-                    <p className="text-xs leading-5 text-zinc-400">Adjust lot size, open-trade limits, risk caps, and Start/Stop controls from one clean dashboard.</p>
-                  </div>
-                </li>
-              </ul>
-            </div>
+            )}
           </div>
         </section>
 
-        <footer className="mt-12 space-y-6 border-t border-white/10 pt-7 text-xs text-zinc-400">
+        <section className="mx-auto mt-10 grid max-w-4xl gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-sky-400/15 bg-[#071324]/75 p-4 backdrop-blur">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-300">
+              <PlugZap className="h-4 w-4" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-white">1. Connect MT5</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">Verify your broker, exact server, and supported symbols before starting.</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/15 bg-[#071324]/75 p-4 backdrop-blur">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-300">
+              <Activity className="h-4 w-4" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-white">2. Choose AI models</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">Configure your primary model and optional reviewers with live status checks.</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/15 bg-[#071324]/75 p-4 backdrop-blur">
+            <span className="grid h-9 w-9 place-items-center rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-300">
+              <Bot className="h-4 w-4" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-white">3. Track live activity</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">Monitor open trades, P&amp;L, and bot status from one mobile-first screen.</p>
+          </div>
+        </section>
+
+        <footer className="mt-14 space-y-6 border-t border-sky-400/15 pt-7 text-xs text-slate-400">
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
             <div className="space-y-2.5">
-              <nav aria-label="Footer policies" className="flex flex-wrap gap-x-5 gap-y-2 font-medium text-zinc-300">
-                <Link to="/about" className="transition hover:text-red-300">About Us</Link>
-                <Link to="/legal/terms" className="transition hover:text-red-300">Terms &amp; Conditions</Link>
-                <Link to="/legal/refund" className="transition hover:text-red-300">Refund Policy</Link>
-                <Link to="/legal/privacy" className="transition hover:text-red-300">Privacy Policy</Link>
-                <Link to="/legal/disclaimer" className="transition hover:text-red-300">Risk Disclaimer</Link>
+              <nav aria-label="Footer policies" className="flex flex-wrap gap-x-5 gap-y-2 font-medium text-slate-300">
+                <Link to="/about" className="transition hover:text-sky-300">About Us</Link>
+                <Link to="/legal/terms" className="transition hover:text-sky-300">Terms &amp; Conditions</Link>
+                <Link to="/legal/refund" className="transition hover:text-sky-300">Refund Policy</Link>
+                <Link to="/legal/privacy" className="transition hover:text-sky-300">Privacy Policy</Link>
+                <Link to="/legal/disclaimer" className="transition hover:text-sky-300">Risk Disclaimer</Link>
               </nav>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-zinc-400">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-slate-400">
                 <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex items-center gap-1.5 transition hover:text-white">
-                  <Mail className="h-3.5 w-3.5 text-red-400" />
+                  <Mail className="h-3.5 w-3.5 text-sky-400" />
                   {SUPPORT_EMAIL}
                 </a>
                 <a
@@ -565,9 +540,9 @@ export function CBPublicEntry({ onSignIn, onCreateAccount }: { onSignIn?: () => 
             <CBSocialLinks />
           </div>
 
-          <div className="flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-4 text-[11px] text-zinc-500 sm:flex-row sm:items-center">
+          <div className="flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-4 text-[11px] text-slate-500 sm:flex-row sm:items-center">
             <span className="inline-flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-red-400" />
+              <ShieldAlert className="h-4 w-4 shrink-0 text-sky-400" />
               Trading involves risk. No guaranteed returns. See our Terms &amp; Conditions and Risk Disclaimer before trading.
             </span>
             <span className="shrink-0">Copyright © 2026 Coyn Booster (Pty) Ltd. All rights reserved.</span>
