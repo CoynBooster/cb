@@ -45,3 +45,19 @@ test('AI model cards display loaded exact IDs without invented prices, purchases
  const s=read(ui+'TradingAiStatus.tsx');assert.match(s,/Configured analysis models/);assert.match(s,/No configuration loaded/);assert.match(s,/Successful model review/);
  assert.ok(!s.includes('ai?.primaryModel ?? "gpt-6-luna-trial"'));assert.ok(!s.includes('Continue to payment'));assert.ok(!s.includes('Gemini Hydrogen Super'));
 });
+
+test('only explicit model namespaces get provider artwork; custom gateway aliases stay unverified',async()=>{
+ const {modelIdentity}=await import('../artifacts/coyn-booster/src/lib/model-identity');
+ assert.equal(modelIdentity('openai/gpt-example').mark,'openai');
+ assert.equal(modelIdentity('anthropic/claude-example').mark,'claude');
+ assert.equal(modelIdentity('google/gemini-example').mark,'gemini');
+ assert.equal(modelIdentity('x-ai/grok-example').badge,'xAI');
+ for(const id of [undefined,'','gpt-6-luna-trial','Gemini Hydrogen Super','fake/openai','<script>'])assert.equal(modelIdentity(id).mark,null);
+});
+test('local logo files preserve sources and no remote logo request is needed',()=>{
+ const mark=read(ui+'ModelProviderMark.tsx');assert.ok(!mark.includes('https://'));assert.ok(!mark.includes('API_KEY'));
+ for(const name of ['openai','claude','gemini']){
+  const svg=read(`artifacts/coyn-booster/public/model-providers/${name}.svg`);assert.match(svg,/<svg/);assert.doesNotMatch(svg,/<script|onload=|https?:\/\/(?!www.w3.org)/i);
+ }
+ assert.match(read('artifacts/coyn-booster/public/model-providers/ATTRIBUTION.md'),/Trademarks/);
+});
