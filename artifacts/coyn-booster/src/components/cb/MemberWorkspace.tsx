@@ -1618,7 +1618,7 @@ export function MemberWorkspace({
                       </div>
                     </div>
                     <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold text-zinc-300">
-                      {isConnected ? "Account data available" : "Not connected"}
+                      {displayedSnapshot ? "Account data available" : "No fresh account data"}
                     </span>
                   </div>
 
