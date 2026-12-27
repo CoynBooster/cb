@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Coyn Booster logo">
+  <defs>
+    <linearGradient id="cb-bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1b33"/>
+      <stop offset="100%" stop-color="#040914"/>
+    </linearGradient>
+    <linearGradient id="cb-cyan" x1="20" y1="18" x2="108" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="48%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="cb-ring" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#0ea5e9" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.85"/>
+    </linearGradient>
+    <radialGradient id="cb-glow" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="cb-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Deep midnight icon tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#cb-bg)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="url(#cb-ring)" stroke-width="2"/>
+  <circle cx="64" cy="54" r="46" fill="url(#cb-glow)"/>
+
+  <!-- Subtle outer coin orbit -->
+  <path d="M98 44A40 40 0 1 0 98 84" stroke="url(#cb-cyan)" stroke-width="6.5" stroke-linecap="round" opacity="0.92" filter="url(#cb-soft-glow)"/>
+
+  <!-- Rising spark candles inside base -->
+  <rect x="43" y="75" width="6" height="13" rx="3" fill="#0ea5e9" opacity="0.55"/>
+  <rect x="54" y="67" width="6" height="21" rx="3" fill="#38bdf8" opacity="0.78"/>
+  <rect x="65" y="57" width="6" height="31" rx="3" fill="#7dd3fc" opacity="0.95"/>
+
+  <!-- Stylized CB geometric B + Booster arrow -->
+  <path d="M51 39H70C78 39 83 43.5 83 50C83 54.5 80.5 57.8 76.6 59.3C81.8 60.8 85 64.8 85 70.2C85 77.5 79.3 82 70.5 82H51"
+        stroke="#f0f9ff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.96"/>
+  <path d="M77 45L99 25M99 25H84M99 25V40"
+        stroke="url(#cb-cyan)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#cb-soft-glow)"/>
+
+  <!-- Crisp wordmark hint bar -->
+  <text x="64" y="109" text-anchor="middle" fill="#bae6fd" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="9.5" font-weight="800" letter-spacing="2.2">COYN BOOSTER</text>
+</svg>

@@ -1,4 +1,5 @@
 import { useSiteAuth, siteLandingPath } from "@/components/cb/SiteAuth";
+import { SiteAuthForm } from "@/components/cb/SiteAuthForm";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { CBPublicEntry } from "@/components/cb";
@@ -21,6 +22,7 @@ function CBPublicRoute() {
     <CBPublicEntry
       onSignIn={() => void navigate({ to: "/sign-in" })}
       onCreateAccount={() => void navigate({ to: "/sign-up" })}
+      authCard={<SiteAuthForm mode="sign-up" embedded />}
     />
   );
 }

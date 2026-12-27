@@ -4,19 +4,19 @@ import {readFileSync} from 'node:fs';
 import {normalizeWorkspaceTheme,readWorkspaceTheme,saveWorkspaceTheme,WORKSPACE_THEME_KEY} from '../artifacts/coyn-booster/src/lib/workspace-theme';
 const read=(name:string)=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const ui='artifacts/coyn-booster/src/components/cb/';
-test('appearance defaults preserve CB branding and reject arbitrary stored class names',()=>{
- for(const v of [null,undefined,'red','evil-theme','<script>',{}])assert.equal(normalizeWorkspaceTheme(v),'brand');
- assert.equal(normalizeWorkspaceTheme('blue'),'blue');
- assert.equal(readWorkspaceTheme({getItem:()=>null}),'brand');
+test('appearance defaults use Ocean Blue and reject arbitrary stored class names',()=>{
+ for(const v of [null,undefined,'red','evil-theme','<script>',{}])assert.equal(normalizeWorkspaceTheme(v),'blue');
+ assert.equal(normalizeWorkspaceTheme('brand'),'brand');
+ assert.equal(readWorkspaceTheme({getItem:()=>null}),'blue');
 });
-test('blue preference persists only a nonsecret enum and can reset to original',()=>{
+test('theme preference persists only a nonsecret enum and can switch between blue and crimson',()=>{
  const values=new Map<string,string>();const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);}};
- assert.equal(saveWorkspaceTheme(storage,'blue'),true);assert.equal(values.get(WORKSPACE_THEME_KEY),'blue');assert.equal(readWorkspaceTheme(storage),'blue');
- saveWorkspaceTheme(storage,'brand');assert.equal(readWorkspaceTheme(storage),'brand');assert.equal(values.size,1);
+ assert.equal(saveWorkspaceTheme(storage,'brand'),true);assert.equal(values.get(WORKSPACE_THEME_KEY),'brand');assert.equal(readWorkspaceTheme(storage),'brand');
+ saveWorkspaceTheme(storage,'blue');assert.equal(readWorkspaceTheme(storage),'blue');assert.equal(values.size,1);
 });
 test('private browsing storage denial does not break dashboard theme',()=>{
  const storage={getItem:()=>{throw Error('denied');},setItem:()=>{throw Error('denied');}};
- assert.equal(readWorkspaceTheme(storage),'brand');assert.equal(saveWorkspaceTheme(storage,'blue'),false);
+ assert.equal(readWorkspaceTheme(storage),'blue');assert.equal(saveWorkspaceTheme(storage,'brand'),false);
 });
 test('member/admin use shared appearance control and preserve session sign-out',()=>{
  for(const name of ['MemberWorkspace.tsx','ControlConsole.tsx']){
