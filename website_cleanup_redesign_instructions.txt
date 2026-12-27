@@ -1,0 +1,183 @@
+WEBSITE CLEANUP AND REDESIGN INSTRUCTIONS
+For the AI Agent Working on the Website
+
+IMPORTANT: USE ONLY THE MATERIAL PROVIDED FOR THIS TASK
+I have sent links to videos and uploaded reference pictures/documents. Review the video links and images carefully to understand how the reference website looks, how its pages and signup flow work, and how the trading bot behaves.
+
+Use those references as the main guide for this update. Do not assume that the existing website is already correct. Previous work may have reused old components without properly implementing the requested changes.
+
+1. MAIN GOAL
+
+Clean up and update my existing website so that it looks and works as closely as possible to the reference website shown in the videos and pictures.
+
+- Keep my existing homepage, but improve its appearance and update its branding.
+- Make the website clean, modern, realistic, professional, and easy to understand.
+- Aim for a design that is as good as or better than the reference website.
+- Use a strong blue color theme inspired by the reference website.
+- Create a new logo based on my brand/name and use that same new logo consistently throughout the entire website.
+- Follow the reference website's page structure, navigation, redirects, signup flow, and general user experience.
+- Do not copy its identity or branding. Use my own logo and blue brand colors.
+
+2. SIGNUP, REDIRECTS, AND USER EXPERIENCE
+
+Study the videos to understand how users move through the reference website.
+
+Update my website's redirects and signup flow to behave similarly. The homepage must remain available, and the user experience should be straightforward.
+
+The website should be simple. Remove unnecessary screens, controls, and confusing information from the normal user-facing experience.
+
+3. BROKER ACCOUNT CONNECTION
+
+Keep the useful broker-account information and display it clearly, including:
+
+- Broker logo and broker name.
+- Account name.
+- Account number, with an eye control to hide or reveal it.
+- Server.
+- Account balance.
+- Wallet/account information.
+- Account currency and its flag.
+
+The account connection process should work as follows:
+
+1. The user enters or selects a trading symbol/pair manually.
+2. The user clicks Verify.
+3. The system checks whether that symbol exists and is available with the connected broker.
+4. If the symbol is not an exact match, try to detect possible matching symbol names used by that broker.
+5. If a possible match is found, show the detected symbol and ask the user to confirm that it is the symbol they want.
+6. Once confirmed and verified, connect the symbol.
+7. The user can then click Start Bot.
+
+Do not restrict the bot to Gold only. It must be designed to work with whichever supported symbol the user adds and successfully verifies. This can include Gold, Bitcoin, Forex pairs, and synthetic instruments, depending on what the connected broker actually offers.
+
+Do not pretend that a symbol is available. Verify it against the broker before allowing the user to connect it.
+
+4. SIMPLE AUTOMATED SCALPING BOT
+
+I want a scalping bot with a simple user experience similar to the bot shown in the videos.
+
+The user should not have to configure lots of complicated trading settings. The main process should be:
+
+- Add a trading pair/symbol.
+- Verify the symbol.
+- Connect it.
+- Start the bot.
+- Let the bot manage its trading automatically.
+
+The bot should automatically calculate and manage suitable lot sizes, stop losses, and other trade-management settings. Position sizing must take the account balance into consideration, especially for small accounts. It must not increase lot sizes recklessly or take excessive risk.
+
+Study the videos to understand the bot's visible behaviour and use your own calculations and implementation to create a similar, sensible approach. Do not claim to know the reference bot's exact internal strategy if it is not visible in the videos.
+
+If you integrate trading strategies, make sure the bot uses a clear and consistent scalping approach. Prioritize controlled risk, sensible position sizing, and reliable trade management.
+
+5. BOT DASHBOARD AND LIVE TRADE DISPLAY
+
+After the user starts the bot, the dashboard should clearly display activity in a style similar to the reference pictures and videos.
+
+Include useful information such as:
+
+- Open orders/trades.
+- Whether each trade is a BUY or SELL.
+- Trading symbol.
+- Lot size used.
+- Individual floating profit or loss for each open trade.
+- Account balance and relevant account information.
+- Trade history.
+- Current bot activity and status.
+- The models being used, where applicable.
+
+Make BUY and SELL trades visually easy to distinguish.
+
+Use the blue visual treatment shown in the references for BUY-related information and positive/profit displays. Show negative/loss information in black, as requested. Use consistent, clear colors and labels so users can understand the trading activity quickly.
+
+6. AI MODELS AND MODEL LOGOS
+
+Display the available AI models with their correct logos.
+
+- Users should be able to see which models are available and choose from them as shown in the signup/reference flow.
+- Make the model choices clear and visually organized.
+- Check the API keys that are already configured in the project and try to make the existing available keys work.
+- Do not unnecessarily replace working keys or integrations.
+
+In the admin section, show the status of each model/API key so I can tell which ones are working.
+
+For example, show whether a model key is active, unavailable, invalid, or expired, where that status can actually be verified. Do not display secret API key values in plain text. Show safe identifying information and status instead.
+
+7. ADMIN SECTION
+
+The current admin section and the way it redirects are not satisfactory.
+
+Redesign and fix the admin experience so that it is clean, reliable, and easy for me to use as the owner.
+
+The admin section should make important system information easy to understand, especially:
+
+- Available AI models.
+- Model/API-key status.
+- Whether each model integration is working.
+- Relevant account or system status needed for administration.
+
+Fix the admin navigation and redirects. Do not leave the current confusing behaviour in place.
+
+8. REMOVE CLUTTER FROM THE NORMAL WEBSITE
+
+My existing website currently contains too many things, and some of them are confusing even to me as the owner.
+
+Hide or remove unnecessary items from the normal website interface, including the VPS-related controls and kill-switch items mentioned in my instructions.
+
+The goal is a simple, clean website similar in ease of use to the reference website.
+
+Do not delete important working backend functionality just because its controls are being hidden from the user interface. Keep what is genuinely needed for the system to operate, but do not expose unnecessary technical controls in the normal website experience.
+
+9. PROTECT EXISTING WORK AND SAVE CREDITS
+
+This is extremely important.
+
+Some previous work was supposedly completed, but the implementation did not properly make the requested changes and continued using old website components.
+
+For this task:
+
+- Focus on the current, recent work and the specific parts that need updating.
+- Do not waste time scanning or rereading the entire project unnecessarily.
+- I will identify a folder containing older/existing material that must be treated as a reference or protected area. Do not open, read, modify, or use that folder unless I explicitly authorize it.
+- Do not modify unrelated files or working features.
+- Inspect only the files needed to understand and implement the requested current changes.
+- Reuse existing working components and integrations where appropriate, but do not simply leave the old design in place.
+- Make the requested changes in the actual website, not just in a plan or description.
+- Avoid unnecessary broad rewrites that consume credits and introduce new problems.
+
+If a change requires inspecting something in the protected folder, stop and ask me before accessing it.
+
+10. REFERENCE MATERIAL
+
+I have provided video links and reference pictures/documents.
+
+Use the videos to understand:
+- The website's appearance and layout.
+- How the homepage and signup process work.
+- How redirects and navigation behave.
+- How users select models.
+- How the bot starts and displays trading activity.
+- How open trades, BUY/SELL labels, lot sizes, profits, and other information appear.
+
+Use the pictures to guide the visual design, colors, logos placement, dashboard layout, and overall structure.
+
+Some parts of the reference website may not be accessible without payment. Use the parts visible in the videos and pictures to guide the implementation. Do not invent details about pages or features that cannot be seen.
+
+11. EXPECTED RESULT
+
+Update the existing website so that it is:
+
+- Clean, modern, professional, and easy to use.
+- Branded consistently with my new logo.
+- Based on the reference website's layout and user experience, but using my own blue color theme and branding.
+- Simple for users to connect a broker account, add and verify a symbol, and start the bot.
+- Able to support different broker symbols when they are available and verified.
+- Equipped with a clear live-trading dashboard.
+- Equipped with visible AI model choices and model logos.
+- Equipped with a useful admin section showing verified model/API-key statuses.
+- Free of unnecessary visible VPS and kill-switch controls.
+- Built by focusing only on the files and current work relevant to this task.
+
+Before making changes, review the supplied reference videos and pictures. Then inspect only the necessary current website files and implement the requested update carefully.
+
+Do not spend credits scanning protected folders or unrelated parts of the project. Do not make unrelated changes. The priority right now is to update and clean the website and make the core user flow work as described.
