@@ -19,7 +19,7 @@ try {
   assert.equal(preview.status, 200);
   const html = await preview.text();
   assert.match(html, /Layout preview/);
-  assert.match(html, />OFFLINE<\/span>/);
+  assert.match(html, />Stopped<\/span>/);
   assert.match(html, /CONNECTION UNAVAILABLE/);
   assert.ok(!html.includes("Execution worker:"));
   assert.ok(!html.includes("Verify closed test in MT5 history"));

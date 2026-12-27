@@ -1,5 +1,9 @@
 # Start here — Coyn Booster
 
+## December 27: clean dashboard and optional blue appearance
+
+The latest owner brief is preserved in [docs/requests/2026-12-27-owner-combined-brief.txt](docs/requests/2026-12-27-owner-combined-brief.txt). This UI increment delivers a simpler workspace, browser-saved Original/Blue theme, visible account actions, and unmounts obsolete Windows/simulator admin screens. [Scope and evidence](docs/ui/2026-12-27-clean-workspace.md) explicitly lists the larger strategy retirement, AI-only engine, multi-model selection, spend controls and Weltrade/provider migration stages as NOT implemented here. No trading/credentials/database/provider settings were changed. Do not merge the open legacy strategy-controls PR blindly against the new owner direction.
+
 ## Current Tickwire / RouterLab status — 2026-12-25
 
 The active website source includes a Tickwire demo worker and an optional server-side RouterLab candidate-review hook. RouterLab can review a locally qualified demo candidate but cannot place orders or change order parameters; local risk checks remain authoritative. The owner’s requested models and server configuration are implemented, but no RouterLab key was available, so no provider connection or model call is verified. A private Render secret and a real successful response are still required. See [docs/INTEGRATION-IMPLEMENTATION-STATUS.md](docs/INTEGRATION-IMPLEMENTATION-STATUS.md).

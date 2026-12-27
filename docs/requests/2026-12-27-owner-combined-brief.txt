@@ -1,0 +1,567 @@
+COYN BOOSTER — COMPLETE CLEANUP, NEW AI TRADING BRAIN, MT5 API TEST ENVIRONMENT & SAFE MIGRATION
+===============================================================================================
+
+PROJECT
+Existing Coyn Booster website, GitHub repository, backend and robot.
+
+MAIN OBJECTIVE
+Clean the existing website without rebuilding it, retire the old trading strategies, remove obsolete VPS/admin/simulator clutter, and prepare the robot for a new AI-assisted scalping system using a separate AI API account and a verified MT5 API connection.
+
+IMPORTANT
+Read the entire task before editing. Inspect the actual repository, current deployment and existing integrations first. Do not assume that old documentation describes the current code. Do not claim anything is complete unless it has actually been changed and tested.
+
+The latest owner instruction in this document supersedes older project notes that said not to use an external AI API for trade decisions. The owner now wants to test an AI-driven trading brain using API models. This does NOT authorize real-money trading.
+
+================================================================================
+1. PRESERVE THE WORKING WEBSITE
+================================================================================
+
+Do not rebuild Coyn Booster from scratch.
+
+Preserve unless a confirmed defect requires a narrowly scoped fix:
+- Public home pages and their current appearance/content.
+- Existing sign-in and registration.
+- Existing client dashboard layout and navigation.
+- Existing user accounts, authentication and saved records.
+- Existing account isolation and Supabase data.
+- Existing robot dashboard and scanner interface as much as possible.
+- Existing branding and visual identity.
+- Existing Render deployment and current hosting setup.
+- Existing Tickwire integration and current demo account until a replacement has been tested and approved.
+
+Do not redesign the public website just to make it look different. Do not replace working functions with mock data.
+
+The owner mainly uses an Android phone, so all essential screens, setup steps, logs and controls must remain easy to use on mobile.
+
+================================================================================
+2. REMOVE OLD WINDOWS VPS USER EXPERIENCE
+================================================================================
+
+The owner no longer wants to manage the old Windows VPS setup.
+
+Remove obsolete user-facing items such as:
+- Windows VPS setup pages and instructions.
+- VPS connection forms and configuration screens.
+- VPS status cards and VPS monitoring screens.
+- Windows worker installation instructions.
+- Old VPS connection buttons and controls.
+- Dead VPS-specific routes, UI components and settings.
+- Old VPS references in client and admin screens.
+
+CRITICAL:
+Do not delete backend code or worker components until you have traced dependencies and proved they are not needed by the current MT5 connection. Remove the obsolete VPS experience, not functioning infrastructure by guesswork. Keep the existing site hosting provider and deployment intact.
+
+================================================================================
+3. CLEAN THE ADMIN SECTION
+================================================================================
+
+Keep only genuinely working and useful admin functions:
+- User management.
+- Essential platform settings.
+- A clear way to return to/open the normal client dashboard.
+- Essential account/subscription management only if it already works.
+- Useful system health information and real error logs, if implemented.
+
+Audit every other admin page, tab, button, card, setting and tool. Remove features that are broken, unfinished, duplicated, unused, misleading, disconnected from the backend, left over from old versions or unnecessary.
+
+Remove dead simulator administration screens and unnecessary bot-monitoring controls after inspecting their dependencies. Do not leave buttons that do nothing. Do not invent replacement admin features.
+
+================================================================================
+4. RETIRE AND ARCHIVE ALL OLD STRATEGIES — DO NOT DELETE THEM
+================================================================================
+
+The owner wants to move away from the old built-in strategy logic and use a new AI-driven decision process.
+
+Inspect every strategy currently available or used by the robot, including:
+- Strategy implementations and rule files.
+- Strategy configurations and defaults.
+- Strategy names and descriptions.
+- Strategy selectors and registries.
+- Dashboard, mentor and AI references.
+- Simulator strategy references.
+- Backend execution paths and background processes.
+
+Create a safe archive, for example:
+ /archive/retired-strategies/
+
+Preserve original source files, configurations, documentation and metadata. Verify the archive before disconnecting active references. Do not destroy the only copy.
+
+Disconnect archived strategies from:
+- Robot strategy selectors.
+- Dashboard strategy options.
+- Admin strategy management.
+- Mentor/AI recommendations and prompts.
+- Backend strategy registries.
+- Default configurations and automatic selection.
+- All demo/live execution paths.
+- Simulator/scanner auto-discovery.
+
+The active runtime must not import, load, evaluate, recommend or execute archived strategies. Ensure automatic file discovery excludes the archive. Add a README marking them RETIRED / ARCHIVED / NOT FOR EXECUTION.
+
+Do not invent new technical trading rules or silently fall back to old strategies. If the new AI system is not configured or cannot get a valid decision, the robot must wait and must not open a trade.
+
+The old simulator must be investigated and documented before its UI/tools are removed. Do not assume it contains a valid profitable strategy. Do not automatically extract or activate its rules. Preserve useful source code in the archive if needed.
+
+================================================================================
+5. NEW AI-DRIVEN TRADING BRAIN — NEW DIRECTION
+================================================================================
+
+The owner wants the AI model/API to analyse the market and make the trading decision. The existing bot remains responsible for reliable data collection, order execution, validation, position tracking and trade management.
+
+The AI should be able to return a structured decision such as:
+- BUY
+- SELL
+- WAIT / NO TRADE
+- CLOSE or MANAGE an existing position, only if the approved management design supports it.
+
+Each response should include:
+- Decision.
+- Symbol and timeframe.
+- Entry context / reason.
+- Confidence or quality score, if supported by a calibrated method.
+- Stop-loss and take-profit proposal, if the model is allowed to propose them.
+- Decision expiry / timestamp.
+- Any conditions that invalidate the setup.
+
+Do not let free-form text directly place orders. Validate the model response against a strict schema and the latest market/account state before any execution.
+
+The AI must receive useful structured live information from MT5, not just a screenshot. Depending on API availability, provide:
+- Bid/ask and current spread.
+- Recent OHLC candles for selected timeframes.
+- Exact broker symbol name.
+- Tick/quote freshness and timestamp.
+- Relevant indicators or calculated market features, if required.
+- Symbol contract specifications, tick size/value and volume limits.
+- Account balance, equity, free margin and leverage.
+- Existing open positions and pending orders.
+- Current robot state and recent trade context.
+
+A chart image may be an optional additional input for a vision model, not the only source of truth.
+
+Do not send every tick to an expensive AI model. Use efficient local data collection and candidate detection to decide when a meaningful analysis call is needed. Avoid repeated calls when the market has not materially changed. Record API usage and cost per decision.
+
+================================================================================
+6. MULTI-MODEL AI PROVIDER DESIGN
+================================================================================
+
+The owner has discussed using one API gateway/account to access models from different providers, potentially:
+- OpenAI models (GPT).
+- Google models (Gemini).
+- xAI models (Grok).
+- Anthropic models (Claude).
+
+Investigate OpenRouter as the preferred unified gateway, but verify its current model IDs, pricing, free-model availability, rate limits and API compatibility before implementation.
+
+Important billing understanding:
+- One gateway API key does not mean unlimited bundled model usage.
+- Paid model calls are metered and consume the gateway credit balance at each model's own price.
+- Free model availability and rate limits can change.
+- Do not promise a fixed amount of tokens or unlimited usage.
+- The owner wants to top up usage when needed rather than depend on a consumer chat subscription limit.
+
+Preferred initial architecture:
+1. One primary AI model analyses each valid candidate setup.
+2. A second model may independently review selected setups, disagreements or uncertain/high-impact cases.
+3. Additional models (including all four providers) should be optional reviewers, not automatically called on every tick or every setup.
+4. A coordinator compares the responses, checks agreement and disagreement, and may return WAIT.
+5. The robot must not trade merely because a majority voted BUY/SELL. Agreement is not proof of profitability.
+
+Make the model/provider selection configurable server-side. Keep a clear way to change model IDs and API keys without editing application code.
+
+Do not hard-code a model that is unavailable. Verify the selected models exist and are accessible before enabling them.
+
+================================================================================
+7. COST, API LIMITS AND FAILURE HANDLING
+================================================================================
+
+The owner wants to work for long sessions and continue by topping up API credits when necessary. Explain that pay-as-you-go removes a fixed consumer-subscription usage bucket, but it is not unlimited: provider rate limits, outages, model availability and account balance still apply.
+
+Build:
+- API usage and cost logging per model.
+- Daily/monthly spend visibility.
+- Configurable hard spending cap.
+- Low-balance warning.
+- Per-request timeout and bounded retry policy.
+- Fallback model only if explicitly configured and verified.
+- Clear logs for rate limits, provider errors, invalid model responses and timeouts.
+
+If the AI API is unavailable, returns invalid data or times out:
+- Do not open a new trade.
+- Do not reuse a stale BUY/SELL decision.
+- Continue monitoring and safely managing already-open positions using the approved non-AI safety/management rules.
+- Show the real status in the dashboard.
+- Do not freeze the whole website or scanner because one AI request failed.
+
+Never put an API key in frontend/browser code, public logs, GitHub, screenshots or client-visible responses. Store secrets only as server-side environment variables in the existing hosting platform. Mask secrets in logs.
+
+================================================================================
+8. MARKET INSTRUMENTS — WELTRADE FX VOL AND FLIPX
+================================================================================
+
+The owner's current intended test instruments are Weltrade FX Vol and FlipX instruments.
+
+Start by verifying exact symbols available on the connected MT5 account. The owner has specifically discussed:
+- FX Vol 20.
+- FlipX 1.
+- FlipX 2.
+
+FX Vol and FlipX are the intended test families. Do not silently substitute unrelated instruments.
+
+DO NOT use:
+- Weltrade SFX Vol.
+- Spike/crash/boom-style instruments.
+- PainX/GainX or similar instruments the owner has rejected.
+- Synthetic instruments with the unwanted sudden-spike behaviour.
+
+Do not assume that a symbol exists just because it is mentioned here. Query the connected account's actual symbol list and show the exact broker symbol names and specifications. The account's server and contract specifications are authoritative.
+
+The owner has reported large stop-loss slippage on spike-style instruments. Treat stop-loss execution as potentially worse than the requested price. Never describe a stop-loss as a guaranteed maximum loss.
+
+Start with a small, limited set of verified symbols rather than scanning every instrument. Do not open trades simply to create activity.
+
+================================================================================
+9. MT5 HOSTED API / CONNECTION — KEEP PROVIDERS SEPARATE FROM AI
+================================================================================
+
+Understand the difference between:
+A. AI model API (for market analysis and decisions).
+B. MT5 hosted API/provider (for live MT5 account data and order execution).
+C. Website hosting/deployment (currently the existing Render environment).
+
+These are three separate services and their API keys are not interchangeable.
+
+The owner intends to keep using the existing website hosting provider for Coyn Booster, but wants to create a fresh, separate testing environment/account for the new API configuration because the current API account may have exhausted its free usage.
+
+Do not create accounts, accept terms, bypass trial restrictions or rotate credentials on the owner's behalf. Do not use another person's account or device to evade a one-trial-per-customer limit. If a provider allows only one trial per person or organization, explain that honestly.
+
+Prepare a safe migration guide:
+1. Identify which current account/provider is being replaced (AI API account, MT5 API account, or hosting account). Do not confuse them.
+2. Keep the current production environment and credentials untouched.
+3. Create a separate staging/testing environment within the existing hosting platform if supported.
+4. Tell the owner exactly which new account and API keys are needed.
+5. Tell the owner where to create each key and exactly which environment-variable name to enter.
+6. Never ask the owner to paste secrets into chat or commit them to GitHub.
+7. Use placeholders in instructions, never real secret values.
+8. Test the new keys in staging first.
+9. Verify account identity, broker server, exact symbols, quotes, account information and order permissions.
+10. Only after successful demo tests and explicit owner approval may the new provider be promoted to production.
+
+If the owner is changing their Render account, explain what must be transferred or reconnected (GitHub repository, environment variables, Supabase project credentials, custom domain if any, deployment settings, background services and webhooks). Do not assume a new Render account automatically inherits secrets or existing deployments.
+
+Do not delete the old API account, revoke old keys, disconnect the existing Tickwire demo account or change production environment variables until the new setup is proven and the owner approves.
+
+================================================================================
+10. MT5 PROVIDER RESEARCH AND FREE TEST OPTIONS
+================================================================================
+
+Research current, legitimate MT5 API providers and compare:
+- Current Tickwire account/provider.
+- MetaApi.
+- PropMetaAPI or another credible provider if verified.
+- Any other provider only if official documentation confirms genuine MT5 hosted-terminal/API support.
+
+For each provider verify:
+- MT5 support and broker compatibility.
+- Whether it runs a real hosted terminal or only supplies a bridge/API.
+- Trial length, account limits, card requirements and one-trial-per-customer rules.
+- Free sandbox availability and whether it uses simulated or real broker prices/accounts.
+- Monthly cost for 1, 5 and 10 accounts.
+- API, WebSocket, data and execution limits.
+- Key management and security.
+- How easily Coyn Booster could integrate.
+- What happens when the trial ends.
+
+Use official pricing and documentation, not guesses. Show USD totals and clearly label unverified or quote-based pricing. Do not recommend a provider solely because it offers a free trial.
+
+A free simulated sandbox is useful for testing API integration but does NOT prove that Weltrade's real demo account, exact symbols, contract specifications or execution will work. A broker demo account is required for those checks.
+
+================================================================================
+11. EXECUTION ENGINE — KEEP IT RELIABLE AND SEPARATE FROM THE AI
+================================================================================
+
+The AI is the decision-making component; the deterministic execution layer must still enforce technical correctness.
+
+Keep one clear execution controller. Do not create multiple competing order engines.
+
+Before sending an order, validate:
+- The account is the intended demo account.
+- The account/server identity matches the selected configuration.
+- The symbol exists and is tradeable.
+- Quote is fresh and spread is within the approved limit.
+- Volume respects broker min/max/step.
+- Margin is sufficient.
+- SL/TP values are valid for the symbol and broker.
+- The decision is current and not already acted on.
+- No duplicate order or conflicting position exists.
+- The account is still in demo mode.
+
+Use idempotency or equivalent duplicate protection. If an order result is unknown, reconcile the actual broker positions/orders/deals before retrying. Never blindly resend an uncertain order.
+
+Keep manual trades separate from robot-owned trades. Use a reliable broker-supported identifier such as a magic number/comment plus verified order/position history. Do not classify every trade on the same account as a robot trade.
+
+The robot must not stop merely because the owner has manually opened or managed a separate trade.
+
+================================================================================
+12. RISK, LOT SIZE AND PROFIT TARGETS
+================================================================================
+
+Do not promise profits or guaranteed performance. Do not claim the AI can predict every move or that multi-model voting guarantees good trades.
+
+The owner wants configurable account/profit targets. If a target balance or profit target is implemented:
+- It must be a stop condition for opening new trades once reached.
+- It must not force the robot to trade or increase risk to reach the target.
+- It must not close positions recklessly without the approved position-management rules.
+- Display the target and actual account state accurately.
+
+Lot sizing must be validated against broker specifications and a clearly defined risk limit. Do not automatically increase lot size aggressively after wins. Do not assume a $1–$2 balance can safely support a trade; calculate margin and possible loss using actual contract specifications.
+
+Keep testing on demo accounts only. Do not enable live trading.
+
+================================================================================
+13. REMOVE LAG AND FIX THE EXISTING ROBOT
+================================================================================
+
+Investigate and fix the actual causes of the robot stopping, freezing, lagging or failing to execute.
+
+Inspect:
+- Conflicting state flags.
+- Stale database state.
+- Incorrect manual/robot trade ownership.
+- Duplicate background processes.
+- Excessive polling.
+- Slow API calls.
+- WebSocket reconnect handling.
+- Retry loops.
+- Stuck jobs/queues.
+- Duplicate execution controllers.
+- Unnecessary rate-limit checks.
+- Silent errors and stale market data.
+
+Do not remove essential validation just to make the robot appear more active. Keep checks that prevent invalid orders, duplicate orders and corrupted position state.
+
+The scanner may keep collecting data while AI is unavailable, but it must not place new orders without a valid current decision and all execution checks passing.
+
+================================================================================
+14. SECURITY, BACKUPS AND CHANGE CONTROL
+================================================================================
+
+Before changing code:
+- Inspect the current repository, active branch, working tree and deployed commit.
+- Confirm the actual production host and current environment.
+- Make a reversible backup/branch or other safe checkpoint.
+- Inventory active routes, components, services, workers, environment variables and database dependencies.
+- Identify what is actually in use versus abandoned.
+
+Never:
+- Delete users or trading history.
+- Expose credentials.
+- Put secrets in frontend code or Git.
+- Make destructive database changes without approval.
+- Change broker passwords or account type without approval.
+- Disconnect the current demo account before replacement testing.
+- Place real-money trades.
+- Merge/deploy risky changes to production without approval.
+- Claim an API is connected when only a mock or sandbox is working.
+
+================================================================================
+15. TESTING REQUIRED
+================================================================================
+
+Run and report the actual results of:
+- Automated tests.
+- Type checks.
+- Lint checks.
+- Production build.
+- Authentication and client dashboard tests.
+- Admin navigation tests.
+- Scanner regression tests.
+- Old-strategy archive integrity and no-import tests.
+- AI provider key/model connectivity tests.
+- AI schema validation and timeout/failure tests.
+- API usage/cost tracking tests.
+- MT5 account connection tests.
+- Exact symbol discovery tests.
+- Quote freshness and spread validation.
+- Demo order open/modify/close tests, only after owner approval.
+- Duplicate-order and unknown-order reconciliation tests.
+- Manual-trade versus robot-trade ownership tests.
+- Restart/reconnect tests.
+- Existing-position management when AI is offline.
+- Mobile Android usability.
+
+Do not report a test as passed unless it was actually run and passed. Separate:
+- Website code tests.
+- AI API tests.
+- MT5 provider/sandbox tests.
+- Actual broker demo-account tests.
+- Production deployment verification.
+
+A successful build or mock API response is not proof that real MT5 connectivity or broker execution works.
+
+================================================================================
+16. WORKING ORDER — DO NOT DO EVERYTHING AT ONCE
+================================================================================
+
+Work in clear stages and report after each stage:
+
+STAGE 1 — Audit current project, identify active code, integrations, environment variables and dependencies. Make a safe checkpoint.
+
+STAGE 2 — Clean obsolete website/admin/VPS user experience without breaking public pages, login, dashboard or scanner.
+
+STAGE 3 — Archive all old strategies and disconnect them from active execution. Do not activate a replacement yet.
+
+STAGE 4 — Research and document AI API and MT5 provider choices, including trial rules, pricing and exact setup requirements.
+
+STAGE 5 — Prepare a separate staging environment and tell the owner exactly which accounts/keys are required. Do not change production secrets.
+
+STAGE 6 — Implement the AI decision interface and model coordinator behind a disabled/demo-only configuration. Start with one primary model and optional secondary review.
+
+STAGE 7 — Connect verified MT5 market data and test exact Weltrade FX Vol/FlipX symbols on a broker demo account.
+
+STAGE 8 — Test decision quality, execution safety, costs, latency, failure handling and position management. Do not claim profitability from a small sample.
+
+STAGE 9 — Present evidence and obtain owner approval before production deployment or any change to existing provider connections.
+
+================================================================================
+17. FINAL REPORT REQUIRED
+================================================================================
+
+Provide a clear, beginner-friendly report showing:
+
+1. What website/admin/VPS features were removed.
+2. Which public and client-facing areas were preserved.
+3. Which old strategies were archived and where.
+4. Proof that archived strategies cannot be loaded or executed.
+5. What the simulator actually did and whether its results relied on unrealistic assumptions.
+6. Which AI providers/models are available and their verified costs/limits.
+7. Which MT5 providers were researched and exact trial/pricing details.
+8. Whether any sandbox was simulated or connected to a real broker demo.
+9. Which environment variables need to be added or changed, with exact names but never secret values.
+10. What must be done by the owner to create the new accounts/keys.
+11. Every file, route, service and database change.
+12. Tests actually run and their results.
+13. What remains incomplete, what needs owner approval and any risks.
+
+Do not merely give a plan if you have repository access and permission to implement the safe stages. Carry out only the approved safe work, test it, and report evidence. Ask for approval before destructive or production-impacting steps.
+
+================================================================================
+FINAL PRIORITY
+================================================================================
+
+Coyn Booster must remain the same existing website, cleaned and simplified — not rebuilt.
+
+KEEP:
+- Public home pages.
+- Sign-in and registration.
+- Existing client dashboard and robot scanner interface.
+- Existing user data and Supabase.
+- Existing hosting setup until an approved migration.
+- Existing Tickwire demo connection until a replacement is verified.
+- Admin Users, essential Settings and return-to-client navigation.
+
+REMOVE:
+- Obsolete Windows VPS setup screens and dead VPS UI.
+- Broken/unused/duplicated admin tools.
+- Old simulator UI after investigation.
+- Old strategies from active execution (archive them; do not delete).
+- Unused integrations, dead controls and unnecessary background processes.
+
+BUILD / PREPARE:
+- A new AI-driven decision layer using a configurable API gateway.
+- Optional multi-model review without calling every model on every tick.
+- Secure server-side API key configuration.
+- A separate staging/testing environment.
+- Verified MT5 market-data and execution connection.
+- Reliable, deterministic order validation and position management.
+
+Do not damage working parts, do not invent results, do not bypass provider trial rules, and do not enable real-money trading.
+
+
+================================================================================
+18. REFERENCE WEBSITE — TERAFX MODEL-SELECTION EXPERIENCE
+================================================================================
+
+The owner supplied screenshots and this reference URL:
+https://terafx.club
+
+Use the screenshots uploaded alongside this prompt as visual/layout references. The owner wants the same general structure and interaction pattern for selecting AI agents/models, but with Coyn Booster's own existing brand colours, logo, typography and visual identity. Do not copy the TerraFX branding, logo, exact wording, images or identity. The owner will provide any image assets they want used.
+
+Reference layout and behaviour to reproduce in Coyn Booster, adapted to its existing design:
+- A clear heading such as "Choose your AI models" or "Choose your AI agents".
+- A short explanation of how model selection and pricing work.
+- Separate full-width selectable model cards, each with a provider/model logo or icon, model/provider name, a short description of its role, and a selection control on the right.
+- A visible selected-model count or status.
+- A clear total-cost/usage summary.
+- A clear continue/configure button.
+- Responsive mobile layout matching the reference's stacked cards and spacing.
+- A dashboard summary showing the number of selected AI models, the trading platform (MT5), and the current access/connection status, where those values are real and available.
+
+The screenshots show these example role descriptions:
+- ChatGPT — "Technical structure & breakouts".
+- Grok — "Real-time news & sentiment".
+- Claude — "Risk analysis & trade filtering".
+- Gemini Hydrogen Super — shown as a special add-on in the reference.
+
+These are examples from the reference site, not verified technical capabilities or guaranteed outputs. Do not hard-code these exact role assignments as facts. The owner wants each selected model's role clearly described. Propose sensible role descriptions for the actual models selected, and make it clear that role descriptions are guidance about intended use, not proof that a model can reliably perform that task.
+
+IMPORTANT MODEL NAMING:
+- Show the actual model/provider name and exact model ID configured in the backend, where appropriate.
+- Do not label an ordinary Gemini model "Gemini Hydrogen Super" unless that is a real, verified model supplied by the owner/provider. Treat "Gemini Hydrogen Super" as an unverified custom name from the reference screenshot, not an official Google model name.
+- Do not imply that paying Coyn Booster for a model-selection option automatically pays OpenRouter or the model provider. Explain the difference between Coyn Booster feature access and API usage billing.
+- Do not invent lifetime prices, add-on prices, subscriptions or payment entitlements. The reference's $75/$150/$300 and $350 add-on prices are NOT Coyn Booster prices and must not be copied.
+- The owner has been considering a unified API gateway such as OpenRouter. If used, the user must configure their own gateway API key securely on the server. Show only safe masked status, never reveal the key.
+- The interface must distinguish "model selected/configured" from "API key connected", "model available", and "model test passed". Do not show a green/connected state until a real server-side test succeeds.
+- If no models are selected or configured, show a clear empty state and do not pretend AI is active.
+- If a model is unavailable, disabled, out of credits or rate-limited, show the actual state and do not silently substitute another model.
+
+MODEL SELECTION AND COST BEHAVIOUR:
+- Let the owner select one primary model and optionally one or more reviewer models.
+- Explain that the primary model is used for the normal analysis flow; reviewer models are only called under configured conditions, not automatically on every market tick.
+- Show the configured role for each model (primary analyst, independent reviewer, risk reviewer, optional news/context reviewer).
+- Make it possible to change the primary model and reviewer selection without changing source code, subject to server-side allowlisted model IDs.
+- Show usage-based API costs separately from any Coyn Booster platform fee or access entitlement.
+- If exact live model pricing cannot be retrieved, label it "pricing unavailable" and link or direct the owner to the provider's pricing page. Never display fabricated cost estimates.
+- Add an owner-configurable usage budget and spend cap. Display real usage only if the backend tracks it.
+- Do not build a fake checkout or payment flow. Any payment option must use a verified payment integration and clearly explain what is being purchased.
+
+SECURITY AND ADMIN:
+- API keys remain server-side environment variables or secure secret storage.
+- Never send keys to browser code, page HTML, frontend state, client logs or screenshots.
+- The dashboard may show provider name, masked key status, last successful connection test and last error, but never the secret.
+- Only authorised administrators may change model configuration and provider credentials.
+- Validate model IDs server-side against a configured allowlist. Never accept arbitrary client-supplied model IDs for privileged operations.
+
+DESIGN:
+- Preserve Coyn Booster's own colours. Do not copy TerraFX's blue/cyan colour palette automatically.
+- Use the reference only for structure, spacing, card hierarchy, model logos/icons, selection controls, selected count, total summary and mobile responsiveness.
+- Keep the existing Coyn Booster dark theme and brand styling consistent across the model-selection screen and dashboard.
+- Do not replace the rest of the Coyn Booster website or public home page with the TerraFX layout.
+- The owner will upload the screenshots and any logos/images to the coding AI. Use those supplied assets where appropriate and only where licensing/ownership permits.
+
+================================================================================
+19. REFERENCE SITE INSPECTION AND HTML
+================================================================================
+
+The owner provided https://terafx.club as a reference and asked whether its HTML/layout can be inspected.
+
+If browsing/source access is available:
+- Inspect the publicly accessible pages and the relevant model-selection/dashboard structure.
+- Use the site only as a visual and interaction reference.
+- Do not attempt to access private dashboards, bypass login, scrape private data, extract secrets, or copy proprietary source code.
+- Do not claim to have downloaded or obtained the site's original HTML unless the source was actually publicly accessible and retrieved.
+- Recreate the required layout cleanly in Coyn Booster's own codebase using its existing framework and components. Do not paste an entire third-party website into Coyn Booster.
+- If only screenshots are accessible, use the screenshots as the design reference and explain that the original source HTML was not available.
+- The owner does not require copied photos or logos; they will provide image assets separately.
+
+Before implementation, report:
+1. Which public pages were accessible.
+2. Whether the original HTML/source could actually be retrieved.
+3. Which layout elements can be recreated from the screenshots.
+4. Which assets need to be supplied by the owner.
+5. How the new screen will retain Coyn Booster's own brand colours and styling.
+
+================================================================================
+20. OWNER'S VISUAL REQUIREMENT IN ONE SENTENCE
+================================================================================
+
+Recreate the TerraFX-style AI model-selection experience — provider/model logo, name, role description, selectable card, selected-model count, cost summary and continue/configure action — inside Coyn Booster, using Coyn Booster's own colours and branding, with real backend model/API status and truthful usage pricing, not copied branding or fake payment claims.

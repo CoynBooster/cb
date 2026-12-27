@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {normalizeWorkspaceTheme,readWorkspaceTheme,saveWorkspaceTheme,WORKSPACE_THEME_KEY} from '../artifacts/coyn-booster/src/lib/workspace-theme';
+const read=(name:string)=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const ui='artifacts/coyn-booster/src/components/cb/';
+test('appearance defaults preserve CB branding and reject arbitrary stored class names',()=>{
+ for(const v of [null,undefined,'red','evil-theme','<script>',{}])assert.equal(normalizeWorkspaceTheme(v),'brand');
+ assert.equal(normalizeWorkspaceTheme('blue'),'blue');
+ assert.equal(readWorkspaceTheme({getItem:()=>null}),'brand');
+});
+test('blue preference persists only a nonsecret enum and can reset to original',()=>{
+ const values=new Map<string,string>();const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);}};
+ assert.equal(saveWorkspaceTheme(storage,'blue'),true);assert.equal(values.get(WORKSPACE_THEME_KEY),'blue');assert.equal(readWorkspaceTheme(storage),'blue');
+ saveWorkspaceTheme(storage,'brand');assert.equal(readWorkspaceTheme(storage),'brand');assert.equal(values.size,1);
+});
+test('private browsing storage denial does not break dashboard theme',()=>{
+ const storage={getItem:()=>{throw Error('denied');},setItem:()=>{throw Error('denied');}};
+ assert.equal(readWorkspaceTheme(storage),'brand');assert.equal(saveWorkspaceTheme(storage,'blue'),false);
+});
+test('member/admin use shared appearance control and preserve session sign-out',()=>{
+ for(const name of ['MemberWorkspace.tsx','ControlConsole.tsx']){
+  const s=read(ui+name);assert.match(s,/useWorkspaceAppearance\(\)/);assert.match(s,/<WorkspaceAppearance/);assert.match(s,/<AccountActions preview=\{preview\}/);
+ }
+ const source=read(ui+'WorkspaceAppearance.tsx');assert.match(source,/aria-pressed/);assert.match(source,/storage/);assert.match(source,/window.removeEventListener/);
+ assert.ok(!source.includes('memberFetch'));assert.ok(!source.includes('SUPABASE'));assert.ok(!source.includes('API_KEY'));
+});
+test('trading controls precede collapsed settings and scanner uses actual reported decisions',()=>{
+ const s=read(ui+'MemberWorkspace.tsx');assert.ok(s.indexOf('Bot Controls')<s.indexOf('className="cb-trading-settings"'));
+ assert.match(s,/<summary>Trading settings/);assert.match(s,/aria-label="Open positions"/);assert.match(s,/tickwireEngine\?\.session\?\.lastSignalSummary/);
+ assert.doesNotMatch(s,/setScanPulse|setScanCountdown|Next Scan|"94%"|"58%"/);
+ assert.match(s,/disabled=\{workerBusy \|\| preview \|\| botRunning\}/);
+});
+test('blue theme does not override red danger/loss or green running indicators',()=>{
+ const css=read(ui+'workspace.css');const blue=css.slice(css.indexOf('.cw-theme-blue{'));
+ assert.match(blue,/--cb-accent:#38bdf8/);assert.ok(!blue.includes('.cw-danger{'));assert.ok(!blue.includes('.cb-negative{'));assert.ok(!blue.includes('.bg-emerald-400{'));
+});
+test('admin no longer mounts obsolete Windows setup or simulator; providers and source remain preserved',()=>{
+ const s=read(ui+'ControlConsole.tsx');
+ for(const old of ['<VpsConnection','<AdminWorkerTools','<AdminMonitorSetup','<SandboxEnginePanel','<MonitorOverview'])assert.ok(!s.includes(old),old);
+ for(const keep of ['<TickwireReadOnlyStatus','<TickwireDemoExecutionPanel','<OwnerManagement','<TradingAiStatus'])assert.ok(s.includes(keep),keep);
+ assert.ok(read(ui+'AdminWorkerTools.tsx').includes('/api/cb/owner/vps/reconcile'));
+});
+test('AI model cards display loaded exact IDs without invented prices, purchases or fake selectors',()=>{
+ const s=read(ui+'TradingAiStatus.tsx');assert.match(s,/Configured analysis models/);assert.match(s,/No configuration loaded/);assert.match(s,/Successful model review/);
+ assert.ok(!s.includes('ai?.primaryModel ?? "gpt-6-luna-trial"'));assert.ok(!s.includes('Continue to payment'));assert.ok(!s.includes('Gemini Hydrogen Super'));
+});
