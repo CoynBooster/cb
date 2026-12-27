@@ -1,3 +1,6 @@
+import { ConfiguredAnalysis } from "./ConfiguredAnalysis";
+import { BotControlDeck } from "./BotControlDeck";
+import { memberTradingFeedback } from "../../lib/member-trading-feedback";
 import { useWorkspaceAppearance, WorkspaceAppearance } from "./WorkspaceAppearance";
 import { memberBotNotice } from "../../lib/member-bot-notice";
 import { passwordConnectionIntent } from "../../lib/broker-connection-intent";
@@ -20,16 +23,12 @@ import {
   EyeOff,
   LayoutDashboard,
   Menu,
-  Play,
-  Power,
   RefreshCw,
   Search,
   ShieldCheck,
-  Square,
   User,
   Wallet,
   X,
-  Zap,
 } from "lucide-react";
 import { AccountActions } from "./AccountActions";
 import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
@@ -952,12 +951,6 @@ export function MemberWorkspace({
         if (kind === "session") {
           if (parsedTarget > 0) setTargetLocked(true);
         }
-        // Optimistic instant state switch so Start & Stop react immediately; reverts via refreshTickwire on error.
-        setTickwireEngine((prev) =>
-          prev && prev.session
-            ? { ...prev, session: { ...prev.session, running: kind === "session" } }
-            : prev,
-        );
         const r = await memberFetch(api(endpoint), {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -978,7 +971,8 @@ export function MemberWorkspace({
           ),
         });
         const v = await r.json();
-        if (!r.ok) throw new Error(v.error || "Engine request was not confirmed.");
+        if (!r.ok) throw new Error(memberTradingFeedback(v.errorCode));
+        if (kind === "session" && v.session?.running !== true) throw new Error("Start has not been confirmed. Refresh account status before retrying.");
         if (v.session) {
           setTickwireEngine((prev) => (prev ? { ...prev, session: v.session } : prev));
         }
@@ -1001,12 +995,12 @@ export function MemberWorkspace({
         ),
       });
       const v = await r.json();
-      if (!r.ok) throw new Error(v.error || "Worker request was not confirmed.");
+      if (!r.ok) throw new Error(memberTradingFeedback(v.errorCode));
       setWorkerNotice(kind === "session" ? "" : "Stop requested. Existing positions are not closed.");
       await refreshWorker();
     } catch (err) {
       setWorkerNotice(
-        ownerAccess && err instanceof Error
+        err instanceof Error
           ? err.message
           : "The request was not confirmed. Trading has not been enabled; please contact support.",
       );
@@ -1025,7 +1019,7 @@ export function MemberWorkspace({
     }
     if (ownerAccess) {
       if (!tickwireReady) {
-        setWorkerNotice(tickwireEngine?.config?.blockers?.[0] || "Trading status is still loading.");
+        setWorkerNotice("Trading is not ready. Refresh account status or contact support.");
         return;
       }
       void triggerBot("session");
@@ -1271,8 +1265,15 @@ export function MemberWorkspace({
                   )}
                 </div>
 
+                {ownerUsesTickwire && displayedSnapshot && <div className="cb-connected-overview" aria-label="Connected account report">
+                  <p>MT5 {account.accountIdLastFour ? `••••${account.accountIdLastFour}` : "account"}{account.server ? ` · ${account.server}` : ""}<small>Last reported values</small></p>
+                  <dl><div><dt>Balance</dt><dd>{money(displayedSnapshot.balance)}</dd></div><div><dt>Equity</dt><dd>{money(displayedSnapshot.equity)}</dd></div></dl>
+                </div>}
+
                 {/* Connected Broker Account Card */}
                 {ownerAccess && !preview && (
+                  <details className="cb-account-manager" open={displayedSnapshot ? undefined : true}>
+                  <summary>{displayedSnapshot ? "Manage connected accounts" : "Connect an account"}</summary>
                   <TickwireAccounts
                     userId={user.id}
                     user={user}
@@ -1281,6 +1282,7 @@ export function MemberWorkspace({
                     liveFreeMargin={displayedSnapshot?.freeMargin ?? null}
                     botRunning={botRunning}
                   />
+                  </details>
                 )}
 
                 {/* Member Connected Account Card */}
@@ -1592,82 +1594,18 @@ export function MemberWorkspace({
                 }`}
               >
                 <div className="relative z-10 space-y-4">
-                  {/* Bot Status Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/80 px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`h-3 w-3 shrink-0 rounded-full ${
-                          botRunning
-                            ? "animate-pulse bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)]"
-                            : "bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.8)]"
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-sm font-black uppercase tracking-wide text-white">
-                            {botRunning ? "Bot running" : "Bot stopped"}
-                          </h2>
-                          <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-300">
-                            MT5
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400">
-                          {Object.values(pairConfig).filter((cfg) => cfg.enabled).length} selected instrument{Object.values(pairConfig).filter((cfg) => cfg.enabled).length === 1 ? "" : "s"}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-bold text-zinc-300">
-                      {displayedSnapshot ? "Account data available" : "No fresh account data"}
-                    </span>
-                  </div>
-
-                  {/* Redesigned Dark-Terminal Command Deck: Start / Stop / Close All */}
-                  <div className="space-y-2.5 rounded-2xl border border-white/10 bg-gradient-to-b from-[#0d0f14] to-[#060709] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-zinc-400">
-                        <Zap className={`h-3 w-3 ${botRunning ? "text-emerald-400" : "text-red-400"}`} aria-hidden="true" />
-                        Bot Controls
-                      </span>
-                      <span className={`font-mono text-[10px] font-bold uppercase ${botRunning ? "text-emerald-300" : "text-zinc-500"}`}>
-                        {botRunning ? "Running" : "Standby"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
-                          botRunning
-                            ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 shadow-[inset_0_0_20px_rgba(16,185,129,0.2)]"
-                            : "border-emerald-400/60 bg-gradient-to-r from-emerald-600 via-emerald-500 to-emerald-600 text-black shadow-[0_12px_28px_-10px_rgba(16,185,129,0.85)] hover:brightness-110"
-                        } disabled:cursor-not-allowed disabled:opacity-65`}
-                        disabled={workerBusy || preview || botRunning}
-                        onClick={handleBotToggle}
-                      >
-                        <Play className={`h-4 w-4 ${botRunning ? "text-emerald-300" : "fill-black text-black"}`} aria-hidden="true" />
-                        <span>{workerBusy && !botRunning ? "Starting..." : botRunning ? "Running" : "Start Bot"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`group relative flex h-13 items-center justify-center gap-2 overflow-hidden rounded-xl border text-xs font-black uppercase tracking-[0.12em] transition active:scale-[0.98] ${
-                          botRunning
-                            ? "border-red-500/75 bg-gradient-to-r from-red-700 via-red-600 to-red-700 text-white shadow-[0_12px_28px_-10px_rgba(220,38,38,0.9)] hover:brightness-110"
-                            : "border-white/10 bg-black/70 text-zinc-500"
-                        } disabled:cursor-not-allowed disabled:opacity-55`}
-                        disabled={workerBusy || preview || (ownerAccess ? !botRunning : !w)}
-                        onClick={() => void triggerBot("stop")}
-                      >
-                        {botRunning ? (
-                          <Square className="h-3.5 w-3.5 fill-white text-white" aria-hidden="true" />
-                        ) : (
-                          <Power className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-                        )}
-                        <span>{workerBusy && botRunning ? "Stopping..." : botRunning ? "Stop Bot" : "Stopped"}</span>
-                      </button>
-                    </div>
-
+                  <BotControlDeck
+                    running={botRunning} busy={workerBusy} preview={preview}
+                    canStop={ownerAccess ? botRunning : Boolean(w)}
+                    accountAvailable={Boolean(displayedSnapshot)}
+                    positions={displayedSnapshot ? displayedSnapshot.positions.length : null}
+                    floatingProfit={displayedSnapshot?.floatingProfit ?? null}
+                    currency={displayedSnapshot?.currency || "USD"}
+                    wins={tickwireEngine?.tradeSummary?.wins} losses={tickwireEngine?.tradeSummary?.losses}
+                    onStart={handleBotToggle} onStop={() => void triggerBot("stop")}
+                  />
+                  <ConfiguredAnalysis enabled={ownerAccess} preview={preview} />
+                  <details className="cb-position-actions"><summary>Position actions</summary>
                     {tickwireReady && (
                       <button
                         type="button"
@@ -1678,8 +1616,10 @@ export function MemberWorkspace({
                           try {
                             const r = await memberFetch(api("/owner/tickwire-engine/close-all"), { method: "POST" });
                             const d = await r.json().catch(() => ({}));
-                            setWorkerNotice(d.message || "Close all trades command sent.");
+                            setWorkerNotice(r.ok ? "Close request processed. Check the position list for the confirmed result." : memberTradingFeedback(d.errorCode));
                             void refreshTickwire();
+                          } catch {
+                            setWorkerNotice("Close request was not confirmed. Check positions before retrying.");
                           } finally {
                             setCloseAllBusy(false);
                           }
@@ -1695,7 +1635,7 @@ export function MemberWorkspace({
                         </span>
                       </button>
                     )}
-                  </div>
+                  </details>
 
                   <section className="cb-scan-card" aria-label="Market scan">
                     <div className="cb-section-title"><h3><Activity size={16} />Market scan</h3><span className="cw-tag">{botRunning ? "Session active" : "Stopped"}</span></div>
@@ -2021,7 +1961,7 @@ export function MemberWorkspace({
                             ? (tickwireEngine.session.lastSignalSummary || "Scanning active pairs for confirmed setups...")
                                 .replace(/\bTickwire\b/gi, "Coyn Booster")
                                 .replace(/\bRouterLab\b/gi, "AI Guard")
-                            : "Bot stopped. Tap Start Bot when ready."
+                            : "Ready when you are. Start scans for a qualifying setup."
                           : memberBotNotice({
                               running: botRunning,
                               unavailable: Boolean(workerFetchError),

@@ -26,14 +26,14 @@ test('member/admin use shared appearance control and preserve session sign-out',
  assert.ok(!source.includes('memberFetch'));assert.ok(!source.includes('SUPABASE'));assert.ok(!source.includes('API_KEY'));
 });
 test('trading controls precede collapsed settings and scanner uses actual reported decisions',()=>{
- const s=read(ui+'MemberWorkspace.tsx');assert.ok(s.indexOf('Bot Controls')<s.indexOf('className="cb-trading-settings"'));
+ const s=read(ui+'MemberWorkspace.tsx');assert.ok(s.indexOf('<BotControlDeck')<s.indexOf('className="cb-trading-settings"'));
  assert.match(s,/<summary>Trading settings/);assert.match(s,/aria-label="Open positions"/);assert.match(s,/tickwireEngine\?\.session\?\.lastSignalSummary/);
  assert.doesNotMatch(s,/setScanPulse|setScanCountdown|Next Scan|"94%"|"58%"/);
- assert.match(s,/disabled=\{workerBusy \|\| preview \|\| botRunning\}/);
+ const deck=read(ui+'BotControlDeck.tsx');assert.match(deck,/disabled=\{p.busy \|\| p.preview \|\| p.running\}/);
 });
 test('blue theme does not override red danger/loss or green running indicators',()=>{
  const css=read(ui+'workspace.css');const blue=css.slice(css.indexOf('.cw-theme-blue{'));
- assert.match(blue,/--cb-accent:#38bdf8/);assert.ok(!blue.includes('.cw-danger{'));assert.ok(!blue.includes('.cb-negative{'));assert.ok(!blue.includes('.bg-emerald-400{'));
+ assert.match(blue,/--cb-accent:#38bdf8/);assert.doesNotMatch(blue,/\.cw-theme-blue[^{}]*\.(?:cw-danger|cb-negative|bg-emerald-400)\s*\{/);
 });
 test('admin no longer mounts obsolete Windows setup or simulator; providers and source remain preserved',()=>{
  const s=read(ui+'ControlConsole.tsx');
@@ -60,4 +60,14 @@ test('local logo files preserve sources and no remote logo request is needed',()
   const svg=read(`artifacts/coyn-booster/public/model-providers/${name}.svg`);assert.match(svg,/<svg/);assert.doesNotMatch(svg,/<script|onload=|https?:\/\/(?!www.w3.org)/i);
  }
  assert.match(read('artifacts/coyn-booster/public/model-providers/ATTRIBUTION.md'),/Trademarks/);
+});
+
+
+test('member reference-style deck is reported-data only with no optimistic running or raw ledger-error passthrough',()=>{
+ const s=read(ui+'MemberWorkspace.tsx'),deck=read(ui+'BotControlDeck.tsx');
+ assert.match(s,/<BotControlDeck/);assert.match(s,/cb-position-actions/);assert.match(s,/Manage connected accounts/);
+ assert.doesNotMatch(s,/Optimistic instant state switch|throw new Error\(v.error \|\| "Engine request/);
+ assert.match(s,/memberTradingFeedback\(v.errorCode\)/);assert.match(deck,/No settled results/);
+ assert.match(deck,/Floating P/);assert.match(deck,/Open trades/);assert.match(deck,/Closed win rate/);
+ assert.doesNotMatch(deck,/90%|Gemini Hydrogen|Math.random|fetch\(/);
 });

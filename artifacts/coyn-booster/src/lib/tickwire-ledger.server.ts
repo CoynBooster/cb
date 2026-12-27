@@ -252,7 +252,8 @@ export async function clearTickwireKillSwitch(
   actor: string,
   openPositionCount: number,
   env: Record<string, string | undefined> = process.env,
-): Promise<{ ok: boolean; session: TickwireSessionRow; message: string }> {
+  pendingOrderCount = 0,
+): Promise<{ ok: boolean; session: TickwireSessionRow; message: string; errorCode?: string }> {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -270,15 +271,17 @@ export async function clearTickwireKillSwitch(
       return {
         ok: false,
         session: current,
-        message: `Cannot reset kill switch while ${unresolvedCount} unresolved intent(s) exist in the ledger.`,
+        errorCode: "EXECUTION_REVIEW_REQUIRED",
+        message: `${unresolvedCount} previous execution request(s) require broker reconciliation. Review the unresolved execution records in Administration; zero open positions alone cannot resolve them.`,
       };
     }
-    if (openPositionCount > 0) {
+    if (!Number.isSafeInteger(openPositionCount) || openPositionCount < 0 || !Number.isSafeInteger(pendingOrderCount) || pendingOrderCount < 0 || openPositionCount > 0 || pendingOrderCount > 0) {
       await db.query("COMMIT");
       return {
         ok: false,
         session: current,
-        message: `Close or flatten the ${openPositionCount} open demo position(s) before resetting the kill switch.`,
+        errorCode: "EXPOSURE_OPEN",
+        message: "Existing positions or pending orders must be reviewed before resuming. No order was closed, cancelled or submitted.",
       };
     }
     const next: TickwireSessionRow = {
@@ -600,4 +603,21 @@ export async function getTickwireLease(
     heartbeatAt: row.heartbeatAt ? new Date(row.heartbeatAt).toISOString() : null,
     lastCycleSummary: row.lastCycleSummary ?? null,
   };
+}
+
+/** Read-only owner diagnostics. Includes old unresolved records outside the recent-intent list. */
+export async function listUnresolvedTickwireIntents(
+  pool: Queryable,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const r = await pool.query(
+    `SELECT idempotency_key AS "idempotencyKey",status,
+      broker_order_id AS "brokerOrderId",created_at AS "createdAt",updated_at AS "updatedAt",
+      COUNT(*) OVER()::int AS "totalCount"
+     FROM public.cb_tickwire_account_intents
+     WHERE account_ref=$1 AND status IN ('PENDING','PARTIAL','UNKNOWN')
+     ORDER BY created_at ASC LIMIT 50`,
+    [tickwireAccountRef(env)],
+  );
+  return { count: Number(r.rows[0]?.totalCount ?? 0), records: r.rows.map(({ totalCount: _count, ...row }) => row) };
 }

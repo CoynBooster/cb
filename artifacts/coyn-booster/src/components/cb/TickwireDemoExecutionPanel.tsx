@@ -79,6 +79,7 @@ type EngineEvent = {
 
 export function TickwireDemoExecutionPanel({ preview = false }: { preview?: boolean }) {
   const [config, setConfig] = useState<EngineConfig | null>(null);
+  const [executionReview, setExecutionReview] = useState<null | { count: number; records: { idempotencyKey: string; status: string; brokerOrderId: string | null; createdAt: string; updatedAt: string }[] }>(null);
   const [session, setSession] = useState<EngineSession | null>(null);
   const [lease, setLease] = useState<LeaseStatus | null>(null);
   const [account, setAccount] = useState<ReconciledAccount | null>(null);
@@ -106,6 +107,8 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
       const res = await memberFetch("/api/cb/owner/tickwire-engine");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not load Tickwire demo engine state.");
+      setError("");
+      setExecutionReview(data.executionReview ?? null);
       setConfig(data.config);
       setSession(data.session ?? null);
       setLease(data.lease ?? null);
@@ -387,10 +390,21 @@ export function TickwireDemoExecutionPanel({ preview = false }: { preview?: bool
               )
             }
           >
-            Reset Kill Switch
+            Check eligibility to resume
           </button>
         )}
       </div>
+
+      {executionReview && executionReview.count > 0 && <section aria-label="Unresolved execution review" className="cw-panel mt-4">
+        <h3 className="font-semibold text-white">Execution review required · {executionReview.count}</h3>
+        <p className="cw-help">Start remains paused until these requests are matched to the broker's order and deal history. This is not a missing account connection. An empty position list cannot prove a request was never filled.</p>
+        <button type="button" className="cw-secondary" disabled={busy || preview} onClick={() => void refresh()}>Refresh execution review</button>
+        <ul className="mt-3 max-h-64 space-y-3 overflow-y-auto" aria-label="Unresolved execution records">{executionReview.records.map((r) => <li key={r.idempotencyKey} className="rounded-xl border border-white/10 p-3 text-xs break-words">
+          <strong>{r.status}</strong><p>Request: {r.idempotencyKey}</p><p>Recorded broker ID: {r.brokerOrderId || "Not recorded — history review required"}</p><p>Created (UTC): {r.createdAt}</p><p>Updated (UTC): {r.updatedAt}</p>
+        </li>)}</ul>
+        {executionReview.count > executionReview.records.length && <p className="cw-help">Showing the oldest {executionReview.records.length} records of {executionReview.count}.</p>}
+        <p className="cw-help">Read-only review. No record is deleted or resolved here; trading never restarts automatically. Preserve the original request and reconcile against broker evidence.</p>
+      </section>}
 
       {error && <p role="alert" className="cw-notice">{error}</p>}
       {notice && <p role="status" className="cw-notice">{notice}</p>}
