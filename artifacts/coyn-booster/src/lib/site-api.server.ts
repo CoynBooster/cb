@@ -35,6 +35,7 @@ import {
   listTargetCertificates,
   listTickwireEvents,
   listTickwireIntents,
+  listUnresolvedTickwireIntents,
   recordTickwireEvent,
   resetTickwireStats,
   TICKWIRE_LEDGER_DDL,
@@ -319,7 +320,7 @@ export async function siteApi(request: Request): Promise<Response> {
         await database().query(TICKWIRE_LEDGER_DDL);
         const session = await getTickwireSession(database(), owner, twEnv);
         const since = session.statsResetAt ?? null;
-        const [lease, intents, events, certificates, closedResult] = await Promise.all([
+        const [lease, intents, events, certificates, closedResult, executionReview] = await Promise.all([
           getTickwireLease(database(), twEnv),
           listTickwireIntents(database(), owner, 25, twEnv),
           listTickwireEvents(database(), owner, 40, twEnv, since),
@@ -327,6 +328,7 @@ export async function siteApi(request: Request): Promise<Response> {
           session.sessionStartedAt
             ? fetchClosedSessionResult(twEnv, session.sessionStartedAt, Date.now()).catch(() => null)
             : Promise.resolve(null),
+          listUnresolvedTickwireIntents(database(), twEnv),
         ]);
         const config = getTickwireExecutionConfigStatus(twEnv, session);
         // Never auto-start the worker loop from a read-only GET; only explicit Start activates trading.
@@ -370,7 +372,7 @@ export async function siteApi(request: Request): Promise<Response> {
           .query(`SELECT mode FROM public.cb_owner_execution_modes ORDER BY updated_at DESC LIMIT 1`)
           .catch(() => ({ rows: [] as { mode?: string }[] }));
         const executionMode = modeRes.rows[0]?.mode === "hft_tick" ? "hft_tick" : "standard";
-        return json({ config, session, lease, intents, events, tradeSummary, strategyLeaderboard, certificates, executionMode });
+        return json({ config, session, lease, intents, events, executionReview, tradeSummary, strategyLeaderboard, certificates, executionMode });
       }
       if (path === "/api/cb/owner/tickwire-engine/symbol-spec" && request.method === "GET") {
         const sym = new URL(request.url).searchParams.get("symbol")?.trim() || "";
@@ -465,15 +467,19 @@ export async function siteApi(request: Request): Promise<Response> {
             errorCode: "EXECUTOR_NOT_ACCEPTED",
           }, 409);
         }
+        const executionReview = await listUnresolvedTickwireIntents(database(), twEnv);
+        if (executionReview.count > 0) {
+          return json({ error: "Previous execution requests require broker reconciliation in Administration.", errorCode: "EXECUTION_REVIEW_REQUIRED" }, 409);
+        }
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const reconciled = await reconcileDemoAccount(twEnv);
         if (!reconciled.ok || !reconciled.account) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
         }
         if (current.killSwitchActive || current.unknownReconcileRequired || current.dailyLockedUntilUtcDay) {
-          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv);
+          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv, reconciled.pendingOrderCount);
           if (!cleared.ok) {
-            return json({ error: cleared.message, errorCode: "KILL_SWITCH_ACTIVE" }, 409);
+            return json({ error: cleared.message, errorCode: cleared.errorCode ?? "KILL_SWITCH_ACTIVE" }, 409);
           }
         }
         const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
@@ -800,9 +806,9 @@ export async function siteApi(request: Request): Promise<Response> {
         if (!reconciled.ok) {
           return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
         }
-        const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv);
+        const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv, reconciled.pendingOrderCount);
         if (!cleared.ok) {
-          return json({ error: cleared.message, session: cleared.session }, 409);
+          return json({ error: cleared.message, errorCode: cleared.errorCode, session: cleared.session }, 409);
         }
         await recordTickwireEvent(database(), owner, "owner", "KILL_SWITCH_RESET", cleared.message, undefined, twEnv);
         return json({ ok: true, session: cleared.session, message: cleared.message });
