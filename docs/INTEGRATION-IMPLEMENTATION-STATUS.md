@@ -1,5 +1,11 @@
 # Universal trading request — implemented increments and exact limits
 
+## Workspace AI Brain — RouterLab GPT trial
+
+The workspace AI Brain supports the separate `gpt-6-luna-trial` RouterLab model when explicitly selected. It uses `ROUTERLAB_API_KEY` and the fixed `https://api.routerlab.ch/v1` gateway, not the OpenRouter key. Stop the demo bot, select GPT 6 Luna on the Models step, save, then manually start when ready. Model selection is not automatic and the key being configured does not prove a live response. Failed, malformed, mismatched-model or unavailable responses produce WAIT. Existing broker identity, execution and risk gates still apply.
+
+The AI Brain's provider-reported spend totals can be incomplete if the provider omits cost data; configure spending limits directly with RouterLab. The older optional RouterLab candidate-review settings below are separate and do not select the workspace AI Brain model. No live RouterLab response or broker execution has been verified by this change.
+
 ## Current addendum — RouterLab candidate review (2026-12-25)
 
 The owner supplied an optional hybrid-analysis requirement. The existing Tickwire Render worker now keeps its local strategy and risk checks as the authority, then sends only a candidate that has already passed those checks to a server-side RouterLab reviewer. A valid APPROVE permits the unchanged local order path to continue; REJECT/UNCERTAIN skips that candidate. Disabled, missing-key, invalid, timed-out, quota-limited, or provider-failed cases use the existing local strategy. Position management runs before candidate review and remains local. RouterLab never submits orders, edits size/SL/TP, or overrides broker/risk validation.

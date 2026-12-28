@@ -128,7 +128,7 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
         <li>ROUTERLAB_INPUT_COST_USD_PER_MILLION=&lt;optional provider rate&gt;</li>
         <li>ROUTERLAB_OUTPUT_COST_USD_PER_MILLION=&lt;optional provider rate&gt;</li>
       </ul>
-      <p className="cw-help mt-3">Reference only — these legacy RouterLab environment variables are NOT used by the live bot loop. Live entries use your OpenRouter AI Brain models above (set OPENROUTER_API_KEY on the server) and open nothing new when AI is unavailable, invalid, or unconfigured. No local strategy fallback runs.</p>
+      <p className="cw-help mt-3">Select GPT 6 Luna in the workspace to use RouterLab for AI Brain decisions. The bot waits rather than opening new AI entries if the selected provider is unavailable, invalid, or unconfigured. The separate RouterLab review settings above do not select the AI Brain model.</p>
     </details>
 
     <h3 className="mt-6">Recent RouterLab reviews</h3>

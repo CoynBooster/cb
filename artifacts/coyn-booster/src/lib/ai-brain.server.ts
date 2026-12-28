@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
   ALLOWLISTED_MODEL_IDS,
+  AI_BRAIN_MODELS,
   DEFAULT_AI_BRAIN_SELECTION,
   OPENROUTER_ALLOWLISTED_MODELS,
+  ROUTERLAB_GPT_MODEL,
   maskSecretHint,
   type AiBrainPublicStatus,
   type AiBrainSelection,
@@ -242,6 +244,22 @@ export function validateOpenRouterBaseUrl(raw?: string | null): string | null {
   }
 }
 
+export function aiBrainGateway(modelId: string | null, env: Env = process.env): { apiKey: string | null; baseUrl: string | null; name: string } {
+  if (modelId === ROUTERLAB_GPT_MODEL.id) {
+    const raw = (env.ROUTERLAB_BASE_URL?.trim() || "https://api.routerlab.ch/v1").replace(/\/+$/, "");
+    let baseUrl: string | null = null;
+    try {
+      const url = new URL(raw);
+      if (url.protocol === "https:" && url.hostname === "api.routerlab.ch" && !url.port &&
+          url.pathname === "/v1" && !url.username && !url.password && !url.search && !url.hash) {
+        baseUrl = "https://api.routerlab.ch/v1";
+      }
+    } catch { /* Invalid URL is reported to the caller. */ }
+    return { apiKey: env.ROUTERLAB_API_KEY?.trim() || null, baseUrl, name: "RouterLab" };
+  }
+  return { apiKey: validateOpenRouterKey(env), baseUrl: validateOpenRouterBaseUrl(env.OPENROUTER_BASE_URL), name: "OpenRouter" };
+}
+
 function waitResult(
   symbol: string,
   timeframe: string,
@@ -444,6 +462,17 @@ async function invokeOpenRouterModel(input: {
             ? usage.cost_usd
             : null;
 
+      if (input.modelId === ROUTERLAB_GPT_MODEL.id && envelope.model !== input.modelId) {
+        return {
+          parsed: null,
+          attempt: {
+            modelId: input.modelId, role: input.role, ok: false, decision: null, confidence: null,
+            reason: "RouterLab did not confirm the requested model.", latencyMs: lastLatency,
+            inputTokens, outputTokens, reportedCostUsd, errorCode: "model_unavailable",
+          },
+        };
+      }
+
       const content = (envelope.choices as Array<{ message?: { content?: unknown } }> | undefined)?.[0]
         ?.message?.content;
       if (typeof content !== "string" || content.length > 8_192) {
@@ -628,17 +657,12 @@ export async function runAiBrainDecision(input: {
     return waitResult(snap.symbol, snap.timeframe, "AI brain is disabled; waiting with no new entries.", "disabled", nowMs);
   }
 
-  const apiKey = validateOpenRouterKey(env);
-  if (!apiKey) {
-    return waitResult(snap.symbol, snap.timeframe, "OPENROUTER_API_KEY is not configured on the server.", "missing_key", nowMs);
-  }
-  const baseUrl = validateOpenRouterBaseUrl(env.OPENROUTER_BASE_URL);
-  if (!baseUrl) {
-    return waitResult(snap.symbol, snap.timeframe, "OPENROUTER_BASE_URL is invalid; only https://openrouter.ai/api/v1 is permitted.", "provider_error", nowMs);
-  }
   if (!selection.primaryModelId) {
     return waitResult(snap.symbol, snap.timeframe, "No primary AI model selected.", "no_primary_model", nowMs);
   }
+  const gateway = aiBrainGateway(selection.primaryModelId, env);
+  if (!gateway.apiKey) return waitResult(snap.symbol, snap.timeframe, `${gateway.name === "RouterLab" ? "ROUTERLAB_API_KEY" : "OPENROUTER_API_KEY"} is not configured on the server.`, "missing_key", nowMs);
+  if (!gateway.baseUrl) return waitResult(snap.symbol, snap.timeframe, `${gateway.name} base URL is invalid.`, "provider_error", nowMs);
 
   // Spend cap & balance checks before calling metered models
   if (input.usage.dailySpendUsd >= selection.dailySpendCapUsd || input.usage.monthlySpendUsd >= selection.monthlySpendCapUsd) {
@@ -662,8 +686,8 @@ export async function runAiBrainDecision(input: {
   const primary = await invokeOpenRouterModel({
     modelId: selection.primaryModelId,
     role: primaryRole,
-    apiKey,
-    baseUrl,
+    apiKey: gateway.apiKey,
+    baseUrl: gateway.baseUrl,
     timeoutMs: selection.requestTimeoutMs,
     maxRetries: selection.maxRetries,
     snapshot: snap,
@@ -694,11 +718,15 @@ export async function runAiBrainDecision(input: {
   if (shouldInvokeReviewers) {
     for (const reviewerId of selection.reviewerModelIds) {
       const role: AiModelRole = selection.modelRoles[reviewerId] ?? "independent_reviewer";
+      const reviewerGateway = aiBrainGateway(reviewerId, env);
+      if (!reviewerGateway.apiKey || !reviewerGateway.baseUrl) {
+        return waitResult(snap.symbol, snap.timeframe, `Reviewer ${reviewerId} gateway is not configured; waiting.`, "reviewer_failed", nowMs, attempts);
+      }
       const review = await invokeOpenRouterModel({
         modelId: reviewerId,
         role,
-        apiKey,
-        baseUrl,
+        apiKey: reviewerGateway.apiKey,
+        baseUrl: reviewerGateway.baseUrl,
         timeoutMs: selection.requestTimeoutMs,
         maxRetries: selection.maxRetries,
         snapshot: snap,
@@ -806,11 +834,10 @@ export async function testAiBrainModel(
   if (!ALLOWLISTED_MODEL_IDS.has(modelId)) {
     return { ok: false, state: "unavailable", latencyMs: 0, errorCode: "model_not_allowlisted", reportedCostUsd: null };
   }
-  const apiKey = validateOpenRouterKey(env);
+  const { apiKey, baseUrl } = aiBrainGateway(modelId, env);
   if (!apiKey) {
     return { ok: false, state: "error", latencyMs: 0, errorCode: "missing_key", reportedCostUsd: null };
   }
-  const baseUrl = validateOpenRouterBaseUrl(env.OPENROUTER_BASE_URL);
   if (!baseUrl) {
     return { ok: false, state: "error", latencyMs: 0, errorCode: "provider_error", reportedCostUsd: null };
   }
@@ -873,14 +900,16 @@ export function buildAiBrainPublicStatus(input: {
   env?: Env;
 }): AiBrainPublicStatus {
   const env = input.env ?? process.env;
-  const keyConfigured = Boolean(validateOpenRouterKey(env));
+  const selectedGateway = aiBrainGateway(input.selection.primaryModelId, env);
+  const isRouterlab = input.selection.primaryModelId === ROUTERLAB_GPT_MODEL.id;
+  const keyConfigured = Boolean(selectedGateway.apiKey);
   const selectedIds = new Set(
     [input.selection.primaryModelId, ...input.selection.reviewerModelIds].filter(
       (id): id is string => Boolean(id),
     ),
   );
   const modelStates: AiBrainPublicStatus["modelStates"] = {};
-  for (const model of OPENROUTER_ALLOWLISTED_MODELS) {
+  for (const model of AI_BRAIN_MODELS) {
     const check = input.modelChecks?.[model.id];
     const isSelected = selectedIds.has(model.id);
     let state: ModelVerificationState = "not_selected";
@@ -888,7 +917,7 @@ export function buildAiBrainPublicStatus(input: {
     else if (check?.lastErrorCode === "rate_limited") state = "rate_limited";
     else if (check?.available === false && check?.lastCheckedAt) state = "unavailable";
     else if (check?.available === true) state = "available";
-    else if (isSelected && keyConfigured) state = "key_configured";
+    else if (isSelected && aiBrainGateway(model.id, env).apiKey) state = "key_configured";
     else if (isSelected) state = "selected";
 
     modelStates[model.id] = {
@@ -903,19 +932,20 @@ export function buildAiBrainPublicStatus(input: {
   }
 
   return {
-    gateway: "openrouter",
-    gatewayBaseUrl: validateOpenRouterBaseUrl(env.OPENROUTER_BASE_URL) ?? OPENROUTER_BASE_URL,
+    gateway: isRouterlab ? "routerlab" : "openrouter",
+    gatewayBaseUrl: selectedGateway.baseUrl ?? (isRouterlab ? "https://api.routerlab.ch/v1" : OPENROUTER_BASE_URL),
     selection: {
       ...DEFAULT_AI_BRAIN_SELECTION,
       ...input.selection,
     },
-    allowlist: OPENROUTER_ALLOWLISTED_MODELS,
+    allowlist: AI_BRAIN_MODELS,
     keyConfigured,
-    keyMaskedHint: maskSecretHint(env.OPENROUTER_API_KEY),
+    keyMaskedHint: maskSecretHint(isRouterlab ? env.ROUTERLAB_API_KEY : env.OPENROUTER_API_KEY),
     legacyStrategiesEnabled: areLegacyStrategiesEnabled(env),
     demoOnly: true,
-    billingNotice:
-      "Coyn Booster platform access and OpenRouter API usage are separate. OpenRouter calls are metered and deducted from your OpenRouter credit balance at each model's published rate (plus OpenRouter's credit purchase fee).",
+    billingNotice: isRouterlab
+      ? "RouterLab API usage is billed separately. Provider-reported costs may be unavailable; check usage and limits in RouterLab."
+      : "Coyn Booster platform access and OpenRouter API usage are separate. OpenRouter calls are metered and deducted from your OpenRouter credit balance at each model's published rate (plus OpenRouter's credit purchase fee).",
     usage: {
       dailySpendUsd: input.usage.dailySpendUsd,
       monthlySpendUsd: input.usage.monthlySpendUsd,

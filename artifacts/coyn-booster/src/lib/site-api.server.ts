@@ -17,6 +17,7 @@ import { buildLiveScannerPayload } from "./live-scanner.server";
 import { resolveOwnerWorkerUserId, VPS_DDL, vpsPoll, vpsOwner } from "./vps-api.server";
 import { tradingAiStatus, validateContext, analyzeTradingContext } from "./trading-ai.server";
 import {
+  aiBrainGateway,
   buildAiBrainPublicStatus,
   checkOpenRouterModelAvailability,
   testAiBrainModel,
@@ -81,8 +82,7 @@ import {
   stopTickwireWorkerLoop,
 } from "./tickwire-worker.server";
 import type { BabyPipsSessionId } from "./babypips-timezones";
-import { OPENROUTER_ALLOWLISTED_MODELS, ALLOWLISTED_MODEL_IDS } from "./ai-brain-config";
-import { validateOpenRouterKey } from "./ai-brain.server";
+import { AI_BRAIN_MODELS, OPENROUTER_ALLOWLISTED_MODELS, ALLOWLISTED_MODEL_IDS, ROUTERLAB_GPT_MODEL } from "./ai-brain-config";
 import { SLIPPAGE_WARNING } from "./symbol-policy";
 import {
   isRobotPositionComment,
@@ -986,6 +986,12 @@ export async function siteApi(request: Request): Promise<Response> {
         if (!siteOwner) return json({ error: "Administrator access required." }, 403);
         const payload = await request.json().catch(() => null);
         try {
+          if (payload && typeof payload === "object" &&
+              (payload.primaryModelId === ROUTERLAB_GPT_MODEL.id ||
+               (Array.isArray(payload.reviewerModelIds) && payload.reviewerModelIds.includes(ROUTERLAB_GPT_MODEL.id)))) {
+            const currentSession = await getTickwireSession(database(), owner, await selectedTickwireEnv());
+            if (currentSession.running) return json({ error: "Stop the demo bot before selecting RouterLab. Start it again when you are ready." }, 409);
+          }
           const selection = await saveAiBrainSelection(database(), payload);
           const state = await loadAiBrainState(database());
           return json(buildAiBrainPublicStatus({ selection, usage: state.usage, modelChecks: state.modelChecks, env: process.env }));
@@ -1001,7 +1007,7 @@ export async function siteApi(request: Request): Promise<Response> {
         if (check.ok) {
           const availableSet = new Set(check.availableIds);
           const patch: Record<string, { available: boolean; lastCheckedAt: string; lastErrorCode: string | null }> = {};
-          for (const model of buildAiBrainPublicStatus({ selection: state.selection, usage: state.usage, env: process.env }).allowlist) {
+          for (const model of OPENROUTER_ALLOWLISTED_MODELS) {
             patch[model.id] = { available: availableSet.has(model.id), lastCheckedAt: checkedAt, lastErrorCode: availableSet.has(model.id) ? null : "model_unavailable" };
           }
           await saveAiBrainModelChecks(database(), patch);
@@ -1457,7 +1463,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
 
   const modelStates: WorkspaceStateDto["models"]["modelStates"] = {};
   const memberSelected = new Set([wf.primaryModelId, ...wf.reviewerModelIds].filter(Boolean));
-  for (const m of OPENROUTER_ALLOWLISTED_MODELS) {
+  for (const m of AI_BRAIN_MODELS) {
     const check = aiState.modelChecks[m.id];
     const isSelected = memberSelected.has(m.id);
     let state: string = "not_selected";
@@ -1465,7 +1471,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
     else if (check?.lastErrorCode === "rate_limited") state = "rate_limited";
     else if (check?.available === false && check?.lastCheckedAt) state = "unavailable";
     else if (check?.available === true) state = "available";
-    else if (isSelected && brainPublic.keyConfigured) state = "key_configured";
+    else if (isSelected && aiBrainGateway(m.id, process.env).apiKey) state = "key_configured";
     else if (isSelected) state = "selected";
     modelStates[m.id] = {
       state,
@@ -1477,7 +1483,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
   const modelsDto: WorkspaceStateDto["models"] = {
     primaryModelId: wf.primaryModelId,
     reviewerModelIds: wf.reviewerModelIds,
-    allowlist: OPENROUTER_ALLOWLISTED_MODELS.map((m) => ({
+    allowlist: AI_BRAIN_MODELS.map((m) => ({
       id: m.id,
       displayName: m.displayName,
       providerName: m.providerName,
@@ -1678,12 +1684,17 @@ async function handleWorkspaceRoutes(
       if (reviewerModelIds.includes(primaryModelId) || new Set(reviewerModelIds).size !== reviewerModelIds.length) {
         return json({ error: "Reviewer models must be distinct and different from the primary model." }, 400);
       }
+      if (siteOwner && [primaryModelId, ...reviewerModelIds].includes(ROUTERLAB_GPT_MODEL.id)) {
+        const accountEnv = await selectedTickwireEnv();
+        const session = await getTickwireSession(pool, owner, accountEnv);
+        if (session.running) return json({ error: "Stop the demo bot before selecting RouterLab. Start it again when you are ready." }, 409);
+      }
       await saveMemberModelSelection(pool, owner, primaryModelId, reviewerModelIds);
       if (siteOwner) {
         const current = (await loadAiBrainState(pool)).selection;
         const modelRoles = { ...current.modelRoles, [primaryModelId]: "primary_analyst" as const };
         for (const rid of reviewerModelIds) {
-          const meta = OPENROUTER_ALLOWLISTED_MODELS.find((m) => m.id === rid);
+          const meta = AI_BRAIN_MODELS.find((m) => m.id === rid);
           modelRoles[rid] = meta && meta.suggestedRole !== "primary_analyst" ? meta.suggestedRole : "independent_reviewer";
         }
         await saveAiBrainSelection(pool, {
@@ -1938,13 +1949,14 @@ async function handleWorkspaceRoutes(
             });
 
             const aiState = await loadAiBrainState(pool).catch(() => null);
-            const keyOk = Boolean(validateOpenRouterKey(process.env));
+            const gateway = aiBrainGateway(aiState?.selection.primaryModelId ?? null, process.env);
+            const keyOk = Boolean(gateway.apiKey && gateway.baseUrl);
             const primaryOk = Boolean(aiState?.selection.enabled && aiState.selection.primaryModelId);
             if (keyOk && primaryOk && aiState?.selection.primaryModelId) {
-              send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "passed", detail: `Primary model ${aiState.selection.primaryModelId} configured. Open positions managed by non-AI safety rules.` });
+              send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "warning", detail: `Primary model ${aiState.selection.primaryModelId} and ${gateway.name} key configured; provider connection is not yet verified. Open positions are managed by non-AI safety rules.` });
             } else {
               const why = !keyOk
-                ? "OPENROUTER_API_KEY is not set on the server — bot will monitor and manage open positions only; NO new AI trades will open."
+                ? `${gateway.name} key or gateway configuration is missing or invalid — bot will monitor and manage open positions only; NO new AI trades will open.`
                 : "AI Brain or a primary model is not enabled — bot will monitor only; NO new AI trades will open.";
               send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "warning", detail: why });
             }

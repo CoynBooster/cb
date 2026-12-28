@@ -63,7 +63,7 @@ test("pinned demo verification accepts Weltrade demo login+server and rejects re
   assert.equal(wrongServer.ok, false);
 });
 
-function makeWorkerHarness(accountId: string, aiReply: "BUY" | "MALFORMED" | null, withKey: boolean) {
+function makeWorkerHarness(accountId: string, aiReply: "BUY" | "MALFORMED" | null, withKey: boolean, gateway: "openrouter" | "routerlab" = "openrouter") {
   const sessionState: Record<string, unknown> = {
     running: true,
     profitTargetUsd: 0,
@@ -111,7 +111,7 @@ function makeWorkerHarness(accountId: string, aiReply: "BUY" | "MALFORMED" | nul
         return { rows: [{
           selection: {
             enabled: true,
-            primaryModelId: "openai/gpt-5.5",
+            primaryModelId: gateway === "routerlab" ? "gpt-6-luna-trial" : "openai/gpt-5.5",
             reviewerModelIds: [],
             modelRoles: { "openai/gpt-5.5": "primary_analyst" },
             reviewMode: "primary_only",
@@ -142,16 +142,24 @@ function makeWorkerHarness(accountId: string, aiReply: "BUY" | "MALFORMED" | nul
     CB_TICKWIRE_EXPECTED_SERVER: "Weltrade-Demo",
     CB_TICKWIRE_SYMBOLS: "FX Vol 20",
   };
-  if (withKey) env.OPENROUTER_API_KEY = "sk-or-test-fixture-key-123456789";
+  if (withKey) {
+    if (gateway === "routerlab") env.ROUTERLAB_API_KEY = "fixture-routerlab-key";
+    else env.OPENROUTER_API_KEY = "sk-or-test-fixture-key-123456789";
+  }
 
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input);
-    if (url.includes("openrouter.ai/api/v1/chat/completions")) {
+    if (url.includes("openrouter.ai/api/v1/chat/completions") || url === "https://api.routerlab.ch/v1/chat/completions") {
+      if (gateway === "routerlab") {
+        assert.equal(url, "https://api.routerlab.ch/v1/chat/completions");
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-routerlab-key");
+        assert.equal(JSON.parse(String(init?.body)).model, "gpt-6-luna-trial");
+      }
       if (aiReply === null) return Response.json({ error: { message: "timeout" } }, { status: 503 });
       const decisionObj = aiReply === "BUY"
         ? { decision: "BUY", symbol: "FX Vol 20", timeframe: "M5", reason: "Order block retest with clean momentum structure.", confidence: 80, stopLoss: 92, takeProfit: 114, timestampMs: NOW, expiresAtMs: NOW + 45_000, invalidation: "Below 92." }
         : { decision: "BUY" };
-      return Response.json({ model: "openai/gpt-5.5", usage: { prompt_tokens: 120, completion_tokens: 40, cost: 0.001 }, choices: [{ message: { content: JSON.stringify(decisionObj) } }] });
+      return Response.json({ model: gateway === "routerlab" ? "gpt-6-luna-trial" : "openai/gpt-5.5", usage: { prompt_tokens: 120, completion_tokens: 40, cost: 0.001 }, choices: [{ message: { content: JSON.stringify(decisionObj) } }] });
     }
     if (url.endsWith("/account-information")) {
       return Response.json({
@@ -217,6 +225,17 @@ test("AI Brain worker fails closed on malformed AI output (no schema bypass, no 
   const res = await runTickwireWorkerCycle(h.db as never, h.env, "test-worker", h.fetcher, NOW);
   assert.equal(h.orders.length, 0);
   assert.equal(res.status, "NO_SIGNAL");
+});
+
+test("RouterLab demo worker uses GPT trial and blocks entries without its key", async () => {
+  const missing = makeWorkerHarness("acc_routerlab_missing", "BUY", false, "routerlab");
+  await runTickwireWorkerCycle(missing.db as never, missing.env, "test-worker", missing.fetcher, NOW);
+  assert.equal(missing.orders.length, 0);
+  const configured = makeWorkerHarness("acc_routerlab_buy", "BUY", true, "routerlab");
+  await runTickwireWorkerCycle(configured.db as never, configured.env, "test-worker", configured.fetcher, NOW);
+  assert.equal(configured.orders.length, 1);
+  assert.ok(Number(configured.orders[0].stopLoss) > 0);
+  assert.ok(Number(configured.orders[0].takeProfit) > 0);
 });
 
 test("active runtime source contains zero imports of archive or retired strategy modules", () => {

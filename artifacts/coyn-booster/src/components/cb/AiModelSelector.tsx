@@ -203,7 +203,7 @@ export function AiModelSelector({ preview = false }: { preview?: boolean }) {
     <section className="cw-panel space-y-5" aria-label="Choose your AI models">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="cw-eyebrow">OPENROUTER AI DECISION BRAIN · DEMO ONLY</p>
+          <p className="cw-eyebrow">AI DECISION BRAIN · DEMO ONLY</p>
           <h2 className="text-xl font-semibold text-white">Choose your AI models</h2>
           <p className="cw-help mt-1">
             Select one primary model for normal candidate analysis and optional reviewer models for secondary checks.
@@ -250,7 +250,7 @@ export function AiModelSelector({ preview = false }: { preview?: boolean }) {
           </span>
         </div>
         <p className="mt-1.5 text-[11px] text-zinc-400">
-          Coyn Booster feature access and OpenRouter API billing are separate. Keys stay strictly in server environment variables (`OPENROUTER_API_KEY`) and are never exposed in browser code.
+          AI provider billing is separate. Keys stay in server environment variables and are never exposed in browser code. Spend totals depend on provider-reported costs and may be incomplete; set limits with your provider too.
         </p>
       </div>
 
@@ -449,7 +449,7 @@ export function AiModelSelector({ preview = false }: { preview?: boolean }) {
       {/* Truthful usage/cost summary */}
       <div className="rounded-xl border border-white/10 bg-black/40 p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-zinc-400">API usage summary (tracked server-side)</span>
+          <span className="text-zinc-400">Provider-reported usage (may be incomplete)</span>
           <strong className="text-white">
             {status
               ? `$${status.usage.dailySpendUsd.toFixed(4)} today · $${status.usage.monthlySpendUsd.toFixed(4)} month`

@@ -246,6 +246,77 @@ test("AI brain coordinator validates strict schema, enforces spend caps, never u
   assert.equal(isProfitTargetReached({ targetBalance: null, targetProfitUsd: 50, startingBalance: 1000, currentEquity: 1040 }).reached, false);
 });
 
+test("RouterLab GPT uses its own key and pinned endpoint and fails closed on errors", async () => {
+  const selection = {
+    enabled: true, primaryModelId: "gpt-6-luna-trial", reviewerModelIds: [],
+    modelRoles: {}, reviewMode: "primary_only" as const, dailySpendCapUsd: 2,
+    monthlySpendCapUsd: 20, lowBalanceWarnUsd: 1, requestTimeoutMs: 5000, maxRetries: 0,
+  };
+  const usage = { dailySpendUsd: 0, monthlySpendUsd: 0, reportedBalanceUsd: null, callsToday: 0 };
+  const env = { ROUTERLAB_API_KEY: "fixture-routerlab-key", ROUTERLAB_BASE_URL: "https://api.routerlab.ch/v1", ...BASE_ENV };
+  const calls: string[] = [];
+  const result = await runAiBrainDecision({
+    snapshot: baseSnapshot(), selection, usage, env, nowMs: NOW,
+    transport: async (url, init) => {
+      calls.push(String(url));
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${env.ROUTERLAB_API_KEY}`);
+      assert.equal(JSON.parse(String(init?.body)).model, "gpt-6-luna-trial");
+      const reply = await decisionReply().json();
+      return Response.json({ ...reply, model: "gpt-6-luna-trial" });
+    },
+  });
+  assert.deepEqual(calls, ["https://api.routerlab.ch/v1/chat/completions"]);
+  assert.equal(result.decision, "BUY");
+  assert.equal(result.orderAuthorized, false);
+  assert.ok(!JSON.stringify(result).includes(env.ROUTERLAB_API_KEY));
+
+  for (const badEnv of [
+    { ...env, ROUTERLAB_BASE_URL: "https://example.invalid/v1" },
+    { ...env, ROUTERLAB_BASE_URL: "https://api.routerlab.ch:8443/v1" },
+    { ...env, ROUTERLAB_API_KEY: "" },
+  ]) {
+    const blocked = await runAiBrainDecision({
+      snapshot: baseSnapshot(), selection, usage, env: badEnv, nowMs: NOW,
+      transport: async () => assert.fail("invalid RouterLab configuration must not send a request"),
+    });
+    assert.equal(blocked.decision, "WAIT");
+  }
+  const denied = await runAiBrainDecision({
+    snapshot: baseSnapshot(), selection, usage, env, nowMs: NOW,
+    transport: async () => new Response("denied", { status: 401 }),
+  });
+  assert.equal(denied.decision, "WAIT");
+  assert.equal(denied.failureCode, "missing_key");
+  const mismatched = await runAiBrainDecision({
+    snapshot: baseSnapshot(), selection, usage, env, nowMs: NOW,
+    transport: async () => decisionReply(),
+  });
+  assert.equal(mismatched.decision, "WAIT");
+  assert.equal(mismatched.failureCode, "model_unavailable");
+  const reviewed = await runAiBrainDecision({
+    snapshot: baseSnapshot(),
+    selection: { ...selection, reviewerModelIds: ["anthropic/claude-sonnet-4.6"], reviewMode: "always_on_entry" },
+    usage, env, nowMs: NOW,
+    transport: async (url, init) => {
+      const requestUrl = String(url);
+      if (requestUrl.startsWith("https://api.routerlab.ch/")) {
+        assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${env.ROUTERLAB_API_KEY}`);
+        const reply = await decisionReply().json();
+        return Response.json({ ...reply, model: "gpt-6-luna-trial" });
+      }
+      assert.equal(requestUrl, "https://openrouter.ai/api/v1/chat/completions");
+      assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${BASE_ENV.OPENROUTER_API_KEY}`);
+      return decisionReply();
+    },
+  });
+  assert.equal(reviewed.decision, "BUY");
+  assert.equal(reviewed.attempts.length, 2);
+  const status = buildAiBrainPublicStatus({ selection, usage, env });
+  assert.equal(status.gateway, "routerlab");
+  assert.equal(status.modelStates["gpt-6-luna-trial"].state, "key_configured");
+  assert.ok(!JSON.stringify(status).includes(env.ROUTERLAB_API_KEY));
+});
+
 test("4-state model verification strictly separates selected, key_configured, available, and test_passed", async () => {
   const statusNoKey = buildAiBrainPublicStatus({
     selection: {

@@ -112,7 +112,21 @@ export const OPENROUTER_ALLOWLISTED_MODELS: ReadonlyArray<AllowlistedAiModel> = 
   },
 ];
 
-export const ALLOWLISTED_MODEL_IDS = new Set(OPENROUTER_ALLOWLISTED_MODELS.map((m) => m.id));
+export const ROUTERLAB_GPT_MODEL: AllowlistedAiModel = {
+  id: "gpt-6-luna-trial",
+  displayName: "GPT 6 Luna (RouterLab trial)",
+  providerName: "OpenAI",
+  suggestedRole: "primary_analyst",
+  roleGuidance: "RouterLab trial model for structured market analysis; availability must be tested.",
+  pricingUrl: "https://routerlab.ch/",
+  pricingUsdPerMillion: null,
+};
+
+export const AI_BRAIN_MODELS: ReadonlyArray<AllowlistedAiModel> = [
+  ROUTERLAB_GPT_MODEL,
+  ...OPENROUTER_ALLOWLISTED_MODELS,
+];
+export const ALLOWLISTED_MODEL_IDS = new Set(AI_BRAIN_MODELS.map((m) => m.id));
 
 export interface AiBrainSelection {
   enabled: boolean;
@@ -143,7 +157,7 @@ export const DEFAULT_AI_BRAIN_SELECTION: AiBrainSelection = {
 };
 
 export interface AiBrainPublicStatus {
-  gateway: "openrouter";
+  gateway: "openrouter" | "routerlab";
   gatewayBaseUrl: string;
   selection: AiBrainSelection;
   allowlist: ReadonlyArray<AllowlistedAiModel>;

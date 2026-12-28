@@ -223,6 +223,11 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
   function toggleModel(modelId: string) {
     setModelsDirty(true);
     setNotice(null);
+    if (modelId === "gpt-6-luna-trial" && draftPrimary !== modelId) {
+      setDraftPrimary(modelId);
+      setDraftReviewers([]);
+      return;
+    }
     if (draftPrimary === modelId) {
       const [nextPrimary, ...rest] = draftReviewers;
       setDraftPrimary(nextPrimary ?? null);
@@ -689,6 +694,14 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
             <p className="mt-2 text-[11px] leading-5 text-slate-400">
               Role descriptions describe intended use only; they are not proven trading abilities or profit guarantees. Model availability is shown from real server checks only.
             </p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-400">
+              Selecting GPT 6 Luna switches to that RouterLab model alone. Stop the bot before changing to it.
+            </p>
+            {draftPrimary === "gpt-6-luna-trial" && (
+              <p className="mt-1 text-[11px] leading-5 text-amber-200">
+                Usage caps here depend on costs reported by RouterLab and may be incomplete. Set a spending limit in RouterLab too.
+              </p>
+            )}
 
             <div className="mt-4 space-y-3" role="group" aria-label="Selectable AI models">
               {(state?.models.allowlist ?? []).map((model) => {
@@ -779,7 +792,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                 <p className="text-[11px] text-slate-400">
                   Live token pricing was not retrieved. Check official rates at{" "}
                   <a href={primaryModelMeta?.pricingUrl || "https://openrouter.ai/models"} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline">
-                    OpenRouter pricing ↗
+                    Provider pricing ↗
                   </a>. Never estimated here.
                 </p>
               )}
