@@ -168,7 +168,7 @@ export function buildRouterlabSnapshot(input: {
       commissionRoundTurnPerLot: null,
     },
     strategy: {
-      id: "tickwire-playbook-council-v1",
+      id: "coyn-ai-brain-review",
       localSignal: input.strategy.side,
       reason: input.strategy.reason,
       setupType: input.strategy.setupType,
