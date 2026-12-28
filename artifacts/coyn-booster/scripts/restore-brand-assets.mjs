@@ -1,10 +1,17 @@
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = normalize(join(here, ".."));
-const bundle = JSON.parse(readFileSync(join(here, "brand-assets.base64.json"), "utf8"));
+const bundle = {};
+const partsDir = join(here, "brand-assets");
+for (const file of readdirSync(partsDir).filter((f) => f.endsWith(".json")).sort()) {
+  const part = JSON.parse(readFileSync(join(partsDir, file), "utf8"));
+  for (const [rel, b64] of Object.entries(part)) {
+    bundle[rel] = [...(bundle[rel] ?? []), ...(Array.isArray(b64) ? b64 : [b64])];
+  }
+}
 
 for (const [rel, b64] of Object.entries(bundle)) {
   const relInPkg = rel.replace(/^artifacts\/coyn-booster\//, "");
