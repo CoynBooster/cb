@@ -1,4 +1,5 @@
 import { MemberWorkspace } from "./MemberWorkspace";
+import { BotFlowWorkspace } from "./BotFlowWorkspace";
 import { CertificateConsent } from "./CertificateShowcase";
 import { useGetCBAdminSummary } from "@workspace/api-client-react";
 import type { CBAdminSummary } from "@workspace/api-client-react";
@@ -316,6 +317,7 @@ export function CBMemberPage({ screen: _screen }: { screen: MemberScreen }) {
   );
 
   useEffect(() => {
+    if (_screen === "home") return;
     setState(null);
     setStep("connect");
     if (!isSignedIn || !user.id) return;
@@ -327,12 +329,12 @@ export function CBMemberPage({ screen: _screen }: { screen: MemberScreen }) {
   }, [user.id, isSignedIn]);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (_screen === "home" || !isLoaded || !isSignedIn) return;
     void fetchState(true);
   }, [isLoaded, isSignedIn, fetchState]);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (_screen === "home" || !isLoaded || !isSignedIn) return;
     const id = window.setInterval(() => {
       void fetchState(false);
     }, 3_500);
@@ -348,6 +350,8 @@ export function CBMemberPage({ screen: _screen }: { screen: MemberScreen }) {
       </CBPageFrame>
     );
   }
+
+  if (_screen === "home") return <BotFlowWorkspace onSignOut={onSignOut} />;
 
   if (loading && !state) {
     return (

@@ -42,6 +42,9 @@ export interface TickwirePosition {
   stopLoss: number | null;
   takeProfit: number | null;
   profit: number;
+  /** Broker order comment — used to distinguish robot-owned ("COYN BOOSTER...") vs manual positions. */
+  comment?: string | null;
+  magic?: number | null;
 }
 
 export interface TickwireCandle {
@@ -251,23 +254,24 @@ function readExecutionConfig(env: Env) {
 export function getTickwireExecutionConfigStatus(
   env: Env,
   session?: { brokerDemoAcceptedAt?: string | null } | null,
+  options?: { verifiedSymbol?: string | null },
 ): TickwireExecutionConfigStatus {
   const cfg = readExecutionConfig(env);
   const readOnlyKeyConfigured = /^tw_ro_[A-Za-z0-9_-]+$/.test(cfg.readKey);
   const tradingKeyConfigured = /^tw_live_[A-Za-z0-9_-]+$/.test(cfg.tradingKey);
   const webhookSecretConfigured = cfg.webhookSecret.length >= 16;
   const accountBindingConfigured = Boolean(
-    cfg.accountId && cfg.expectedLogin && cfg.expectedServer && cfg.symbols.length > 0,
+    cfg.accountId && cfg.expectedLogin && cfg.expectedServer && (cfg.symbols.length > 0 || options?.verifiedSymbol),
   );
   const brokerAccepted = Boolean(session?.brokerDemoAcceptedAt);
 
   const blockers: string[] = [];
   if (!readOnlyKeyConfigured) blockers.push("Add TICKWIRE_API_KEY (tw_ro_...) in Render environment variables.");
   if (!accountBindingConfigured) blockers.push("Configure Tickwire account ID, expected demo login, server, and symbols.");
-  if (!tradingKeyConfigured) blockers.push("Add TICKWIRE_TRADING_API_KEY (tw_live_...) scoped to your Exness demo account.");
+  if (!tradingKeyConfigured) blockers.push("Add TICKWIRE_TRADING_API_KEY (tw_live_...) scoped to your MT5 demo account.");
   if (!webhookSecretConfigured) blockers.push("Add TICKWIRE_WEBHOOK_SECRET (at least 16 chars) from Tickwire Webhooks.");
   if (!brokerAccepted) {
-    blockers.push("Run the 1-Trade Demo Acceptance Test (0.01 lot) to verify open, stop-loss modify, and close readback on Exness Demo.");
+    blockers.push("Run the 1-Trade Demo Acceptance Test (minimum lot) to verify open, stop-loss modify, and close readback on the demo account.");
   }
 
   return {
@@ -295,11 +299,13 @@ export function hashTradeIntent(payload: Record<string, unknown>): string {
   return createHash("sha256").update(JSON.stringify(payload), "utf8").digest("hex");
 }
 
-function isPinnedExnessDemo(
+function isPinnedMt5Demo(
   info: Record<string, unknown> | null,
   expectedLogin: string,
   expectedServer: string,
 ): boolean {
+  // Broker-neutral, strictly demo-only identity pin: exact MT5 login + exact server + DEMO trade mode.
+  // Supports Weltrade, Exness, or any other MT5 broker reported by the hosted terminal without hardcoding a broker name.
   return (
     !!info &&
     typeof info === "object" &&
@@ -308,7 +314,7 @@ function isPinnedExnessDemo(
     String(info.login) === expectedLogin &&
     info.server === expectedServer &&
     typeof info.broker === "string" &&
-    info.broker.toLowerCase().includes("exness")
+    info.broker.trim().length > 0
   );
 }
 
@@ -406,11 +412,11 @@ export async function verifyPinnedDemoAccount(
   }
 
   const info = res.body as Record<string, unknown>;
-  if (!isPinnedExnessDemo(info, cfg.expectedLogin, cfg.expectedServer)) {
+  if (!isPinnedMt5Demo(info, cfg.expectedLogin, cfg.expectedServer)) {
     return {
       ok: false,
       errorCode: "DEMO_IDENTITY_MISMATCH",
-      message: "Blocked: only the pinned Exness MT5 DEMO account is authorized. Real accounts are forbidden.",
+      message: "Blocked: only the selected MT5 DEMO account matching the exact login and server is authorized. Real accounts are forbidden.",
     };
   }
   const fields = ["balance", "equity", "margin", "freeMargin"] as const;
@@ -529,6 +535,8 @@ export async function reconcileDemoAccount(
       stopLoss: typeof item.stopLoss === "number" && Number.isFinite(item.stopLoss) ? item.stopLoss : null,
       takeProfit: typeof item.takeProfit === "number" && Number.isFinite(item.takeProfit) ? item.takeProfit : null,
       profit: Number(item.profit),
+      comment: typeof item.comment === "string" ? item.comment : null,
+      magic: typeof item.magic === "number" && Number.isFinite(item.magic) ? item.magic : null,
     };
   });
 
@@ -562,7 +570,7 @@ export async function reconcileDemoAccount(
     positions,
     pendingOrders,
     pendingOrderCount,
-    message: `Reconciled Exness demo account: ${positions.length} open position(s), ${pendingOrderCount} pending order(s).`,
+    message: `Reconciled pinned MT5 demo account: ${positions.length} open position(s), ${pendingOrderCount} pending order(s).`,
   };
 }
 
@@ -630,8 +638,11 @@ export async function fetchDemoSymbolSpec(
   env: Env,
   symbol: string,
   fetcher: typeof fetch = fetch,
+  preverified?: { apiKey: string; baseUrl: string },
 ): Promise<{ ok: true; spec: TickwireSymbolSpec } | { ok: false; message: string }> {
-  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  const verified = preverified
+    ? ({ ok: true as const, apiKey: preverified.apiKey, baseUrl: preverified.baseUrl })
+    : await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return { ok: false, message: verified.message };
   const res = await fetchJsonStrict(
     `${verified.baseUrl}/symbols/${encodeURIComponent(symbol)}/specification`,
@@ -706,9 +717,12 @@ export async function fetchDemoCurrentPrice(
   symbol: string,
   fetcher: typeof fetch = fetch,
   observedAtMs = Date.now(),
+  preverified?: { apiKey: string; baseUrl: string },
 ): Promise<{ ok: true; price: TickwireCurrentPrice } | { ok: false; message: string }> {
   const began = performance.now();
-  const verified = await verifyPinnedDemoAccount(env, "read", fetcher);
+  const verified = preverified
+    ? ({ ok: true as const, apiKey: preverified.apiKey, baseUrl: preverified.baseUrl })
+    : await verifyPinnedDemoAccount(env, "read", fetcher);
   if (!verified.ok) return { ok: false, message: verified.message };
   const res = await fetchJsonStrict(
     `${verified.baseUrl}/symbols/${encodeURIComponent(symbol)}/current-price`,
@@ -764,7 +778,7 @@ function roundToDigits(value: number, digits: number): number {
 
 /**
  * Controlled 1-Trade Broker-Demo Acceptance Test (0.01 / minVolume lot):
- * Verifies real Exness MT5 DEMO open with hard SL → /positions readback →
+ * Verifies real MT5 DEMO open with hard SL → /positions readback →
  * monotonic SL tighten via POSITION_MODIFY → readback → POSITION_CLOSE_ID → readback 0 remaining.
  */
 export async function runBrokerDemoAcceptanceTest(
@@ -774,10 +788,11 @@ export async function runBrokerDemoAcceptanceTest(
   symbol: string,
   fetcher: typeof fetch = fetch,
   delayMs = 800,
+  options?: { allowBrokerVerifiedSymbol?: boolean },
 ): Promise<AcceptanceTestResult> {
   const steps: string[] = [];
   const cfg = readExecutionConfig(env);
-  if (!cfg.symbols.includes(symbol)) {
+  if (!cfg.symbols.includes(symbol) && !options?.allowBrokerVerifiedSymbol) {
     return {
       ok: false,
       steps,
@@ -790,7 +805,7 @@ export async function runBrokerDemoAcceptanceTest(
   if (!verified.ok) {
     return { ok: false, steps, errorCode: verified.errorCode, message: verified.message };
   }
-  steps.push(`Verified Exness MT5 DEMO account ${verified.account.login} (${verified.account.server}).`);
+  steps.push(`Verified MT5 DEMO account (${verified.account.broker}) ${verified.account.login} (${verified.account.server}).`);
 
   const before = await reconcileDemoAccount(env, fetcher);
   if (!before.ok) {
@@ -913,7 +928,7 @@ export async function runBrokerDemoAcceptanceTest(
     };
   }
   await finalizeTickwireIntent(pool, openKey, "CONFIRMED", filledPos.id, env);
-  steps.push(`Read back filled position #${filledPos.id} on Exness MT5 Demo (SL=${filledPos.stopLoss}).`);
+  steps.push(`Read back filled position #${filledPos.id} on MT5 Demo (SL=${filledPos.stopLoss}).`);
 
   // 3. Tighten SL monotonically via POSITION_MODIFY and verify readback
   const tightenedSl = roundToDigits(
@@ -999,7 +1014,7 @@ export async function runBrokerDemoAcceptanceTest(
     };
   }
   await finalizeTickwireIntent(pool, closeKey, "CONFIRMED", filledPos.id, env);
-  steps.push(`Verified position #${filledPos.id} closed on Exness MT5 Demo (0 remaining test exposure).`);
+  steps.push(`Verified position #${filledPos.id} closed on MT5 Demo (0 remaining test exposure).`);
 
   if (!modRes.ok || modDisp !== "ACKNOWLEDGED") {
     return {
@@ -1012,7 +1027,7 @@ export async function runBrokerDemoAcceptanceTest(
   }
 
   const nowIso = new Date().toISOString();
-  const summary = `Passed 1-trade Exness MT5 Demo acceptance (${volume} ${symbol}, pos #${filledPos.id}: open + SL modify + close verified).`;
+  const summary = `Passed 1-trade MT5 Demo acceptance (${volume} ${symbol}, pos #${filledPos.id}: open + SL modify + close verified).`;
   await updateTickwireSession(
     pool,
     actor,

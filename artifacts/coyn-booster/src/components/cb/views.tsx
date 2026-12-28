@@ -514,6 +514,10 @@ export function CBPublicEntry({
         <footer className="mt-14 space-y-6 border-t border-sky-400/15 pt-7 text-xs text-slate-400">
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
             <div className="space-y-2.5">
+              <div className="flex items-center gap-2.5 pb-1">
+                <img src={`${import.meta.env.BASE_URL}coyn-booster-logo-blue.svg`} alt="Coyn Booster logo" className="h-9 w-9 rounded-xl" />
+                <span className="font-display text-sm font-bold tracking-[0.12em] text-white">COYN BOOSTER</span>
+              </div>
               <nav aria-label="Footer policies" className="flex flex-wrap gap-x-5 gap-y-2 font-medium text-slate-300">
                 <Link to="/about" className="transition hover:text-sky-300">About Us</Link>
                 <Link to="/legal/terms" className="transition hover:text-sky-300">Terms &amp; Conditions</Link>

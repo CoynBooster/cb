@@ -9,7 +9,6 @@
 
 import { AnalyzeChart, AiUnavailableError } from "@/lib/ai-providers.server";
 import { SYSTEM_PROMPT, buildStrategyCorpus } from "@/lib/analyzer-prompt.server";
-import { STRATEGY_LIBRARY } from "@/lib/strategy-library.server";
 
 export type ScanImage = { dataUrl: string; mime?: string };
 export type TradingMode = "auto" | "scalping" | "day" | "swing";
@@ -30,7 +29,7 @@ type StrategyRow = {
   strategy_documents: Array<{ kind: string; title: string; extracted_text: string | null }>;
 };
 
-/** Builds the full strategy corpus: enabled DB strategies + bundled PDF library. */
+/** Builds chart-analysis context from enabled DB chart-scan documents only (robot execution uses AI Brain). */
 export async function loadStrategyCorpus(): Promise<string> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
@@ -46,19 +45,7 @@ export async function loadStrategyCorpus(): Promise<string> {
     description: s.description,
     docs: s.strategy_documents ?? [],
   }));
-  // Retired bundled PDF strategy library is disconnected by default.
-  // See /archive/retired-strategies/README.md.
-  if (process.env.CB_LEGACY_STRATEGY_LIBRARY?.trim().toLowerCase() === "true") {
-    for (const lib of STRATEGY_LIBRARY) {
-      shaped.push({
-        id: `lib:${lib.source}`,
-        name: lib.name,
-        category: "library",
-        description: `Source: ${lib.source}`,
-        docs: [{ kind: "pdf", title: lib.source, extracted_text: lib.content }],
-      });
-    }
-  }
+  // Bundled PDF strategy corpus is retired/archived and never loaded by active runtime.
   return buildStrategyCorpus(shaped);
 }
 

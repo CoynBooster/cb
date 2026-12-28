@@ -1,5 +1,11 @@
 import type { VaultEvaluation } from "./profit-vault";
-import type { RegimeDecision } from "./regime-gatekeeper";
+/** Deterministic pre-entry gate state (spread/session/risk filter), not a strategy decision. */
+export interface PreTradeRegimeState {
+  allowNewEntries: boolean;
+  regime: string;
+  reason: string;
+  engineLabel: string;
+}
 
 export type RiskMode = "LOW_RISK" | "HIGH_RISK_BASKET";
 export type PreTradeDecision = "allow" | "deny" | "hold";
@@ -41,7 +47,7 @@ export const RISK_MODE_POLICIES: Record<RiskMode, RiskModePolicy> = {
 export interface PreTradeCheckInput {
   riskMode: RiskMode;
   vault: VaultEvaluation;
-  regime: RegimeDecision;
+  regime: PreTradeRegimeState;
   openPositionCount: number;
   baseLotSize: number;
   requestedLotSize: number;
@@ -204,6 +210,6 @@ export function evaluatePreTradeHook(input: PreTradeCheckInput): PreTradeHookRes
   return {
     decision: "allow",
     code: "PRETRADE_ALLOW",
-    reason: `Approved under ${policy.label} (${input.regime.recommendedStrategy}).`,
+    reason: `Approved under ${policy.label} (${input.regime.engineLabel}).`,
   };
 }

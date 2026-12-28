@@ -78,7 +78,7 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
 
   return <section className="cw-panel">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2>RouterLab trading review</h2><p className="cw-help">Optional review of a candidate already accepted by the local Tickwire strategy and risk checks.</p></div>
+      <div><h2>RouterLab trading review</h2><p className="cw-help">Standalone legacy reviewer status, kept for reference only. Live bot entries are decided only by your OpenRouter AI Brain models above — never a local strategy or silent fallback.</p></div>
       {ai && <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${modeTone}`}>{ai.modeLabel}</span>}
     </div>
     <div className="cb-model-overview" aria-label="Analysis configuration summary">
@@ -128,7 +128,7 @@ export function TradingAiStatus({ preview = false }: { preview?: boolean }) {
         <li>ROUTERLAB_INPUT_COST_USD_PER_MILLION=&lt;optional provider rate&gt;</li>
         <li>ROUTERLAB_OUTPUT_COST_USD_PER_MILLION=&lt;optional provider rate&gt;</li>
       </ul>
-      <p className="cw-help mt-3">A missing key, disabled AI, quota limit, timeout, or invalid model reply leaves the local strategy in control. RouterLab cannot place orders or bypass local risk checks. A valid REJECT or UNCERTAIN response skips that candidate. Cost stays “Not reported” unless RouterLab returns USD cost or you set both optional token rates.</p>
+      <p className="cw-help mt-3">Reference only — these legacy RouterLab environment variables are NOT used by the live bot loop. Live entries use your OpenRouter AI Brain models above (set OPENROUTER_API_KEY on the server) and open nothing new when AI is unavailable, invalid, or unconfigured. No local strategy fallback runs.</p>
     </details>
 
     <h3 className="mt-6">Recent RouterLab reviews</h3>

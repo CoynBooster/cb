@@ -9,16 +9,12 @@ import { z } from "zod";
  * - Never treat a stop-loss as a guaranteed maximum loss due to slippage risk.
  */
 
-const REJECTED_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
-  { pattern: /\bsfx\s*vol\b/i, reason: "Weltrade SFX Vol instruments are excluded by owner policy." },
-  { pattern: /\bpain\s*x\b/i, reason: "PainX spike-style instruments are excluded by owner policy." },
-  { pattern: /\bgain\s*x\b/i, reason: "GainX spike-style instruments are excluded by owner policy." },
-  { pattern: /\bswitch\s*x\b/i, reason: "SwitchX spike-style instruments are excluded by owner policy." },
-  { pattern: /\bcrash\b/i, reason: "Crash spike-style instruments are excluded by owner policy." },
-  { pattern: /\bboom\b/i, reason: "Boom spike-style instruments are excluded by owner policy." },
-  { pattern: /\bspike\b/i, reason: "Spike-style instruments are excluded by owner policy." },
-];
-
+/**
+ * Top-level owner rule overrides older family-only limits:
+ * any well-formed symbol the connected broker offers is supported once verified against
+ * the broker's real symbol list, contract spec and fresh quote. Never silently substitute.
+ * Slippage on fast/synthetic instruments is always disclosed.
+ */
 const PREFERRED_TEST_FAMILIES: ReadonlyArray<{ family: "FX Vol" | "FlipX"; pattern: RegExp }> = [
   { family: "FX Vol", pattern: /^fx\s*vol\s*\d+(?:[._#-][a-z0-9]+)?$/i },
   { family: "FlipX", pattern: /^flip\s*x\s*\d+(?:[._#-][a-z0-9]+)?$/i },
@@ -38,42 +34,29 @@ export type SymbolPolicyResult = {
 /** Evaluates a broker symbol name against the owner's FX Vol / FlipX test policy. */
 export function evaluateSymbolPolicy(rawSymbol: string): SymbolPolicyResult {
   const symbol = rawSymbol.trim();
-  if (!symbol || symbol.length > 48) {
+  if (!symbol || symbol.length > 48 || !/^[A-Za-z0-9._\-#\s]+$/.test(symbol)) {
     return {
       symbol,
       allowedForAiTest: false,
-      family: "REJECTED",
-      reason: "Symbol name is empty or exceeds maximum length.",
+      family: "OTHER",
+      reason: "Symbol name is empty or contains unsupported characters.",
       slippageWarning: SLIPPAGE_WARNING,
     };
   }
-  for (const rule of REJECTED_PATTERNS) {
-    if (rule.pattern.test(symbol)) {
-      return {
-        symbol,
-        allowedForAiTest: false,
-        family: "REJECTED",
-        reason: rule.reason,
-        slippageWarning: SLIPPAGE_WARNING,
-      };
-    }
-  }
+  let family: SymbolPolicyResult["family"] = "OTHER";
+  let reason = "Any broker symbol is supported once verified against the broker's symbol list, spec, and fresh quote. Never silently substituted.";
   for (const candidate of PREFERRED_TEST_FAMILIES) {
     if (candidate.pattern.test(symbol)) {
-      return {
-        symbol,
-        allowedForAiTest: true,
-        family: candidate.family,
-        reason: `Matches approved ${candidate.family} test family (must still be verified against connected broker symbol list and specs).`,
-        slippageWarning: SLIPPAGE_WARNING,
-      };
+      family = candidate.family;
+      reason = `Preferred ${candidate.family} test instrument (must still be verified against connected broker symbol list and specs).`;
+      break;
     }
   }
   return {
     symbol,
-    allowedForAiTest: false,
-    family: "OTHER",
-    reason: "Not in the initial FX Vol / FlipX demo test set. Add only after explicit owner approval and broker verification.",
+    allowedForAiTest: true,
+    family,
+    reason,
     slippageWarning: SLIPPAGE_WARNING,
   };
 }

@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 test('admin menu exposes the existing private AI status panel without enabling inference',()=>{
  const source=readFileSync(new URL('../artifacts/coyn-booster/src/components/cb/ControlConsole.tsx',import.meta.url),'utf8');
  const tabs=source.split('const tabs = [')[1].split('] as const')[0];
- assert.match(tabs,/id: "ai", label: "AI status"/);
+ assert.match(tabs,/id: "ai", label: "AI Models & API Keys"/);
  assert.match(source,/tab === "ai" && <TradingAiStatus preview=\{preview\}/);
  const panel=readFileSync(new URL('../artifacts/coyn-booster/src/components/cb/TradingAiStatus.tsx',import.meta.url),'utf8');
  assert.match(panel,/Successful model review/);

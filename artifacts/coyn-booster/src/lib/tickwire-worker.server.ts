@@ -38,10 +38,12 @@ import {
   evaluateProfitVault,
   type ProfitVaultState,
 } from "./scalper-engine/profit-vault";
-import { RISK_MODE_POLICIES } from "./scalper-engine/pre-trade-hook";
-import { evaluateMarketRegime, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
-import { detectM5Zones, evaluateHtfBias, evaluatePlaybookCouncil, evaluateTopDownBias, topDownBlockReason, type TopDownSummary, type TopDownTf, type PlaybookCouncilSummary } from "./scalper-engine/playbook-strategies";
-import { areLegacyStrategiesEnabled } from "./ai-brain.server";
+import { RISK_MODE_POLICIES, type PreTradeRegimeState } from "./scalper-engine/pre-trade-hook";
+import { buildTopDownContext, type ContextTimeframe, type TopDownContext } from "./market-indicators";
+import { runAiBrainDecision, type AiBrainCoordinatorResult } from "./ai-brain.server";
+import { loadAiBrainState, recordAiBrainUsage } from "./ai-brain-store.server";
+import { isRobotPositionComment } from "./bot-workspace";
+import { computeSpreadSessionGate } from "./entry-gates";
 import {
   DEFAULT_TRADE_POLICY,
   effectiveOrderLimit,
@@ -53,12 +55,6 @@ import {
 import { resolveTickwireEnv } from "./tickwire-accounts.server";
 import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
 import { brokerLotProblem, computeAutoLot, estimateStopRiskAmount } from "./normalize-broker-lot";
-import {
-  buildRouterlabSnapshot,
-  routerlabWorkerMode,
-  runRouterlabCandidateReview,
-  shouldBlockRouterlabCandidate,
-} from "./routerlab-trading.server";
 
 export interface WorkerCycleResult {
   status:
@@ -167,63 +163,11 @@ export function perOrderRiskBudget(remainingBasketBudget: number, tickets: numbe
 
 export interface SignalDecision {
   side: "BUY" | "SELL";
-  setupType: "SR_RETEST" | "COMPLETED_REVERSAL" | "FAST_MICRO_BREAKOUT" | "MOMENTUM_CONTINUATION";
+  setupType: "AI_BRAIN";
   score: number;
   reason: string;
 }
 
-function candleTimeSeconds(candle: TickwireCandle | undefined): number {
-  if (!candle) return Number.NaN;
-  const raw = typeof candle.time === "string" ? Date.parse(candle.time) / 1000 : candle.time;
-  return Number.isFinite(raw) ? raw : Number.NaN;
-}
-
-function timeframeIsFresh(candles: TickwireCandle[], timeframeSeconds: number, nowMs: number): boolean {
-  const last = candleTimeSeconds(candles[candles.length - 1]);
-  const now = nowMs / 1000;
-  return candles.length > 0 && Number.isFinite(last) && last <= now && now - last <= timeframeSeconds * 2;
-}
-
-export function trendAlignmentBlockReason(
-  signal: SignalDecision,
-  m1: TickwireCandle[],
-  m5: TickwireCandle[],
-  m15: TickwireCandle[],
-  nowMs: number,
-  executionMode: "standard_scalping" | "hft_tick" = "standard_scalping",
-): string | null {
-  if (m1.length < 18 || m5.length < 25 || m15.length < 10 ||
-      !timeframeIsFresh(m1, 60, nowMs) || !timeframeIsFresh(m5, 300, nowMs) || !timeframeIsFresh(m15, 900, nowMs)) {
-    return "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
-  }
-  const htf = evaluateHtfBias(m15);
-  if (executionMode !== "hft_tick" && htf.bias === "RANGING") return "M15 trend is unclear; no entry is allowed.";
-  if ((signal.side === "BUY" && htf.bias === "BEARISH") || (signal.side === "SELL" && htf.bias === "BULLISH")) {
-    return `Signal opposes the M15 ${htf.bias.toLowerCase()} trend.`;
-  }
-  const m1Last = m1[m1.length - 1];
-  const m1Prev = m1[m1.length - 2];
-  if (executionMode === "hft_tick") {
-    const m1Confirmed = signal.side === "BUY" ? m1Last.close > m1Last.open : m1Last.close < m1Last.open;
-    return m1Confirmed ? null : "Waiting for M1 closed-candle confirmation in the signal direction.";
-  }
-  const m5Closes = m5.map((c) => c.close);
-  const m5EmaNow = computeEma(m5Closes.slice(-25), 21);
-  const m1Closes = m1.map((c) => c.close);
-  const m1EmaFast = computeEma(m1Closes.slice(-20), 5);
-  const m1EmaSlow = computeEma(m1Closes.slice(-20), 13);
-  const m5Last = m5[m5.length - 1];
-  const lowerTimeframesAgree = signal.side === "BUY"
-    ? (m5Last.close > m5EmaNow || m5Last.close > m5Last.open) &&
-      m1Last.close > m1Last.open &&
-      (m1EmaFast > m1EmaSlow || m1Last.close > m1Prev.close)
-    : (m5Last.close < m5EmaNow || m5Last.close < m5Last.open) &&
-      m1Last.close < m1Last.open &&
-      (m1EmaFast < m1EmaSlow || m1Last.close < m1Prev.close);
-  return lowerTimeframesAgree ? null : "M5 trend and M1 closed-candle confirmation do not align with the M15 direction.";
-}
-
-/** Every new entry is sent as a market order; strategy mode never changes the order type. */
 export function buildMarketEntryOrder(
   symbol: string,
   side: "BUY" | "SELL",
@@ -242,228 +186,7 @@ export function buildMarketEntryOrder(
   };
 }
 
-/**
- * Deterministic M1 Structure Strategy (Support/Resistance Retest, Completed Reversal, & Fast Micro-Breakout):
- * - Never chases mid-air spikes or enters out of nowhere.
- * - Requires price to interact with a real 15-bar Support/Resistance zone and complete
- *   either a Break-and-Retest rejection or a 2-bar Completed Reversal candle.
- * - In Fast Market Mode (`executionMode = "hft_tick"`), also scores confirmed 8-bar micro-structure
- *   breakout-pullback completions. Valid setups still use market execution.
- * - Returns a deterministic 0..100 confluence score so multi-symbol watchlist scans pick the best A+ pair.
- */
-export function evaluateDeterministicM1Signal(
-  candles: TickwireCandle[],
-  mode: "TREND_BREAKOUT" | "RANGE_MEAN_REVERSION",
-  options: {
-    isReEntry?: boolean;
-    atr?: number;
-    executionMode?: "standard_scalping" | "hft_tick";
-    setups?: { srRetest?: boolean; reversal?: boolean; momentum?: boolean };
-  } = {},
-): SignalDecision | null {
-  if (candles.length < 18) return null;
-  const last = candles[candles.length - 1];
-  const prev = candles[candles.length - 2];
-  const structureWindow = candles.slice(-17, -2); // 15 closed bars prior to the last 2
-  const resistance = Math.max(...structureWindow.map((c) => c.high));
-  const support = Math.min(...structureWindow.map((c) => c.low));
-  const atr = options.atr && options.atr > 0 ? options.atr : Math.max(computeAtr(candles, 14), 1e-6);
-  const zoneTol = atr * 0.35;
-  const tag = options.isReEntry ? "Re-entry" : "Entry";
-  const barRange = Math.max(last.high - last.low, 1e-9);
-  const bodyRatio = Math.abs(last.close - last.open) / barRange;
-  const bodyBonus = Math.round(Math.min(12, bodyRatio * 14));
-
-  const bullishClose = last.close > last.open;
-  const bearishClose = last.close < last.open;
-  const bullishEngulfOrBreak = bullishClose && last.close > Math.max(prev.open, prev.close);
-  const bearishEngulfOrBreak = bearishClose && last.close < Math.min(prev.open, prev.close);
-
-  // 1. Break-and-Retest of Support/Resistance (Trend Continuation / Re-entry on Pullback)
-  if (mode === "TREND_BREAKOUT" && options.setups?.srRetest !== false) {
-    const brokeAboveResistance = prev.high > resistance || last.close > resistance;
-    const retestedResistanceAsSupport =
-      (last.low <= resistance + zoneTol && last.low >= resistance - zoneTol * 1.5) ||
-      (prev.low <= resistance + zoneTol && prev.low >= resistance - zoneTol * 1.5);
-    if (brokeAboveResistance && retestedResistanceAsSupport && bullishEngulfOrBreak && last.close > resistance) {
-      const score = Math.min(98, 82 + bodyBonus);
-      return {
-        side: "BUY",
-        setupType: "SR_RETEST",
-        score,
-        reason: `${tag}: A+ S/R retest above ${resistance.toFixed(2)} (score ${score}/100).`,
-      };
-    }
-
-    const brokeBelowSupport = prev.low < support || last.close < support;
-    const retestedSupportAsResistance =
-      (last.high >= support - zoneTol && last.high <= support + zoneTol * 1.5) ||
-      (prev.high >= support - zoneTol && prev.high <= support + zoneTol * 1.5);
-    if (brokeBelowSupport && retestedSupportAsResistance && bearishEngulfOrBreak && last.close < support) {
-      const score = Math.min(98, 82 + bodyBonus);
-      return {
-        side: "SELL",
-        setupType: "SR_RETEST",
-        score,
-        reason: `${tag}: A+ S/R retest below ${support.toFixed(2)} (score ${score}/100).`,
-      };
-    }
-  }
-
-  // 2. Completed Reversal at Support / Resistance (allowed in both Range and as Trend Reversal Re-entry)
-  const tappedSupport = Math.min(prev.low, last.low) <= support + zoneTol;
-  const reversalOn = options.setups?.reversal !== false;
-  const completedBullishReversal =
-    reversalOn &&
-    tappedSupport &&
-    prev.close <= prev.open &&
-    bullishEngulfOrBreak &&
-    last.close > support;
-  if (completedBullishReversal) {
-    const score = Math.min(96, 80 + bodyBonus);
-    return {
-      side: "BUY",
-      setupType: "COMPLETED_REVERSAL",
-      score,
-      reason: `${tag}: A+ bullish reversal off support ${support.toFixed(2)} (score ${score}/100).`,
-    };
-  }
-
-  const tappedResistance = Math.max(prev.high, last.high) >= resistance - zoneTol;
-  const completedBearishReversal =
-    reversalOn &&
-    tappedResistance &&
-    prev.close >= prev.open &&
-    bearishEngulfOrBreak &&
-    last.close < resistance;
-  if (completedBearishReversal) {
-    const score = Math.min(96, 80 + bodyBonus);
-    return {
-      side: "SELL",
-      setupType: "COMPLETED_REVERSAL",
-      score,
-      reason: `${tag}: A+ bearish reversal off resistance ${resistance.toFixed(2)} (score ${score}/100).`,
-    };
-  }
-
-  // 3. Fast Market Mode: confirmed micro-structure breakout + fast EMA pullback continuation
-  if (options.executionMode === "hft_tick" && bodyRatio >= 0.4) {
-    const microWindow = candles.slice(-8, -2);
-    const microHigh = Math.max(...microWindow.map((c) => c.high));
-    const microLow = Math.min(...microWindow.map((c) => c.low));
-    const microTol = atr * 0.55;
-    if (
-      bullishEngulfOrBreak &&
-      last.close > microHigh &&
-      Math.min(prev.low, last.low) <= microHigh + microTol &&
-      Math.min(prev.low, last.low) >= microHigh - microTol * 2.2
-    ) {
-      const score = Math.min(92, 75 + bodyBonus);
-      return {
-        side: "BUY",
-        setupType: "FAST_MICRO_BREAKOUT",
-        score,
-        reason: `${tag}: fast-mode A+ micro-breakout above ${microHigh.toFixed(2)} (score ${score}/100).`,
-      };
-    }
-    if (
-      bearishEngulfOrBreak &&
-      last.close < microLow &&
-      Math.max(prev.high, last.high) >= microLow - microTol &&
-      Math.max(prev.high, last.high) <= microLow + microTol * 2.2
-    ) {
-      const score = Math.min(92, 75 + bodyBonus);
-      return {
-        side: "SELL",
-        setupType: "FAST_MICRO_BREAKOUT",
-        score,
-        reason: `${tag}: fast-mode A+ micro-breakout below ${microLow.toFixed(2)} (score ${score}/100).`,
-      };
-    }
-  }
-
-  // 3b. Fast Market Mode: confirmed M1 EMA(5/13) pullback-and-resume continuation
-  if (options.executionMode === "hft_tick" && bodyRatio >= 0.35 && options.setups?.momentum !== false) {
-    const closes = candles.map((c) => c.close);
-    const emaFast = computeEma(closes.slice(-20), 5);
-    const emaSlow = computeEma(closes.slice(-20), 13);
-    const emaSpreadAtr = Math.abs(emaFast - emaSlow) / Math.max(atr, 1e-9);
-    if (emaSpreadAtr >= 0.06) {
-      const bullishPullbackResume =
-        emaFast > emaSlow &&
-        bullishClose &&
-        last.close > emaFast &&
-        (last.low <= emaFast + atr * 0.25 || prev.low <= emaFast + atr * 0.25) &&
-        (bullishEngulfOrBreak || last.close > prev.high);
-      if (bullishPullbackResume) {
-        const score = Math.min(90, 74 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
-        return {
-          side: "BUY",
-          setupType: "MOMENTUM_CONTINUATION",
-          score,
-          reason: `${tag}: fast-mode bullish pullback continuation above EMA(5) (score ${score}/100).`,
-        };
-      }
-      const bearishPullbackResume =
-        emaFast < emaSlow &&
-        bearishClose &&
-        last.close < emaFast &&
-        (last.high >= emaFast - atr * 0.25 || prev.high >= emaFast - atr * 0.25) &&
-        (bearishEngulfOrBreak || last.close < prev.low);
-      if (bearishPullbackResume) {
-        const score = Math.min(90, 74 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
-        return {
-          side: "SELL",
-          setupType: "MOMENTUM_CONTINUATION",
-          score,
-          reason: `${tag}: fast-mode bearish pullback continuation below EMA(5) (score ${score}/100).`,
-        };
-      }
-    }
-  }
-
-  // 4. Deterministic EMA(5/13) Momentum Continuation for initial entries (re-entries stay strict S/R or Reversal)
-  if (!options.isReEntry && options.setups?.momentum !== false) {
-    const closes = candles.map((c) => c.close);
-    const emaFast = computeEma(closes.slice(-20), 5);
-    const emaSlow = computeEma(closes.slice(-20), 13);
-    const emaSpreadAtr = Math.abs(emaFast - emaSlow) / Math.max(atr, 1e-9);
-    if (emaSpreadAtr >= 0.12 && bodyRatio >= 0.45) {
-      const bullishContinuation =
-        emaFast > emaSlow &&
-        bullishClose &&
-        last.close > emaFast &&
-        (last.close > prev.high || prev.close > prev.open);
-      if (bullishContinuation) {
-        const score = Math.min(92, 76 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
-        return {
-          side: "BUY",
-          setupType: "MOMENTUM_CONTINUATION",
-          score,
-          reason: `${tag}: EMA(5/13) bullish momentum continuation (score ${score}/100).`,
-        };
-      }
-      const bearishContinuation =
-        emaFast < emaSlow &&
-        bearishClose &&
-        last.close < emaFast &&
-        (last.close < prev.low || prev.close < prev.open);
-      if (bearishContinuation) {
-        const score = Math.min(92, 76 + bodyBonus + Math.round(Math.min(6, emaSpreadAtr * 8)));
-        return {
-          side: "SELL",
-          setupType: "MOMENTUM_CONTINUATION",
-          score,
-          reason: `${tag}: EMA(5/13) bearish momentum continuation (score ${score}/100).`,
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-/** Dollar daily loss limit: a positive session dollar limit wins, else Admin percent of the day's opening balance. */
+/** Daily loss pause limit in USD derived from session or percent policy. */
 export function dailyLossLimitAmount(
   session: { dailyLossLimitUsd?: number },
   switches: { dailyLossLimitPercent: number },
@@ -477,7 +200,7 @@ export function dailyLossLimitAmount(
 }
 
 /**
- * Executes ONE deterministic, single-owner cycle of the Tickwire demo strategy worker.
+ * Executes ONE single-owner cycle of the Tickwire demo AI execution worker.
  * Safe to invoke from the 15s Render interval or directly from unit tests with mock fetch/DB.
  */
 export async function runTickwireWorkerCycle(
@@ -499,7 +222,6 @@ async function runSingleTickwireCycle(
   workerId = PROCESS_WORKER_ID,
   fetcher: typeof fetch = fetch,
   nowMs = Date.now(),
-  routerlabFetcher: typeof fetch = fetch,
 ): Promise<WorkerCycleResult> {
   const session = await getTickwireSession(pool, "worker", env);
   const cfg = getTickwireExecutionConfigStatus(env, session);
@@ -514,7 +236,7 @@ async function runSingleTickwireCycle(
     return { status: "LEASE_HELD", summary: "Another Render worker instance currently holds the single-owner lease." };
   }
 
-  // 1. Reconcile live Exness MT5 DEMO account, positions, and pending orders
+  // 1. Reconcile pinned MT5 DEMO account, positions, and pending orders
   const reconciled = await reconcileDemoAccount(env, fetcher);
   if (!reconciled.ok || !reconciled.account) {
     const summary = `Reconciliation failed (${reconciled.errorCode ?? "ERR"}): ${reconciled.message}`;
@@ -537,7 +259,7 @@ async function runSingleTickwireCycle(
   if (acct.currency.trim().toUpperCase() !== "USD") {
     entryPolicyBlockReason = `The shared USD break-even policy requires a USD account; this account reports ${acct.currency}.`;
   }
-  const restrictionsEnabled = switches.lotSizeLimit === true;
+  const restrictionsEnabled = switches.lotSizeLimit === true || session.restrictRiskCaps === true;
   const configuredOrderLimit = effectiveOrderLimit(tradePolicy);
   const activeRiskMode = configuredOrderLimit > 1 || !restrictionsEnabled ? "HIGH_RISK_BASKET" : session.riskMode;
   const globalOrderLimit = restrictionsEnabled
@@ -984,15 +706,17 @@ async function runSingleTickwireCycle(
     quoteTimeMs: number;
     quoteSource: "STREAM" | "REST";
     lossTickValue: number | null;
-    regime: ReturnType<typeof evaluateMarketRegime>;
+    regime: PreTradeRegimeState;
     signal: SignalDecision | null;
+    aiDecision: AiBrainCoordinatorResult | null;
     zoneInvalidationPrice: number | null;
-    council: PlaybookCouncilSummary | null;
     entryPolicyReady: boolean;
     entryPolicyBlock: string | null;
     trendBlock: string | null;
-    topDown: TopDownSummary | null;
+    topDown: TopDownContext | null;
   };
+
+  const aiBrainState = await loadAiBrainState(pool).catch(() => null);
 
   // Scan all enabled pairs in PARALLEL for fast multi-pair reaction
   const scanResults = await Promise.all(
@@ -1008,7 +732,7 @@ async function runSingleTickwireCycle(
       if (!candleRes.ok || !specRes.ok || candleRes.candles.length < 18) return null;
       // Full top-down: W1/D1/H4/H1/M30 (cached, fail-soft) + live M15/M5/M1
       const htfCandles = await getHtfCandlesCached(env, sym, fetcher, nowMs);
-      const topDown = evaluateTopDownBias({
+      const topDown = buildTopDownContext({
         ...htfCandles,
         "15m": m15Res.ok ? m15Res.candles : undefined,
         "5m": m5Res.ok ? m5Res.candles : undefined,
@@ -1154,23 +878,19 @@ async function runSingleTickwireCycle(
       }
     }
 
-    // 5. Regime Gatekeeper (Admin session, spread and volatility switches)
-    const regime = evaluateMarketRegime({
+    // 5. Deterministic spread/session safety gate + OpenRouter AI Brain decision only.
+    // Retired strategy modules and local signal heuristics are never called here.
+    const spreadLimit = entrySpreadLimitPoints(tradePolicy, sym, minimumStopDistance(spreadPrice, atr, spec), spec.point);
+    const regime = computeSpreadSessionGate({
       spreadPoints,
-      maxSpreadPoints: entrySpreadLimitPoints(tradePolicy, sym, minimumStopDistance(spreadPrice, atr, spec), spec.point),
-      atr,
-      baselineAtr,
-      adx,
-      timestampUtcMs: nowMs,
-      enforceSessionWindow: true,
-      trade24Hours: !switches.sessionFilter,
-      enabledBabyPipsSessions: sessionsFromSwitches(switches),
-      ...(switches.volatilityFilter ? {} : { maxVolatilitySpikeRatio: Number.POSITIVE_INFINITY }),
+      spreadLimit,
+      spreadFilterEnabled: tradePolicy.spreadFilterEnabled === true,
+      nowMs,
+      switches,
     });
 
     let signal: SignalDecision | null = null;
-    let zoneInvalidationPrice: number | null = null;
-    let council: PlaybookCouncilSummary | null = null;
+    let aiDecision: AiBrainCoordinatorResult | null = null;
     let trendBlock: string | null = null;
     const openOnSym = reconciled.positions.filter((p) => p.symbol === sym);
     const lockedSide: "BUY" | "SELL" | null =
@@ -1179,84 +899,141 @@ async function runSingleTickwireCycle(
           ? "BUY"
           : "SELL"
         : null;
-    if (regime.allowNewEntries && (env.CB_AI_BRAIN_MODE?.trim().toLowerCase() === "openrouter" || env.CB_LEGACY_STRATEGIES_RETIRED?.trim().toLowerCase() === "true") && !areLegacyStrategiesEnabled(env)) {
-      trendBlock = "Retired built-in strategies are archived and disabled (AI Brain mode). Waiting for a validated AI decision; open positions remain under safety management.";
-    } else if (regime.allowNewEntries) {
-      const isReEntry = openOnSym.length > 0;
-      // Legacy built-in strategies preserved only when not retired for AI-only staging.
-      const evalResult = evaluatePlaybookCouncil({
-        m1Candles: candles,
-        m5Candles: m5Res.ok ? m5Res.candles : [],
-        m15Candles: m15Res.ok ? m15Res.candles : [],
-        topDown,
-        isReEntry,
-        executionMode,
-      });
-      council = evalResult.council;
-      if (switches.strategyCouncil && evalResult.decision) {
-        signal = {
-          side: evalResult.decision.side,
-          setupType: "SR_RETEST",
-          score: evalResult.decision.score,
-          reason: evalResult.decision.reason,
-        };
-        zoneInvalidationPrice = evalResult.decision.zoneInvalidationPrice;
-      }
-      const m5CandlesForTrend = m5Res.ok ? m5Res.candles : [];
-      const m15CandlesForTrend = m15Res.ok ? m15Res.candles : [];
-      if (signal) {
-        trendBlock = topDownBlockReason(signal.side, topDown) ?? trendAlignmentBlockReason(
-          signal,
-          candles,
-          m5CandlesForTrend,
-          m15CandlesForTrend,
-          nowMs,
-          executionMode,
-        );
-        if (trendBlock) {
-          signal = null;
-          zoneInvalidationPrice = null;
-        }
-      }
-      if (!signal) {
-        const signalMode =
-          regime.regime === "BREAKOUT_MOMENTUM" ? "TREND_BREAKOUT" : "RANGE_MEAN_REVERSION";
-        const fallbackSignal = evaluateDeterministicM1Signal(candles, signalMode, {
-          isReEntry,
-          atr,
-          executionMode,
-          setups: {
-            srRetest: switches.strategySrRetest,
-            reversal: switches.strategyReversal,
-            momentum: switches.strategyMomentum,
+
+    if (!regime.allowNewEntries) {
+      trendBlock = regime.reason;
+    } else if (aiBrainState) {
+      const midPrice = priceRes.ok ? (priceRes.price.bid + priceRes.price.ask) / 2 : candles[candles.length - 1].close;
+      const cacheKey = `${tickwireAccountRef(env)}:${sym}`;
+      const cached = aiDecisionCache.get(cacheKey);
+      const lastBarTime = candles[candles.length - 1].time;
+      const intervalOk = !cached || nowMs - cached.calledAtMs >= AI_MIN_CALL_INTERVAL_MS;
+      const materialChange =
+        !cached ||
+        nowMs >= cached.result.expiresAtMs ||
+        Math.abs(midPrice - cached.priceAtCall) >= atr * 0.5 ||
+        lastBarTime !== cached.barTime;
+
+      const freshValuation =
+        valuationPriceRes.ok &&
+        typeof valuationPriceRes.price.timeMs === "number" &&
+        nowMs - valuationPriceRes.price.timeMs <= 10_000 &&
+        valuationPriceRes.price.timeMs <= nowMs + 3_000;
+
+      if (cached && nowMs < cached.result.expiresAtMs && (!intervalOk || !materialChange)) {
+        aiDecision = cached.result;
+      } else if (intervalOk && freshValuation) {
+        const useM5 = m5Res.ok && m5Res.candles.length >= 5;
+        const snapCandles = (useM5 ? m5Res.candles : candles).slice(-60).map((c) => ({
+          time: Math.round(c.time),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+        }));
+        const tickSize = typeof spec.tickSize === "number" && spec.tickSize > 0 ? spec.tickSize : spec.point;
+        const tickValue =
+          typeof spec.contractSize === "number" && spec.contractSize > 0
+            ? tickSize * spec.contractSize
+            : freshLossTickValue ?? tickSize;
+        const vp = valuationPriceRes.ok ? valuationPriceRes.price : null;
+        const snapshot = {
+          symbol: sym,
+          timeframe: useM5 ? ("M5" as const) : ("M1" as const),
+          observedAtMs: nowMs,
+          quote: {
+            bid: vp ? vp.bid : priceRes.ok ? priceRes.price.bid : midPrice,
+            ask: vp ? vp.ask : priceRes.ok ? priceRes.price.ask : midPrice,
+            spreadPoints,
+            timeMs: vp?.timeMs ?? nowMs,
+            fresh: Boolean(freshValuation),
           },
+          candles: snapCandles,
+          contractSpec: {
+            digits: spec.digits,
+            tickSize: Math.max(tickSize, spec.point),
+            tickValue: Math.max(tickValue, 1e-8),
+            volumeMin: spec.minVolume,
+            volumeMax: spec.maxVolume,
+            volumeStep: spec.volumeStep,
+          },
+          account: {
+            currency: acct.currency,
+            balance: acct.balance,
+            equity: acct.equity,
+            freeMargin: acct.freeMargin,
+            leverage: typeof acct.leverage === "number" && acct.leverage > 0 ? acct.leverage : 100,
+            demoMode: true,
+          },
+          openPositions: openOnSym.slice(0, 50).map((p) => ({
+            symbol: p.symbol,
+            side: (p.type === "POSITION_TYPE_BUY" ? "BUY" : "SELL") as "BUY" | "SELL",
+            volume: p.volume,
+            openPrice: p.openPrice,
+            currentPrice: p.currentPrice,
+            floatingPnl: p.profit,
+            ownedByBot: isRobotPositionComment(p.comment),
+          })),
+          robotState: "RUNNING_DEMO",
+        };
+        aiDecision = await runAiBrainDecision({
+          snapshot,
+          selection: aiBrainState.selection,
+          usage: aiBrainState.usage,
+          env,
+          transport: fetcher,
+          nowMs,
         });
-        if (fallbackSignal) {
-          const fallbackBlock = topDownBlockReason(fallbackSignal.side, topDown) ?? trendAlignmentBlockReason(
-            fallbackSignal,
-            candles,
-            m5CandlesForTrend,
-            m15CandlesForTrend,
-            nowMs,
-            executionMode,
+        aiDecisionCache.set(cacheKey, { result: aiDecision, priceAtCall: midPrice, calledAtMs: nowMs, barTime: lastBarTime });
+        if (aiDecision.attempts.length > 0) {
+          await Promise.allSettled(
+            aiDecision.attempts.map((att) =>
+              recordAiBrainUsage(pool, {
+                modelId: att.modelId,
+                role: att.role,
+                ok: att.ok,
+                errorCode: att.errorCode,
+                latencyMs: att.latencyMs,
+                inputTokens: att.inputTokens,
+                outputTokens: att.outputTokens,
+                reportedCostUsd: att.reportedCostUsd,
+              }),
+            ),
           );
-          if (!fallbackBlock) {
-            signal = fallbackSignal;
-            trendBlock = null;
-          } else {
-            trendBlock ||= fallbackBlock;
-          }
-        } else if (!m5Res.ok || !m15Res.ok ||
-                   !timeframeIsFresh(candles, 60, nowMs) ||
-                   !timeframeIsFresh(m5CandlesForTrend, 300, nowMs) ||
-                   !timeframeIsFresh(m15CandlesForTrend, 900, nowMs)) {
-          trendBlock = "Required M15, M5, or M1 candles are missing, incomplete, or stale.";
+        }
+      } else if (!freshValuation) {
+        trendBlock = "Fresh broker quote required for AI analysis is unavailable or older than 10s.";
+      } else {
+        trendBlock = "AI decision expired; waiting for the next scheduled AI evaluation window.";
+      }
+
+      if (aiDecision) {
+        if (
+          aiDecision.failureCode === null &&
+          (aiDecision.decision === "BUY" || aiDecision.decision === "SELL") &&
+          aiDecision.symbol === sym &&
+          aiDecision.expiresAtMs > nowMs
+        ) {
+          signal = {
+            side: aiDecision.decision,
+            setupType: "AI_BRAIN",
+            score: aiDecision.confidence ?? 50,
+            reason: `AI ${aiDecision.decision} (${aiDecision.confidence ?? 0}% conf): ${aiDecision.reason.slice(0, 200)}`,
+          };
+          trendBlock = null;
+        } else {
+          signal = null;
+          trendBlock = aiDecision.reason || "AI decision did not authorize an entry; waiting.";
         }
       }
-      // STRICT ONE-DIRECTION LOCK PER SYMBOL: never buy and sell the same pair at the same time!
+
+      // Never hold opposite-direction stacks on the same symbol when one-direction lock is enabled.
       if (switches.oneDirection && signal && lockedSide && signal.side !== lockedSide) {
         signal = null;
+        trendBlock = `Existing ${lockedSide} position open on ${sym}; opposite AI direction blocked by one-direction lock.`;
       }
+    } else {
+      trendBlock = "AI configuration unavailable; holding without new orders.";
     }
 
       return {
@@ -1277,8 +1054,8 @@ async function runSingleTickwireCycle(
         lossTickValue: freshLossTickValue,
         regime,
         signal,
-        zoneInvalidationPrice,
-        council,
+        aiDecision,
+        zoneInvalidationPrice: null,
         entryPolicyReady,
         entryPolicyBlock,
         trendBlock,
@@ -1334,8 +1111,8 @@ async function runSingleTickwireCycle(
     const modeTag = executionMode === "hft_tick" ? "Fast market" : "Scalping";
     const listSummary = allowedScans
       .map((s) => {
-        const c = s.council;
-        const voteTxt = c ? `${c.buyVotes} BUY / ${c.sellVotes} SELL` : `ADX~${s.adx.toFixed(0)}`;
+        const c = s.signal;
+        const voteTxt = s.signal ? `${s.signal.side} signal` : "AI WAIT";
         return `${s.symbol} (${voteTxt})`;
       })
       .join(" · ");
@@ -1346,7 +1123,7 @@ async function runSingleTickwireCycle(
         ? `New entries paused: ${entryPolicyBlockReason}${tdTag}`
         : trendBlocked
           ? `New entries paused: ${trendBlocked}${tdTag}`
-          : `Scanning ${listSummary}${tdTag} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for multi-family confluence.`;
+          : `Scanning ${listSummary}${tdTag} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for a validated AI entry decision.`;
     await updateTickwireSession(
       pool,
       "worker",
@@ -1364,7 +1141,7 @@ async function runSingleTickwireCycle(
   }
 
   // 7. Zone-Outside Stop Loss (never inside the zone!) + Automatic Dynamic R:R (1:2, 1:3, 1:4) + Admin-sized basket
-  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal, zoneInvalidationPrice } = best;
+  const { symbol: chosenSymbol, spec, atr, adx: chosenAdx, spreadPrice, regime, signal, aiDecision } = best;
   const latestBar = best.candles[best.candles.length - 1];
   const entryPrice = best.priceOk
     ? signal.side === "BUY"
@@ -1374,29 +1151,19 @@ async function runSingleTickwireCycle(
   const minSlDist = minimumStopDistance(spreadPrice, atr, spec);
   const m5Atr = best.m5Candles.length >= 14 ? Math.max(computeAtr(best.m5Candles, 14), atr * 1.5) : atr * 2.2;
   const structuralMinSl = Math.max(minSlDist, m5Atr * 1.35);
-  const zoneBuffer = Math.max(spreadPrice * 2, m5Atr * 0.35, spec.point * 120);
+  // Use AI-proposed SL/TP only when on the correct side of price and outside broker minimum distance.
   let slDist = structuralMinSl;
-  if (zoneInvalidationPrice !== null && Number.isFinite(zoneInvalidationPrice)) {
-    const rawZoneDist =
-      signal.side === "BUY"
-        ? entryPrice - (zoneInvalidationPrice - zoneBuffer)
-        : zoneInvalidationPrice + zoneBuffer - entryPrice;
-    if (rawZoneDist > structuralMinSl && rawZoneDist < m5Atr * 4.5) {
-      slDist = rawZoneDist;
-    }
+  if (typeof aiDecision?.stopLoss === "number" && Number.isFinite(aiDecision.stopLoss) && aiDecision.stopLoss > 0) {
+    const aiSlDist = signal.side === "BUY" ? entryPrice - aiDecision.stopLoss : aiDecision.stopLoss - entryPrice;
+    if (aiSlDist >= minSlDist && aiSlDist <= m5Atr * 8) slDist = aiSlDist;
   }
-  const rewardMultiple =
-    executionMode === "hft_tick"
-      ? chosenAdx >= 30 && signal.score >= 86
-        ? 2.0
-        : 1.5
-      : chosenAdx >= 35 && signal.score >= 88
-        ? 4.0
-        : chosenAdx >= 25 || signal.score >= 84
-          ? 3.0
-          : 2.0;
-  const tpDist = slDist * rewardMultiple;
-  // Both strategy modes execute immediately at the available market price.
+  let tpDist = slDist * 1.5;
+  if (typeof aiDecision?.takeProfit === "number" && Number.isFinite(aiDecision.takeProfit) && aiDecision.takeProfit > 0) {
+    const aiTpDist = signal.side === "BUY" ? aiDecision.takeProfit - entryPrice : entryPrice - aiDecision.takeProfit;
+    if (aiTpDist >= minSlDist && aiTpDist >= slDist) tpDist = aiTpDist;
+  }
+  const rewardMultiple = slDist > 0 ? Number((tpDist / slDist).toFixed(2)) : 1.5;
+  // All validated AI entries execute as immediate market orders (never pending orders).
   const orderOpenPrice = entryPrice;
   const stopLoss = roundToDigits(signal.side === "BUY" ? orderOpenPrice - slDist : orderOpenPrice + slDist, spec.digits);
   const takeProfit = roundToDigits(signal.side === "BUY" ? orderOpenPrice + tpDist : orderOpenPrice - tpDist, spec.digits);
@@ -1466,6 +1233,9 @@ async function runSingleTickwireCycle(
     return { status: "ORDER_BLOCKED", summary };
   };
 
+  if (aiDecision && (aiDecision.symbol !== chosenSymbol || aiDecision.expiresAtMs <= nowMs + 2_000)) {
+    return blockEntry("AI decision expired or symbol mismatch before order dispatch; waiting for fresh analysis.");
+  }
   if (restrictionsEnabled && reconciled.pendingOrderCount > 0) {
     return blockEntry("pending orders have unverified stop-risk exposure; reconcile or cancel them before adding orders.");
   }
@@ -1612,189 +1382,6 @@ async function runSingleTickwireCycle(
     );
   }
 
-  // RouterLab is only an optional review after local signal, broker, margin and risk checks.
-  // The model can reject a candidate, but it cannot change the local order or place one.
-  const configuredAiMode = routerlabWorkerMode(env);
-  let aiReview: Awaited<ReturnType<typeof runRouterlabCandidateReview>> | null = null;
-  if (configuredAiMode === "HYBRID_AI") {
-    const quoteFresh = best.priceOk && nowMs - best.quoteTimeMs <= 10_000 &&
-      best.quoteTimeMs <= nowMs + 1_000;
-    if (quoteFresh && best.lossTickValue !== null && best.spec.tickSize) {
-      const candidateId = hashTradeIntent({
-        engine: "tickwire-playbook-council-v1",
-        symbol: chosenSymbol,
-        timeframe: "M1",
-        completedBarTime: latestBar.time,
-        side: signal.side,
-        setupType: signal.setupType,
-      });
-      const m5Bias = evaluateHtfBias(best.m5Candles).bias;
-      const m15Bias = evaluateHtfBias(best.m15Candles).bias;
-      const riskHighWater = Math.max(startingBalance, Number(session.highWaterMark) || startingBalance);
-      const snapshot = {
-        observedAtMs: nowMs,
-        instrument: chosenSymbol,
-        timeframe: "M1" as const,
-        contextTimeframes: ["M5", "M15"] as const,
-        quote: {
-          timeMs: best.quoteTimeMs,
-          source: best.quoteSource,
-          bid: best.bid,
-          ask: best.ask,
-          spread: best.spreadPrice,
-        },
-        candles: { m1: best.candles, m5: best.m5Candles, m15: best.m15Candles },
-        spec,
-        tickValueLoss: best.lossTickValue,
-        strategy: {
-          side: signal.side,
-          reason: signal.reason,
-          setupType: signal.setupType,
-          score: signal.score,
-          matchedStrategies: best.council
-            ? signal.side === "BUY" ? best.council.activeBuyNames : best.council.activeSellNames
-            : [signal.setupType],
-          m5Bias,
-          m15Bias,
-          atr,
-          adxProxy: chosenAdx,
-        },
-        candidate: {
-          entry: orderOpenPrice,
-          stopLoss,
-          takeProfit,
-          volume: roundedVolume,
-          plannedOrders: targetTickets,
-          modeledLoss: safePlannedBasketRisk,
-          zoneInvalidationPrice,
-        },
-        account: {
-          currency: acct.currency,
-          balance: acct.balance,
-          equity: acct.equity,
-          freeMargin: acct.freeMargin,
-          margin: acct.margin,
-        },
-        positions: reconciled.positions,
-        risk: {
-          dailyLossPercent: dayStartBalance > 0 ? Math.max(0, (dayStartBalance - acct.equity) / dayStartBalance * 100) : 0,
-          weeklyLossPercent: null,
-          drawdownPercent: riskHighWater > 0 ? Math.max(0, (riskHighWater - acct.equity) / riskHighWater * 100) : 0,
-          riskPercent: Math.max(0.0001, Number.isFinite(sizingRiskPercent) ? sizingRiskPercent : 0.0001),
-          riskBudget: Number.isFinite(activeRiskBudget) ? activeRiskBudget : Math.max(1, acct.equity),
-          maxOpenPositions: Math.min(200, Math.max(1, globalOrderLimit)),
-          openOrdersCount: openOrders,
-          dailyLossLimit,
-          todayLoss,
-          existingStopRisk,
-          plannedBasketRisk: safePlannedBasketRisk,
-          perTradeRiskLimit: perTradeCapAmount,
-          maxOrderCount: Math.min(200, Math.max(1, globalOrderLimit)),
-          riskMode,
-        },
-        supplyDemandZones: detectM5Zones(best.m5Candles),
-      };
-      const expiresAt = Math.min(nowMs + 30_000, (latestBar.time + 60) * 1000 + 30_000);
-      const reviewInput = {
-        candidateId,
-        candidateExpiresAtMs: expiresAt,
-        snapshot: {
-          ...buildRouterlabSnapshot({
-            observedAtMs: snapshot.observedAtMs,
-            symbol: snapshot.instrument,
-            quote: snapshot.quote,
-            candles: snapshot.candles,
-            spec: { ...snapshot.spec, symbol: chosenSymbol },
-            tickValueLoss: snapshot.tickValueLoss,
-            strategy: {
-              side: snapshot.strategy.side,
-              reason: snapshot.strategy.reason,
-              setupType: snapshot.strategy.setupType,
-              score: snapshot.strategy.score,
-              matchedStrategies: snapshot.strategy.matchedStrategies,
-              m5Bias: snapshot.strategy.m5Bias,
-              m15Bias: snapshot.strategy.m15Bias,
-              atr: snapshot.strategy.atr,
-              adxProxy: snapshot.strategy.adxProxy,
-            },
-            candidate: snapshot.candidate,
-            account: snapshot.account,
-            positions: snapshot.positions,
-            risk: snapshot.risk,
-            supplyDemandZones: snapshot.supplyDemandZones,
-          }),
-        },
-      };
-      // AI API keys are strictly an optional accuracy boost: fast timeout + fail-open so slow/offline APIs never stall or stop the bot.
-      const aiBudgetMs = executionMode === "hft_tick" ? 6_000 : 12_000;
-      try {
-        const timed = await Promise.race([
-          runRouterlabCandidateReview(
-            pool,
-            env,
-            tickwireAccountRef(env),
-            reviewInput,
-            routerlabFetcher,
-            nowMs,
-          ),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), aiBudgetMs)),
-        ]);
-        if (timed) {
-          aiReview = timed;
-          if (aiReview.mode === "HYBRID_AI" && (!aiReview.expiresAtMs || aiReview.expiresAtMs <= Date.now())) {
-            aiReview = { ...aiReview, mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, failureCategory: "expired_response" };
-          }
-        } else {
-          aiReview = {
-            mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
-            reason: "AI boost timed out; continuing with local strategy engine.",
-            requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
-            usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "timeout",
-          };
-        }
-      } catch {
-        aiReview = {
-          mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
-          reason: "AI boost unavailable; continuing with local strategy engine.",
-          requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
-          usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "network",
-        };
-      }
-    } else {
-      aiReview = {
-        mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
-        reason: "A fresh current bid/ask quote and verified contract valuation are required for AI boost.",
-        requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
-        usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "stale_market_snapshot",
-      };
-    }
-  } else if (configuredAiMode === "AI_TEMPORARILY_UNAVAILABLE") {
-    aiReview = {
-      mode: "AI_TEMPORARILY_UNAVAILABLE", decision: null, confidence: null,
-      reason: "AI boost is not configured; running on local strategy engine.",
-      requestedModel: null, returnedModel: null, expiresAtMs: null, attempts: [], calls: 0,
-      usage: { inputTokens: null, outputTokens: null, estimatedCostUsd: null }, failureCategory: "configuration",
-    };
-  }
-
-  // Only veto on an explicit, healthy, high-confidence REJECT (>= 75). Timeouts/errors/UNCERTAIN never stop the bot.
-  const aiHardReject =
-    aiReview !== null &&
-    shouldBlockRouterlabCandidate(aiReview) &&
-    aiReview.decision === "REJECT" &&
-    (aiReview.confidence ?? 0) >= 75;
-  if (aiReview && aiHardReject) {
-    const summary = `AI Guard REJECT ${chosenSymbol} M1 setup (${aiReview.confidence ?? 0}/100): ${aiReview.reason}`;
-    await recordTickwireEvent(pool, null, "worker", `ROUTERLAB_${aiReview.decision}`, summary.slice(0, 400), undefined, env);
-    await updateTickwireSession(pool, "worker", () => ({
-      lastCycleAt: new Date(nowMs).toISOString(),
-      lastSignalSummary: summary,
-      lastReason: summary,
-    }), env);
-    await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
-    return { status: "NO_SIGNAL", summary };
-  }
-
   const basketFloatingLossUsd = reconciled.positions.reduce((acc, p) => acc + (p.profit < 0 ? Math.abs(p.profit) : 0), 0);
   let submittedCount = 0;
   let lastOutcome: Awaited<ReturnType<typeof submitDemoOrder>> | null = null;
@@ -1865,12 +1452,7 @@ async function runSingleTickwireCycle(
 
   const outcome = lastOutcome!;
   const basketTag = submittedCount > 1 ? ` [${submittedCount}x basket]` : "";
-  const aiSummary = aiReview?.mode === "HYBRID_AI" && aiReview.decision === "APPROVE"
-    ? ` RouterLab APPROVE ${aiReview.confidence ?? 0}/100 (${aiReview.returnedModel ?? "model"}): ${aiReview.reason}`
-    : aiReview?.mode === "AI_TEMPORARILY_UNAVAILABLE"
-      ? ` RouterLab temporarily unavailable (${aiReview.failureCategory || "unavailable"}); the local strategy and existing risk checks remained in control.`
-      : "";
-  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}${sizingNote}${aiSummary}`;
+  const summary = `${chosenSymbol}${basketTag} ${signal.reason} (1:${rewardMultiple} R:R, TP ${takeProfit}, SL ${stopLoss}) ${outcome.message}${sizingNote}`;
 
   await updateTickwireSession(
     pool,
@@ -1896,17 +1478,6 @@ async function runSingleTickwireCycle(
     undefined,
     env,
   );
-  if (aiReview) {
-    await recordTickwireEvent(
-      pool,
-      null,
-      "worker",
-      aiReview.mode === "HYBRID_AI" ? "ROUTERLAB_APPROVED" : "ROUTERLAB_FALLBACK",
-      aiSummary.trim() || `RouterLab mode: ${aiReview.mode}.`,
-      undefined,
-      env,
-    );
-  }
   await acquireOrRenewTickwireLease(pool, workerId, 120_000, summary, env).catch(() => {});
 
   return {
@@ -1926,8 +1497,8 @@ async function getHtfCandlesCached(
   symbol: string,
   fetcher: typeof fetch,
   nowMs: number,
-): Promise<Partial<Record<TopDownTf, TickwireCandle[]>>> {
-  const out: Partial<Record<TopDownTf, TickwireCandle[]>> = {};
+): Promise<Partial<Record<ContextTimeframe, TickwireCandle[]>>> {
+  const out: Partial<Record<ContextTimeframe, TickwireCandle[]>> = {};
   const tfs = ["30m", "1h", "4h", "1d", "1w"] as const;
   await Promise.all(tfs.map(async (tf) => {
     const key = `${env.TICKWIRE_ACCOUNT_ID ?? ""}:${symbol}:${tf}`;
@@ -1979,18 +1550,9 @@ async function streamedPrice(
   return fetched.ok ? { ...fetched, source: "REST" as const } : fetched;
 }
 
-function sessionsFromSwitches(switches: TradePolicy["switches"]): BabyPipsSessionId[] {
-  return (
-    [
-      ["SYDNEY", switches.sessionSydney],
-      ["TOKYO", switches.sessionTokyo],
-      ["LONDON", switches.sessionLondon],
-      ["NEW_YORK", switches.sessionNewYork],
-    ] as const
-  )
-    .filter(([, on]) => on)
-    .map(([id]) => id);
-}
+
+const AI_MIN_CALL_INTERVAL_MS = 15_000;
+const aiDecisionCache = new Map<string, { result: AiBrainCoordinatorResult; priceAtCall: number; calledAtMs: number; barTime: number }>();
 
 async function cancelAllPending(
   env: Record<string, string | undefined>,

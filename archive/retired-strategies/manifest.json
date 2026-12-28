@@ -51,6 +51,22 @@
       "bytes": 6049,
       "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
       "description": "Legacy Python pulse entry strategy helper"
+    },
+    {
+      "archivedFile": "SandboxEnginePanel.tsx",
+      "originalPath": "SandboxEnginePanel.tsx",
+      "sha256": "228e2918e97182eff0433a9a9ed310a4f5b083afdc9112e0297543f6a5c79955",
+      "bytes": 18154,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Archived retired UI/route wrapper \u2014 not compiled or imported by active runtime"
+    },
+    {
+      "archivedFile": "route-strategy-library.ts",
+      "originalPath": "artifacts/coyn-booster/src/routes/api/strategy-library.ts",
+      "sha256": "57574f8b5507daa9fd176799a7c54a43f935b2764cf3ab208182bac98887d306",
+      "bytes": 799,
+      "status": "RETIRED_ARCHIVED_NOT_FOR_EXECUTION",
+      "description": "Archived retired UI/route wrapper \u2014 not compiled or imported by active runtime"
     }
   ]
 }

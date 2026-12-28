@@ -7,9 +7,21 @@ export function SiteAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   async function refresh() {
-    try { const { data, error } = await supabase.auth.getUser(); setUser(error ? null : data.user); }
-    catch { setUser(null); }
-    finally { setLoading(false); }
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) {
+        // Transient network/server errors (e.g. token refresh on returning to tab) must not sign out a local session.
+        const { data: local } = await supabase.auth.getSession();
+        setUser((prev) => prev ?? local.session?.user ?? null);
+      } else {
+        setUser(data.user);
+      }
+    } catch {
+      const { data: local } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      setUser((prev) => prev ?? local.session?.user ?? null);
+    } finally {
+      setLoading(false);
+    }
   }
   useEffect(() => {
     let active = true;

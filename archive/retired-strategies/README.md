@@ -29,3 +29,9 @@ See [`manifest.json`](./manifest.json) for exact SHA-256 hashes, byte sizes, and
 ## Auto-Discovery Exclusion
 
 TypeScript (`tsconfig.json`), Vite (`vite.config.ts`), and automated tests treat `/archive/` as excluded historical storage. Do not add imports pointing into `archive/retired-strategies/`.
+
+Additional retired wrappers archived during full runtime disconnection (2026-12-27):
+
+- `SandboxEnginePanel.tsx` — retired synthetic simulator UI (unmounted and removed from active `src/`).
+- `route-strategy-library.ts` — retired `/api/strategy-library` route wrapper (removed from active routes).
+- Originals of `playbook-strategies.ts`, `regime-gatekeeper.ts`, `sandbox-engine.ts`, and `strategy-library.server.ts` were byte-identical to the SHA-256 verified copies above and have been deleted from active `src/lib` so active runtime can never import them.

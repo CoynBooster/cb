@@ -75,19 +75,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:image:type", content: "image/png" },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
-      { property: "og:image:alt", content: "Coyn Booster metallic accelerated coin logo" },
+      { property: "og:image:alt", content: "Coyn Booster blue logo and AI trading workspace" },
       { name: "twitter:title", content: "Coyn Booster" },
       { name: "twitter:description", content: "Your trading workspace." },
       { name: "twitter:image", content: "https://www.coynbooster.site/coyn-booster-social-v1.png" },
-      { name: "twitter:image:alt", content: "Coyn Booster metallic accelerated coin logo" },
+      { name: "twitter:image:alt", content: "Coyn Booster blue logo and AI trading workspace" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/coyn-booster-logo-blue.svg?v=cb3", type: "image/svg+xml" },
-      { rel: "icon", href: "/icon-192.png?v=cb2", type: "image/png" },
-      { rel: "shortcut icon", href: "/favicon-v2.ico?v=cb2" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon-v2.png?v=cb2" },
+      { rel: "icon", href: "/coyn-booster-logo-blue.svg?v=cb4", type: "image/svg+xml" },
+      { rel: "icon", href: "/icon-192.png?v=cb4", type: "image/png" },
+      { rel: "shortcut icon", href: "/favicon-v2.ico?v=cb4" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon-v2.png?v=cb4" },
       { rel: "manifest", href: "/site.webmanifest?v=cb2" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
@@ -538,7 +538,7 @@ function AppStatusGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  if (!status || pathname.startsWith("/cb-control-no-acces")) return <>{children}</>;
+  if (!status || pathname.startsWith("/cb-control-")) return <>{children}</>;
   if (status.maintenance_mode && status.allowed === false)
     return (
       <StatusPage

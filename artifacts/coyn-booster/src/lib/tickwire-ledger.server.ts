@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
-import type { BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
+import type { BabyPipsSessionId } from "./babypips-timezones";
 
 // Account-scoped, not one independent executor per administrator.
 // Additive only: no legacy journal, credential or user table is changed.
@@ -89,6 +89,8 @@ export type TickwireSessionRow = {
   killSwitchActive: boolean;
   unknownReconcileRequired: boolean;
   riskMode: "LOW_RISK" | "HIGH_RISK_BASKET";
+  /** Force local per-trade/basket risk caps on even when optional admin override is off. */
+  restrictRiskCaps?: boolean;
   symbol: string;
   watchlist: string[];
   pairLots?: Record<string, number>;
@@ -145,6 +147,7 @@ const initialSession = (): TickwireSessionRow => ({
   killSwitchActive: false,
   unknownReconcileRequired: false,
   riskMode: "LOW_RISK",
+  restrictRiskCaps: false,
   symbol: "XAUUSD",
   watchlist: [],
   pairLots: { XAUUSD: 0.01 },

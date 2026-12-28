@@ -4,7 +4,6 @@ import { AiModelSelector } from "./AiModelSelector";
 import { TradingAiStatus } from "./TradingAiStatus";
 import { AccountActions } from "./AccountActions";
 import { TickwireReadOnlyStatus } from "./TickwireReadOnlyStatus";
-import { TickwireDemoExecutionPanel } from "./TickwireDemoExecutionPanel";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CreditCard, Globe, LayoutDashboard, LifeBuoy, Menu, Settings, Users, X } from "lucide-react";
@@ -19,10 +18,10 @@ const tabs = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "members", label: "Users & Accounts", icon: Users },
   { id: "plans", label: "Subscriptions", icon: CreditCard },
-  { id: "robot", label: "The Bot & Policies", icon: Bot },
-  { id: "connection", label: "Connections & Monitor", icon: Settings },
-  { id: "website", label: "Website Config", icon: Globe },
-  { id: "ai", label: "AI status", icon: Activity },
+  { id: "robot", label: "Risk & Execution Settings", icon: Bot },
+  { id: "connection", label: "Broker Connection", icon: Settings },
+  { id: "website", label: "Website Settings", icon: Globe },
+  { id: "ai", label: "AI Models & API Keys", icon: Activity },
   { id: "support", label: "Support", icon: LifeBuoy },
 ] as const;
 type Overview = { members: number; supportTickets: number; openTickets: number; maintenance: boolean };
@@ -239,23 +238,23 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             ))}
           </div>
 
-          <section className="cw-panel border-t-2 border-t-red-600">
+          <section className="cw-panel border-t-2 border-t-sky-400">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2>The Coyn Booster Bot</h2>
                 <AdminHelpTip
                   title="The Coyn Booster Bot"
                   whatItDoes="Summarizes your single automated trading engine and links straight to its global policies."
-                  whatItControls="Execution profile, global spread/risk/order limits, bot safety switches, and demo execution controls."
-                  whenChanged="Changes saved under The Bot & Policies are applied by the worker on its next scan cycle."
+                  whatItControls="Global spread/risk/order limits and bot safety switches for the single AI demo engine."
+                  whenChanged="Changes saved under Risk & Execution Settings are applied by the worker on its next cycle."
                 />
               </div>
               <button type="button" className="cw-secondary" onClick={() => selectTab("robot")}>
-                Configure Bot &amp; Policies →
+                Open Risk Settings →
               </button>
             </div>
             <p className="cw-help">
-              Single bot configuration · Execution mode: <strong>{execMode === "hft_tick" ? "Fast Market" : "Standard Scalping"}</strong> · Max orders: <strong>{policy.orderLimitEnabled ? policy.maxOrders : "Risk-mode ceiling"}</strong> · Risk limit: <strong>{policy.riskLimitEnabled ? `${policy.riskLimitPercent}%` : "Hard cap only"}</strong>
+              Single AI-driven demo bot · Max orders: <strong>{policy.orderLimitEnabled ? policy.maxOrders : "Risk-mode ceiling"}</strong> · Risk limit: <strong>{policy.riskLimitEnabled ? `${policy.riskLimitPercent}%` : "Hard cap only"}</strong>
             </p>
           </section>
 
@@ -408,48 +407,20 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
           <section className="cw-panel space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h2>Robot Execution Mode</h2>
+              <h2>AI Execution &amp; Safety Policies</h2>
               <AdminHelpTip
-                title="Robot Execution Mode"
-                whatItDoes="Selects how the single Coyn Booster bot evaluates setups on closed 1-minute candles."
-                whatItControls="Standard Scalping vs Fast Market (adds a confirmed micro-breakout setup sent as a market order)."
-                whenChanged="Saves immediately to the database and applies on the worker's next scan cycle."
+                title="AI Execution & Safety Policies"
+                whatItDoes="Sets deterministic broker risk, spread, margin, and position-safety limits applied after AI Brain returns a validated decision."
+                whatItControls="Spread filter, order limit, risk limit, and non-AI position safety switches. Strategy entry rules are retired and not selectable here."
+                whenChanged="Only applies when you press Save Global Policies at the bottom of this panel."
               />
             </div>
-            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">Local-first · optional RouterLab review</span>
+            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300">AI Brain · Demo only · Schema-validated</span>
           </div>
-          <p className="cw-help">Both profiles keep the local multi-strategy engine and its risk checks. When enabled, RouterLab reviews only a locally qualified demo candidate; it cannot place orders or bypass the execution rules.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              disabled={execModeBusy}
-              onClick={() => void switchExecutionMode("standard_scalping")}
-              className={`rounded-xl border p-4 text-left transition ${execMode === "standard_scalping" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-white">Standard Scalping</strong>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "standard_scalping" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
-                  {execMode === "standard_scalping" ? "Selected" : "Select"}
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-zinc-300">Closed-candle deterministic engine on your demo account. Evaluates trend, momentum, spread, and protective SL/TP rules.</p>
-            </button>
-            <button
-              type="button"
-              disabled={execModeBusy}
-              onClick={() => void switchExecutionMode("hft_tick")}
-              className={`rounded-xl border p-4 text-left transition ${execMode === "hft_tick" ? "border-red-500 bg-red-950/35 shadow-[0_0_24px_rgba(220,38,38,0.22)]" : "border-white/15 bg-black/40 hover:border-white/30"}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-sm text-white">Fast Market Mode</strong>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${execMode === "hft_tick" ? "bg-red-600 text-white" : "bg-white/10 text-zinc-400"}`}>
-                  {execMode === "hft_tick" ? "Preference saved" : "Save preference"}
-                </span>
-              </div>
-              <p className="mt-2 text-xs text-zinc-300">Adds a confirmed micro-breakout setup and sends it as an immediate market order. Signals use closed 1-minute candles; the engine scans about every 10 seconds. This is not true tick-level HFT.</p>
-            </button>
+          <p className="cw-help">Entry direction comes from your configured AI Brain primary model (with optional reviewers). Legacy playbook, regime-gatekeeper, and M1 signal strategies are archived and never run. If AI is unavailable, the bot manages existing positions and opens nothing new.</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" className="cw-secondary" onClick={() => selectTab("ai")}>Configure AI models &amp; API key →</button>
           </div>
-          {execModeNote && <p role="status" className="cw-notice">{execModeNote}</p>}
 
           <div className="mt-6 space-y-4 border-t border-white/10 pt-5">
             <div>
@@ -502,7 +473,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     disabled={!policy.spreadFilterEnabled}
                     value={policy.switches.spreadMaxStopPercent}
                     onChange={(e) => setPolicy((p) => ({ ...p, switches: { ...p.switches, spreadMaxStopPercent: Math.max(5, Math.min(20, Number(e.target.value) || 12)) } }))}
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70 disabled:opacity-50"
                   />
                 </label>
                 <p className="text-[10px] text-zinc-400">
@@ -518,7 +489,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     disabled={!policy.spreadFilterEnabled || !policy.switches.spreadPointsCeiling}
                     value={policy.maxSpreadPoints}
                     onChange={(e) => setPolicy((p) => ({ ...p, maxSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70 disabled:opacity-50"
                   />
                 </label>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
@@ -531,7 +502,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     disabled={!policy.spreadFilterEnabled || !policy.switches.spreadPointsCeiling}
                     value={policy.maxCryptoSpreadPoints}
                     onChange={(e) => setPolicy((p) => ({ ...p, maxCryptoSpreadPoints: Math.max(1, Math.min(10000, Math.round(Number(e.target.value) || 1))) }))}
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70 disabled:opacity-50"
                   />
                 </label>
               </section>
@@ -569,7 +540,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     disabled={!policy.orderLimitEnabled}
                     value={policy.maxOrders}
                     onChange={(e) => setPolicy((p) => ({ ...p, maxOrders: Math.max(1, Math.min(200, Math.round(Number(e.target.value) || 1))) }))}
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70 disabled:opacity-50"
                   />
                 </label>
                 <p className="text-[10px] text-amber-200/80">Supports 1–200 open orders when Lot size &amp; safety restrictions is OFF (OFF = up to 200). Turn Lot size &amp; safety restrictions ON to enforce the 6-position ceiling. Mandatory Stop Loss and broker margin/volume rules always remain.</p>
@@ -608,7 +579,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     disabled={!policy.riskLimitEnabled}
                     value={policy.riskLimitPercent}
                     onChange={(e) => setPolicy((p) => ({ ...p, riskLimitPercent: Math.max(0.1, Math.min(2, Number(e.target.value) || 0.1)) }))}
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500 disabled:opacity-50"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70 disabled:opacity-50"
                   />
                 </label>
                 <p className="text-[10px] text-amber-200/80">OFF disables only this configurable budget. Hard per-trade and risk-mode basket limits, demo-only checks, broker rules, and Stop Loss remain enforced. Gaps or slippage can exceed thresholds.</p>
@@ -669,7 +640,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                         const value = Math.max(min, Math.min(max, Number(e.target.value) || min));
                         setPolicy((p) => ({ ...p, switches: { ...p.switches, [key]: key === "ordersPerSignal" ? Math.round(value) : value } }));
                       }}
-                      className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                      className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70"
                     />
                   </label>
                 ))}
@@ -700,7 +671,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   step="0.01"
                   value={policy.breakEvenTriggerUsd}
                   onChange={(e) => setPolicy((p) => ({ ...p, breakEvenTriggerUsd: Math.max(0.01, Math.min(1_000_000, Number(e.target.value) || 0.01)) }))}
-                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70"
                 />
                 <span className="font-normal text-zinc-500">Default: $1.00</span>
               </label>
@@ -713,7 +684,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                   step="0.01"
                   value={policy.breakEvenLockUsd}
                   onChange={(e) => setPolicy((p) => ({ ...p, breakEvenLockUsd: Math.max(0.01, Math.min(1_000_000, Number(e.target.value) || 0.01)) }))}
-                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                  className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70"
                 />
                 <span className="font-normal text-zinc-500">Default: $0.50</span>
               </label>
@@ -742,7 +713,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     onChange={(e) => setBasketSymbolDraft(e.target.value.toUpperCase())}
                     maxLength={32}
                     placeholder="XAUUSD"
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70"
                   />
                 </label>
                 <label className="grid gap-1 text-[10px] font-semibold text-zinc-300">
@@ -755,7 +726,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                     value={basketTargetDraft}
                     onChange={(e) => setBasketTargetDraft(e.target.value)}
                     placeholder="Example: 10.00"
-                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-red-500"
+                    className="h-9 rounded-lg border border-white/15 bg-black/80 px-2 text-xs text-white outline-none focus:border-sky-400/70"
                   />
                 </label>
                 <button
@@ -808,7 +779,7 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
                 step="0.01"
                 value={policy.highLotWarningThreshold}
                 onChange={(e) => setPolicy((p) => ({ ...p, highLotWarningThreshold: Number(e.target.value) || 0.05 }))}
-                className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-red-500"
+                className="h-10 rounded-xl border border-white/15 bg-black/80 px-3 text-xs text-white outline-none focus:border-sky-400/70"
               />
             </label>
             <div className="flex flex-wrap items-center gap-3">
@@ -827,43 +798,13 @@ export function ControlConsole({ preview = false }: { preview?: boolean }) {
             {policyNote && <p role="status" className="cw-notice">{policyNote}</p>}
           </div>
 
-          {/* Archived Legacy Strategy Telemetry */}
-          <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">Legacy Strategy Telemetry (Archived)</h3>
-                <AdminHelpTip
-                  title="Legacy Strategy Telemetry (Archived)"
-                  whatItDoes="Read-only historical counts from retired built-in playbook strategies preserved in /archive/retired-strategies/."
-                  whatItControls="Nothing. Retired strategies are disconnected from the new AI decision layer and must not be re-enabled blindly."
-                  whenChanged="Historical data only; new demo decisions use the configured AI model layer under AI status."
-                />
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                Historical counts only. Built-in playbook strategies are archived in <code className="text-zinc-200">/archive/retired-strategies/</code> and disconnected from new AI-driven demo decisions.
-              </p>
-            </div>
-            {strategyLeaders.length > 0 ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                {strategyLeaders.map((item, idx) => (
-                  <div key={item.name} className="flex items-center justify-between rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs">
-                    <span className="font-semibold text-zinc-100">
-                      #{idx + 1} · {item.name}
-                    </span>
-                    <span className="rounded-full bg-zinc-700/40 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-300">
-                      {item.count} historical
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-zinc-500">
-                No historical legacy strategy triggers recorded.
-              </p>
-            )}
+          {/* Execution safety boundary summary (backend safety checks remain active; no kill-switch UI) */}
+          <div className="mt-6 rounded-xl border border-sky-400/20 bg-sky-500/[0.05] p-4 text-xs text-slate-300">
+            <strong className="block text-white">Safety controls stay on the backend</strong>
+            <p className="mt-1 leading-5">Demo-only identity checks, hard stop loss, margin/volume validation, duplicate-order protection and safety pause locks remain enforced by the execution engine. Day-to-day Stop Bot and Reconcile controls live on the Client Dashboard.</p>
+            <Link to="/home" className="mt-3 inline-flex cw-secondary">Open Client Dashboard to manage bot →</Link>
           </div>
         </section>
-        <TickwireDemoExecutionPanel preview={preview} />
         </div>}
         <footer className="cw-footer"><span>CB Control · Private administration</span><Link to="/">Home</Link></footer>
       </main>

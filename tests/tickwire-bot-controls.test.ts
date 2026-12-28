@@ -5,7 +5,8 @@ import { DEFAULT_TRADE_POLICY } from "../artifacts/coyn-booster/src/lib/executio
 import { brokerLotProblem } from "../artifacts/coyn-booster/src/lib/normalize-broker-lot";
 import { summarizeClosedDeals } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
 import { resetTickwireStats } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
-import { buildMarketEntryOrder, runTickwireWorkerCycle, trendAlignmentBlockReason } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
+import { buildMarketEntryOrder, runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
+import { computeTrendBias } from "../artifacts/coyn-booster/src/lib/market-indicators";
 
 const env = {
   TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
@@ -269,23 +270,21 @@ test("worker locks the session after an unknown break-even modification outcome"
   assert.ok(db.events.includes("USD_BREAK_EVEN_UNKNOWN"));
 });
 
-test("trend alignment requires fresh M15 direction and agreeing M5/M1 confirmation", () => {
-  const nowMs = Date.UTC(2026, 11, 24, 10);
-  const nowSec = Math.floor(nowMs / 1000);
-  const rising = (count: number, interval: number, lastAt: number) => Array.from({ length: count }, (_, index) => {
-    const open = 100 + index;
-    return { time: lastAt - (count - index - 1) * interval, open, high: open + 1, low: open - 0.2, close: open + 0.8 };
+test("pure market indicators label trend context without authorizing orders and worker never imports retired strategies", async () => {
+  const nowSec = Math.floor(Date.UTC(2026, 11, 24, 10) / 1000);
+  const rising = Array.from({ length: 40 }, (_, index) => {
+    const open = 100 + index * 2;
+    return { time: nowSec - (40 - index) * 900, open, high: open + 3, low: open - 1, close: open + 2.5 };
   });
-  const m1 = rising(50, 60, nowSec - 60);
-  const m5 = rising(50, 300, nowSec - 300);
-  const m15 = rising(40, 900, nowSec - 900);
-  const buy = { side: "BUY" as const, setupType: "SR_RETEST" as const, score: 90, reason: "test" };
-  const sell = { ...buy, side: "SELL" as const };
-  assert.equal(trendAlignmentBlockReason(buy, m1, m5, m15, nowMs), null);
-  assert.match(trendAlignmentBlockReason(sell, m1, m5, m15, nowMs) || "", /opposes the M15/);
-  assert.match(trendAlignmentBlockReason(buy, m1, m5, rising(40, 900, nowSec - 5000), nowMs) || "", /stale/);
-  const flat = m15.map((c) => ({ ...c, open: 100, high: 101, low: 99, close: 100 }));
-  assert.match(trendAlignmentBlockReason(buy, m1, m5, flat, nowMs) || "", /unclear/);
+  const falling = rising.map((c) => ({ ...c, open: 200 - (c.open - 100), high: 203 - (c.open - 100), low: 199 - (c.open - 100), close: 199.5 - (c.open - 100) }));
+  assert.equal(computeTrendBias(rising), "BULLISH");
+  assert.equal(computeTrendBias(falling), "BEARISH");
+  const { readFileSync } = await import("node:fs");
+  const workerSrc = readFileSync(new URL("../artifacts/coyn-booster/src/lib/tickwire-worker.server.ts", import.meta.url), "utf8");
+  assert.ok(workerSrc.includes("runAiBrainDecision"));
+  assert.ok(!workerSrc.includes("playbook-strategies"));
+  assert.ok(!workerSrc.includes("regime-gatekeeper"));
+  assert.ok(!workerSrc.includes("evaluatePlaybookCouncil"));
 });
 
 test("closed-trade summary ignores deposits and still-open positions", () => {

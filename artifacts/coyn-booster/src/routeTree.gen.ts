@@ -49,7 +49,6 @@ import { Route as ApiRetentionRouteImport } from './routes/api/retention'
 import { Route as ApiReviewsRouteImport } from './routes/api/reviews'
 import { Route as ApiSignalsRouteImport } from './routes/api/signals'
 import { Route as ApiStrategiesRouteImport } from './routes/api/strategies'
-import { Route as ApiStrategyLibraryRouteImport } from './routes/api/strategy-library'
 import { Route as ApiSupportRouteImport } from './routes/api/support'
 import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as ApiTestimonialReactionsRouteImport } from './routes/api/testimonial-reactions'
@@ -267,11 +266,6 @@ const ApiStrategiesRoute = ApiStrategiesRouteImport.update({
   path: '/api/strategies',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiStrategyLibraryRoute = ApiStrategyLibraryRouteImport.update({
-  id: '/api/strategy-library',
-  path: '/api/strategy-library',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiSupportRoute = ApiSupportRouteImport.update({
   id: '/api/support',
   path: '/api/support',
@@ -393,7 +387,6 @@ export interface FileRoutesByFullPath {
   '/api/reviews': typeof ApiReviewsRoute
   '/api/signals': typeof ApiSignalsRoute
   '/api/strategies': typeof ApiStrategiesRoute
-  '/api/strategy-library': typeof ApiStrategyLibraryRoute
   '/api/support': typeof ApiSupportRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
@@ -449,7 +442,6 @@ export interface FileRoutesByTo {
   '/api/reviews': typeof ApiReviewsRoute
   '/api/signals': typeof ApiSignalsRoute
   '/api/strategies': typeof ApiStrategiesRoute
-  '/api/strategy-library': typeof ApiStrategyLibraryRoute
   '/api/support': typeof ApiSupportRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
@@ -509,7 +501,6 @@ export interface FileRoutesById {
   '/api/reviews': typeof ApiReviewsRoute
   '/api/signals': typeof ApiSignalsRoute
   '/api/strategies': typeof ApiStrategiesRoute
-  '/api/strategy-library': typeof ApiStrategyLibraryRoute
   '/api/support': typeof ApiSupportRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/api/testimonial-reactions': typeof ApiTestimonialReactionsRoute
@@ -569,7 +560,6 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/api/signals'
     | '/api/strategies'
-    | '/api/strategy-library'
     | '/api/support'
     | '/api/telegram'
     | '/api/testimonial-reactions'
@@ -625,7 +615,6 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/api/signals'
     | '/api/strategies'
-    | '/api/strategy-library'
     | '/api/support'
     | '/api/telegram'
     | '/api/testimonial-reactions'
@@ -684,7 +673,6 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/api/signals'
     | '/api/strategies'
-    | '/api/strategy-library'
     | '/api/support'
     | '/api/telegram'
     | '/api/testimonial-reactions'
@@ -739,7 +727,6 @@ export interface RootRouteChildren {
   ApiReviewsRoute: typeof ApiReviewsRoute
   ApiSignalsRoute: typeof ApiSignalsRoute
   ApiStrategiesRoute: typeof ApiStrategiesRoute
-  ApiStrategyLibraryRoute: typeof ApiStrategyLibraryRoute
   ApiSupportRoute: typeof ApiSupportRoute
   ApiTelegramRoute: typeof ApiTelegramRoute
   ApiTestimonialReactionsRoute: typeof ApiTestimonialReactionsRoute
@@ -1036,13 +1023,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStrategiesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/strategy-library': {
-      id: '/api/strategy-library'
-      path: '/api/strategy-library'
-      fullPath: '/api/strategy-library'
-      preLoaderRoute: typeof ApiStrategyLibraryRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/support': {
       id: '/api/support'
       path: '/api/support'
@@ -1239,7 +1219,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReviewsRoute: ApiReviewsRoute,
   ApiSignalsRoute: ApiSignalsRoute,
   ApiStrategiesRoute: ApiStrategiesRoute,
-  ApiStrategyLibraryRoute: ApiStrategyLibraryRoute,
   ApiSupportRoute: ApiSupportRoute,
   ApiTelegramRoute: ApiTelegramRoute,
   ApiTestimonialReactionsRoute: ApiTestimonialReactionsRoute,

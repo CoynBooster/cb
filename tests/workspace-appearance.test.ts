@@ -6,12 +6,12 @@ const read=(name:string)=>readFileSync(new URL('../'+name,import.meta.url),'utf8
 const ui='artifacts/coyn-booster/src/components/cb/';
 test('appearance defaults use Ocean Blue and reject arbitrary stored class names',()=>{
  for(const v of [null,undefined,'red','evil-theme','<script>',{}])assert.equal(normalizeWorkspaceTheme(v),'blue');
- assert.equal(normalizeWorkspaceTheme('brand'),'brand');
+ assert.equal(normalizeWorkspaceTheme('brand'),'blue');
  assert.equal(readWorkspaceTheme({getItem:()=>null}),'blue');
 });
-test('theme preference persists only a nonsecret enum and can switch between blue and crimson',()=>{
+test('theme preference persists only nonsecret blue brand theme and migrates legacy crimson choice',()=>{
  const values=new Map<string,string>();const storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);}};
- assert.equal(saveWorkspaceTheme(storage,'brand'),true);assert.equal(values.get(WORKSPACE_THEME_KEY),'brand');assert.equal(readWorkspaceTheme(storage),'brand');
+ assert.equal(saveWorkspaceTheme(storage,'brand'),true);assert.equal(values.get(WORKSPACE_THEME_KEY),'blue');assert.equal(readWorkspaceTheme(storage),'blue');
  saveWorkspaceTheme(storage,'blue');assert.equal(readWorkspaceTheme(storage),'blue');assert.equal(values.size,1);
 });
 test('private browsing storage denial does not break dashboard theme',()=>{
@@ -38,7 +38,9 @@ test('blue theme does not override red danger/loss or green running indicators',
 test('admin no longer mounts obsolete Windows setup or simulator; providers and source remain preserved',()=>{
  const s=read(ui+'ControlConsole.tsx');
  for(const old of ['<VpsConnection','<AdminWorkerTools','<AdminMonitorSetup','<SandboxEnginePanel','<MonitorOverview'])assert.ok(!s.includes(old),old);
- for(const keep of ['<TickwireReadOnlyStatus','<TickwireDemoExecutionPanel','<OwnerManagement','<TradingAiStatus'])assert.ok(s.includes(keep),keep);
+ for(const keep of ['<TickwireReadOnlyStatus','<OwnerManagement','<TradingAiStatus'])assert.ok(s.includes(keep),keep);
+ assert.ok(!s.includes('<TickwireDemoExecutionPanel'),'kill-switch worker panel hidden from admin UI');
+ const hook=read('artifacts/coyn-booster/src/lib/scalper-engine/pre-trade-hook.ts');assert.ok(hook.includes('input.killSwitchActive'),'backend kill-switch safety check preserved in pre-trade hook');
  assert.ok(read(ui+'AdminWorkerTools.tsx').includes('/api/cb/owner/vps/reconcile'));
 });
 test('AI model cards display loaded exact IDs without invented prices, purchases or fake selectors',()=>{

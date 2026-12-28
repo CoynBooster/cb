@@ -7,8 +7,8 @@
   {
     "removed": ".migration-backup/public/apple-touch-icon.png",
     "authoritative": "artifacts/coyn-booster/public/apple-touch-icon.png",
-    "sha256": "9f621d964b1ba4dcd50fbd1a00d18231712799bce7788c13a23dd373667e56d3",
-    "authoritativeSha256": "b4c09f124d24255fc111c635743452d0dfbf935cded5b74170ee7cc5b311b5fd",
+    "sha256": "b17a3dbd64424dc38e639c7d89a552b8f4120d6a146c9a652712e15010886ace",
+    "authoritativeSha256": "8db6e416b69c407d3b2c204951f6449d5c6ccc7de40679b5613ec1ed9a66d58b",
     "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
@@ -26,8 +26,8 @@
   {
     "removed": ".migration-backup/public/favicon.ico",
     "authoritative": "artifacts/coyn-booster/public/favicon.ico",
-    "sha256": "f0f3a20e2387bfb4c053ed6f28eb9772bcd44660a83a3443d52b8188159a41aa",
-    "authoritativeSha256": "d5c6d01023b5e86ebe2c0732c8ef44ac95586a7ce04ec67ff99b2d23c5424cee",
+    "sha256": "61f8c31cae67822f6b586e58cf08aaa42c369205d674c2c52950cefa35a52086",
+    "authoritativeSha256": "613f5265e60fac918ad7b40dcb639d6ab16c5e81d79bcf8851cea1bb31e1e5da",
     "authoritativeUpdate": "Reviewed social-branding/current-domain correction; original sha256 retained for archived copy."
   },
   {
@@ -562,8 +562,8 @@
   {
     "removed": ".migration-backup/src/lib/scan-engine.server.ts",
     "authoritative": "artifacts/coyn-booster/src/lib/scan-engine.server.ts",
-    "sha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4",
-    "authoritativeSha256": "15dd4bf47da21cb7cf5da2a5e92860e51e9d48e4789a62c82f51c2bc1797c13f",
+    "sha256": "de0f4990c0b332b3177fc22c37886a17cf05c26229863f5699d7dc985e4ca983",
+    "authoritativeSha256": "de0f4990c0b332b3177fc22c37886a17cf05c26229863f5699d7dc985e4ca983",
     "previousAuthoritativeSha256": "29bf56fc2ebd2a78610da17bf163198f17a2c01d579f43ec1c780f1fa44bded4",
     "authoritativeReviewedAtCommit": "6583da0c8d35376973f6a343afb020cd30fbd1a6"
   },
@@ -574,7 +574,7 @@
   },
   {
     "removed": ".migration-backup/src/lib/strategy-library.server.ts",
-    "authoritative": "artifacts/coyn-booster/src/lib/strategy-library.server.ts",
+    "authoritative": "archive/retired-strategies/strategy-library.server.ts",
     "sha256": "05382dc68b8a40fdcfed9b1587f588d915963a755c7e6a1873cefc99fd123bf5"
   },
   {
@@ -618,8 +618,8 @@
   {
     "removed": ".migration-backup/src/routes/_authenticated/cb-control-no-acces.tsx",
     "authoritative": "artifacts/coyn-booster/src/routes/_authenticated/cb-control-no-acces.tsx",
-    "sha256": "97d4cfb0a4603c670f76512129816da6277f8200271a0c4fef2fb1b1d7ab6b83",
-    "authoritativeSha256": "6cfad6a84cf9b742bb8112c37a8d73a6ea15b1e1bf7a6fe06f1d381ce95ec567"
+    "sha256": "ce8a255130094423d7e85406bff0206604f3f65c78bdf76b5dd0b5414c2f0dc0",
+    "authoritativeSha256": "ce8a255130094423d7e85406bff0206604f3f65c78bdf76b5dd0b5414c2f0dc0"
   },
   {
     "removed": ".migration-backup/src/routes/_authenticated/history.tsx",
@@ -734,7 +734,7 @@
   },
   {
     "removed": ".migration-backup/src/routes/api/strategy-library.ts",
-    "authoritative": "artifacts/coyn-booster/src/routes/api/strategy-library.ts",
+    "authoritative": "archive/retired-strategies/route-strategy-library.ts",
     "sha256": "57574f8b5507daa9fd176799a7c54a43f935b2764cf3ab208182bac98887d306"
   },
   {

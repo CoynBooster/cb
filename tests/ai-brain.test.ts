@@ -113,55 +113,36 @@ test("allowlisted models exclude unverified Gemini Hydrogen Super and fake TeraF
   assert.equal(maskSecretHint(""), "Not configured");
 });
 
-test("Weltrade FX Vol / FlipX symbol policy blocks SFX Vol, PainX, GainX, Crash, Boom, SwitchX", () => {
-  assert.equal(evaluateSymbolPolicy("FX Vol 20").allowedForAiTest, true);
-  assert.equal(evaluateSymbolPolicy("FlipX 1").allowedForAiTest, true);
-  assert.equal(evaluateSymbolPolicy("FlipX 2").allowedForAiTest, true);
-  for (const bad of ["SFX Vol 20", "PainX 400", "GainX 800", "SwitchX 600", "Crash 1000 Index", "Boom 500 Index", "Spike 10"]) {
-    const res = evaluateSymbolPolicy(bad);
-    assert.equal(res.allowedForAiTest, false, bad);
-    assert.equal(res.family, "REJECTED", bad);
+test("symbol policy supports any broker-verified symbol while pre-order validation still requires exact broker match and demo mode", () => {
+  for (const sym of ["FX Vol 20", "FlipX 1", "FlipX 2", "BTCUSD", "XAUUSDm"]) {
+    assert.equal(evaluateSymbolPolicy(sym).allowedForAiTest, true, sym);
   }
-  const validDemo = validateBrokerSymbolForAiDemo({
+  assert.match(evaluateSymbolPolicy("FX Vol 20").slippageWarning, /guaranteed maximum loss/i);
+  const base = {
     requestedSymbol: "FX Vol 20",
-    brokerSymbols: ["FX Vol 20", "FlipX 1"],
+    brokerSymbols: ["FX Vol 20", "SFX Vol 20"],
     tradeable: true,
     demoMode: true,
-    expectedServer: "Weltrade-Synthetics-Demo",
-    connectedServer: "Weltrade-Synthetics-Demo",
-    quoteTimeMs: NOW,
+    expectedServer: "Weltrade-Demo",
+    connectedServer: "Weltrade-Demo",
+    quoteTimeMs: NOW - 1000,
     nowMs: NOW,
-    spreadPoints: 15,
-    maxSpreadPoints: 50,
-    volume: 0.02,
-    volumeMin: 0.01,
-    volumeMax: 10,
-    volumeStep: 0.01,
-    freeMargin: 100,
-    requiredMargin: 10,
-  });
-  assert.equal(validDemo.ok, true);
-  assert.match(validDemo.slippageWarning, /Never treat a stop-loss as a guaranteed maximum loss/i);
-
-  const nonDemo = validateBrokerSymbolForAiDemo({
-    requestedSymbol: "FX Vol 20",
-    brokerSymbols: ["FX Vol 20"],
-    tradeable: true,
-    demoMode: false,
-    expectedServer: "Weltrade-Live",
-    connectedServer: "Weltrade-Live",
-    quoteTimeMs: NOW,
-    nowMs: NOW,
-    spreadPoints: 15,
-    maxSpreadPoints: 50,
+    maxQuoteAgeMs: 10_000,
+    spreadPoints: 20,
+    maxSpreadPoints: 100,
     volume: 0.01,
     volumeMin: 0.01,
     volumeMax: 10,
     volumeStep: 0.01,
-    freeMargin: 100,
-    requiredMargin: 10,
-  });
-  assert.equal(nonDemo.ok, false);
+    freeMargin: 500,
+    requiredMargin: 20,
+  };
+  assert.equal(validateBrokerSymbolForAiDemo(base).ok, true);
+  const notExact = validateBrokerSymbolForAiDemo({ ...base, requestedSymbol: "fx vol 20" });
+  assert.equal(notExact.ok, false);
+  assert.equal(notExact.exactBrokerSymbol, null);
+  assert.equal(validateBrokerSymbolForAiDemo({ ...base, demoMode: false }).ok, false);
+  assert.equal(validateBrokerSymbolForAiDemo({ ...base, connectedServer: "Other-Server" }).ok, false);
 });
 
 test("AI brain coordinator validates strict schema, enforces spend caps, never uses majority vote blindly, and fails closed to WAIT", async () => {

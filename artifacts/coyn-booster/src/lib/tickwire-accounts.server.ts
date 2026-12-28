@@ -241,6 +241,11 @@ export async function selectAccount(
   const item = (await listRaw(env, fetcher)).find((entry) => String(entry._id ?? entry.id) === id);
   if (!item) throw new AccountError("That account is not in your Tickwire list.", 404);
   if (!item.login || !item.server) throw new AccountError("Tickwire has no login and server for that account yet.");
+  // Fail closed on demo-only account identity BEFORE switching the active bot account.
+  const info = await call(env, "read", `${accountPath(id)}/account-information`, fetcher);
+  if (!ok(info.status) || !info.body || info.body.platform !== "mt5" || info.body.type !== "ACCOUNT_TRADE_MODE_DEMO") {
+    throw new AccountError("Demo accounts only. Real-money MT5 accounts or unverified account types cannot be selected for the bot.", 403);
+  }
   const current = await resolveTickwireEnv(pool, env);
   if (current.TICKWIRE_ACCOUNT_ID !== id) await assertSafeToLeave(pool, current, confirmOpenPositions, fetcher);
   const next = {

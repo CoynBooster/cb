@@ -89,7 +89,7 @@ export function SiteAuthForm({ mode: initialMode, embedded = false }: { mode: "s
       </div>
     )}
     <section className="w-full rounded-3xl border border-sky-400/20 bg-[#071324]/90 p-6 shadow-[0_24px_80px_-32px_rgba(14,165,233,0.42)] backdrop-blur-xl sm:p-7">
-      {embedded && (
+      {(
         <div role="tablist" aria-label="Account access" className="mb-5 grid grid-cols-2 rounded-full border border-sky-400/15 bg-[#040b15] p-1">
           <button
             type="button"

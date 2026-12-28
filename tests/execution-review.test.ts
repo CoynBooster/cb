@@ -49,7 +49,7 @@ test('member errors explain state without exposing internal ledger terms or raw 
 test('Start preflights all unresolved intents and status exposes review only behind owner boundary',async()=>{
  const {readFileSync}=await import('node:fs');
  const source=readFileSync(new URL('../artifacts/coyn-booster/src/lib/site-api.server.ts',import.meta.url),'utf8');
- const start=source.slice(source.indexOf('if (path === "/api/cb/owner/tickwire-engine/start"'),source.indexOf('if (path === "/api/cb/owner/tickwire-engine/start"')+2500);
+ const start=source.slice(source.indexOf('export async function startTickwireDemoEngine'),source.indexOf('export async function stopTickwireDemoEngine'));
  assert.match(start,/listUnresolvedTickwireIntents\(database\(\), twEnv\)/);assert.match(start,/EXECUTION_REVIEW_REQUIRED/);
  assert.ok(source.indexOf('if (!siteOwner)')<source.indexOf('const [lease, intents'));
  assert.match(source,/reconciled.positions.length, twEnv, reconciled.pendingOrderCount/);

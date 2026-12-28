@@ -130,6 +130,7 @@ function provider(positions: unknown[] = []) {
     const url = String(input);
     calls.push({ method: init?.method || "GET", url, body: init?.body as string });
     if (init?.method === "POST") return Response.json({ id: "accC", state: "DEPLOYING" }, { status: 201 });
+    if (url.endsWith("/account-information")) return Response.json({ platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: url.includes("accB") ? "222222" : "111111", server: "Exness-MT5Trial10", broker: "Exness" });
     if (url.endsWith("/positions")) return Response.json(positions);
     if (url.endsWith("/orders")) return Response.json([]);
     return Response.json([
@@ -179,4 +180,15 @@ test("webhook address is only offered for a real https site", () => {
   assert.equal(publicWebhookUrl({ APP_URL: "https://cb-3gcb.onrender.com/" }), "https://cb-3gcb.onrender.com/api/tickwire-webhook");
   assert.equal(publicWebhookUrl({ APP_URL: "https://x.replit.dev" }), null);
   assert.equal(publicWebhookUrl({ APP_URL: "http://example.com" }), null);
+});
+
+test("selectAccount blocks real-money or non-demo accounts even with valid login and server", async () => {
+  const pool = fakePool({});
+  const base = provider();
+  const realFetcher: typeof fetch = async (input, init) => {
+    const u = String(input);
+    if (u.endsWith("/account-information")) return Response.json({ platform: "mt5", type: "ACCOUNT_TRADE_MODE_REAL", login: "222222", server: "Exness-MT5Real9", broker: "Exness" });
+    return base.fetcher(input, init);
+  };
+  await assert.rejects(selectAccount(pool, env, "accB", true, realFetcher), /Demo accounts only/);
 });
