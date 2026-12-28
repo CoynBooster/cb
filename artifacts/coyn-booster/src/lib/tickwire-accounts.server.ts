@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   getTickwireSession,
   recordTickwireEvent,
+  tickwireAccountRef,
   TICKWIRE_LEDGER_DDL,
   updateTickwireSession,
 } from "./tickwire-ledger.server";
@@ -237,7 +238,7 @@ async function assertSafeToLeave(pool: pg.Pool, env: Env, confirmOpenPositions: 
   throw new AccountError(
     `${what} Nothing will be closed. They stay with your broker, the bot stops managing them (no trailing stop or target), and pending orders can still fill.`,
     409,
-    { needsConfirmation: true },
+    { needsConfirmation: true, previousAccountRef: tickwireAccountRef(env) },
   );
 }
 
@@ -247,6 +248,7 @@ export async function selectAccount(
   id: string,
   confirmOpenPositions = false,
   fetcher: typeof fetch = fetch,
+  expectedPreviousAccountRef?: string,
 ) {
   const item = (await listRaw(env, fetcher)).find((entry) => String(entry._id ?? entry.id) === id);
   if (!item) throw new AccountError("That account is not in your Tickwire list.", 404);
@@ -257,6 +259,9 @@ export async function selectAccount(
     throw new AccountError("Demo accounts only. Real-money MT5 accounts or unverified account types cannot be selected for the bot.", 403);
   }
   const current = await resolveTickwireEnv(pool, env);
+  if (expectedPreviousAccountRef && tickwireAccountRef(current) !== expectedPreviousAccountRef) {
+    throw new AccountError("The account binding changed. Review the accounts and try again.");
+  }
   if (current.TICKWIRE_ACCOUNT_ID !== id) await assertSafeToLeave(pool, current, confirmOpenPositions, fetcher);
   const next = {
     ...env,
@@ -275,6 +280,30 @@ export async function selectAccount(
     [id, String(item.login), String(item.server)],
   );
   return next;
+}
+
+export async function synchronizeConfiguredAccount(
+  pool: pg.Pool,
+  env: Env,
+  confirmation: { previousAccountRef: string; configuredAccountId: string } | null = null,
+  fetcher: typeof fetch = fetch,
+) {
+  const configuredAccountId = env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+  if (!configuredAccountId) throw new AccountError("TICKWIRE_ACCOUNT_ID is not configured on the server.", 503);
+  if (confirmation) {
+    const current = await resolveTickwireEnv(pool, env);
+    if (confirmation.configuredAccountId !== configuredAccountId || confirmation.previousAccountRef !== tickwireAccountRef(current)) {
+      throw new AccountError("The account binding changed. Review the accounts and try again.");
+    }
+  }
+  try {
+    return await selectAccount(pool, env, configuredAccountId, confirmation !== null, fetcher, confirmation?.previousAccountRef);
+  } catch (error) {
+    if (error instanceof AccountError && error.details.needsConfirmation === true) {
+      throw new AccountError(error.message, error.status, { ...error.details, configuredAccountId });
+    }
+    throw error;
+  }
 }
 
 /** "Disconnect" stops the hosted terminal (undeploy). It never closes trades or deletes the account. */

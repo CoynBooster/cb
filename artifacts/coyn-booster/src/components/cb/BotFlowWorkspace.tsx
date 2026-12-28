@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
@@ -101,6 +101,17 @@ function ModelChip({ id, label }: { id: string; label: string }) {
   );
 }
 
+class BrokerActionError extends Error {
+  constructor(
+    message: string,
+    readonly needsConfirmation: boolean,
+    readonly previousAccountRef?: string,
+    readonly configuredAccountId?: string,
+  ) {
+    super(message);
+  }
+}
+
 export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () => void; previewState?: WorkspaceStateDto }) {
   const { user } = useSiteAuth();
   const [state, setState] = useState<WorkspaceStateDto | null>(previewState ?? null);
@@ -151,9 +162,6 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
   const [acceptSteps, setAcceptSteps] = useState<string[]>([]);
   const [reconcileBusy, setReconcileBusy] = useState(false);
 
-  const stateRef = useRef<WorkspaceStateDto | null>(null);
-  stateRef.current = state;
-
   const syncModelDraftFromServer = useCallback((next: WorkspaceStateDto) => {
     setDraftPrimary(next.models.primaryModelId);
     setDraftReviewers(next.models.reviewerModelIds);
@@ -166,7 +174,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       setLoadError(null);
       if (initial) syncModelDraftFromServer(previewState);
       setLoading(false);
-      return;
+      return previewState;
     }
     try {
       const res = await memberFetch("/api/cb/workspace/state", { cache: "no-store" });
@@ -176,8 +184,10 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       setLoadError(null);
       if (initial) { syncModelDraftFromServer(data); setStickyStep(data.step); }
       else if (adoptStep) setStickyStep(data.step);
+      return data;
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Workspace status unavailable.");
+      return null;
     } finally {
       if (initial) setLoading(false);
     }
@@ -263,8 +273,16 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string; accountId?: string };
-    if (!res.ok || !data.ok) throw new Error(data.error || "Broker action was not confirmed.");
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean; error?: string; message?: string; accountId?: string;
+      needsConfirmation?: boolean; previousAccountRef?: string; configuredAccountId?: string;
+    };
+    if (!res.ok || !data.ok) throw new BrokerActionError(
+      data.error || "Broker action was not confirmed.",
+      data.needsConfirmation === true,
+      data.previousAccountRef,
+      data.configuredAccountId,
+    );
     return data;
   }
 
@@ -276,7 +294,19 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
     setBrokerBusy(true);
     setNotice(null);
     try {
-      const data = await brokerAction({ action: "syncEnvironmentAccount" });
+      let data;
+      try {
+        data = await brokerAction({ action: "syncEnvironmentAccount" });
+      } catch (err) {
+        if (!(err instanceof BrokerActionError) || !err.needsConfirmation || !err.previousAccountRef || !err.configuredAccountId) throw err;
+        if (!window.confirm(`${err.message}\n\nHave you reviewed the old account in MT5 and want to switch anyway?`)) return;
+        data = await brokerAction({
+          action: "syncEnvironmentAccount",
+          confirmOpenPositions: true,
+          previousAccountRef: err.previousAccountRef,
+          configuredAccountId: err.configuredAccountId,
+        });
+      }
       setNotice(data.message || "The Tickwire account binding was synchronized.");
       await loadState(false, true);
     } catch (err) {
@@ -286,35 +316,60 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
     }
   }
 
+  async function waitForBrokerConnection(accountId?: string) {
+    setBrokerWaiting(true);
+    try {
+      const deadline = Date.now() + 90_000;
+      while (Date.now() < deadline) {
+        const latest = await loadState(false);
+        if (latest?.brokerConnected && !latest.accountBindingConflict && (!accountId || latest.account?.accountId === accountId)) {
+          setStickyStep(latest.step);
+          setSymbolInput("");
+          setVerifyResult(null);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+      }
+      setNotice("Broker terminal did not confirm a connection within 90 seconds. Check its status in Tickwire and retry.");
+    } finally {
+      setBrokerWaiting(false);
+    }
+  }
+
+  async function selectExistingAccount(account: WorkspaceStateDto["accounts"][number]) {
+    if (previewState) { setNotice("Layout preview only — no account binding is changed."); return; }
+    if (state?.accountBindingConflict && account.accountId === state.accountBindingConflict.configuredAccountId) {
+      await syncEnvironmentAccount();
+      return;
+    }
+    setBrokerBusy(true);
+    setNotice(null);
+    try {
+      await brokerAction({ action: account.connectionStatus === "CONNECTED" ? "select" : "connect", accountId: account.accountId });
+      await waitForBrokerConnection(account.accountId);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Account selection failed.");
+    } finally {
+      setBrokerBusy(false);
+    }
+  }
+
   async function connectBroker(event: React.FormEvent) {
     if (previewState) { setNotice("Layout preview only — no broker, AI provider or order action is called."); return; }
     event.preventDefault();
+    const existing = state?.accounts.find((account) => account.login === loginInput.trim() && account.server === serverInput.trim());
+    if (existing) {
+      setPasswordInput("");
+      await selectExistingAccount(existing);
+      return;
+    }
     setBrokerBusy(true);
     setBrokerWaiting(false);
     setNotice(null);
     try {
-      await brokerAction({ action: "addAndConnect", login: loginInput.trim(), password: passwordInput, server: serverInput.trim() });
+      const data = await brokerAction({ action: "addAndConnect", login: loginInput.trim(), password: passwordInput, server: serverInput.trim() });
       setPasswordInput("");
-      setBrokerWaiting(true);
-      // Poll real broker connection status up to 90s; never claim connected early.
-      const deadline = Date.now() + 90_000;
-      let connected = false;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 3_000));
-        await loadState(false);
-        const latest = stateRef.current;
-        if (latest?.brokerConnected) { connected = true; break; }
-        const selected = latest?.accounts.find((a) => a.selected);
-        if (selected && selected.connectionStatus === "DISCONNECTED") break;
-      }
-      setBrokerWaiting(false);
-      if (!connected) {
-        setNotice("Broker terminal is still connecting or did not confirm within 90 seconds. Check the exact MT5 server and password, then retry.");
-      } else {
-        setStickyStep("symbol");
-        setSymbolInput("");
-        setVerifyResult(null);
-      }
+      await waitForBrokerConnection(data.accountId);
     } catch (err) {
       setBrokerWaiting(false);
       setNotice(err instanceof Error ? err.message : "Broker connection failed.");
@@ -858,19 +913,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                               <button
                                 type="button"
                                 disabled={brokerBusy}
-                                onClick={async () => {
-                                  setBrokerBusy(true);
-                                  setNotice(null);
-                                  try {
-                                    await brokerAction({ action: "connect", accountId: a.accountId });
-                                    setBrokerWaiting(true);
-                                    await new Promise((r) => setTimeout(r, 2500));
-                                    setBrokerWaiting(false);
-                                    await loadState(false);
-                                  } catch (err) {
-                                    setNotice(err instanceof Error ? err.message : "Account selection failed.");
-                                  } finally { setBrokerBusy(false); }
-                                }}
+                                onClick={() => void selectExistingAccount(a)}
                                 className="shrink-0 rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/20"
                               >
                                 Select

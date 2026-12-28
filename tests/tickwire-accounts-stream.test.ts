@@ -7,6 +7,7 @@ import {
   publicWebhookUrl,
   resolveTickwireEnv,
   selectAccount,
+  synchronizeConfiguredAccount,
   tickwireAccountBindingConflict,
 } from "../artifacts/coyn-booster/src/lib/tickwire-accounts.server";
 import { tickwireAccountRef } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
@@ -172,6 +173,57 @@ test("switching is refused while running, warns about open trades, and never clo
   assert.notEqual(tickwireAccountRef(next), tickwireAccountRef(env));
   assert.equal(pool.states[tickwireAccountRef(next)].running, false);
   assert.ok(!broker.calls.some((c) => c.method === "POST"));
+});
+
+test("synchronizing an inaccessible old account requires explicit confirmation for the same binding", async () => {
+  const pool = fakePool();
+  await pool.query("INSERT INTO public.cb_tickwire_selected_account", ["accA", "111111", "Exness-MT5Trial10"]);
+  const configured = { ...env, TICKWIRE_ACCOUNT_ID: "accB" };
+  const broker = provider();
+  const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).includes("/accA/") && (String(input).endsWith("/positions") || String(input).endsWith("/orders"))) {
+      return Response.json({ error: "unavailable" }, { status: 503 });
+    }
+    return broker.fetcher(input, init);
+  };
+  let confirmation: { previousAccountRef: string; configuredAccountId: string } | undefined;
+  await assert.rejects(synchronizeConfiguredAccount(pool, configured, null, fetcher), (error: any) => {
+    assert.match(error.message, /could not be checked/);
+    assert.equal(error.details.needsConfirmation, true);
+    confirmation = { previousAccountRef: error.details.previousAccountRef, configuredAccountId: error.details.configuredAccountId };
+    return true;
+  });
+  assert.deepEqual(confirmation, { previousAccountRef: tickwireAccountRef(env), configuredAccountId: "accB" });
+  assert.equal((await resolveTickwireEnv(pool, configured)).TICKWIRE_ACCOUNT_ID, "accA");
+  await assert.rejects(
+    synchronizeConfiguredAccount(pool, configured, { previousAccountRef: "other", configuredAccountId: "accB" }, fetcher),
+    /binding changed/,
+  );
+  await assert.rejects(
+    synchronizeConfiguredAccount(pool, configured, { previousAccountRef: tickwireAccountRef(env), configuredAccountId: "other" }, fetcher),
+    /binding changed/,
+  );
+  await synchronizeConfiguredAccount(pool, configured, confirmation!, fetcher);
+  assert.equal((await resolveTickwireEnv(pool, configured)).TICKWIRE_ACCOUNT_ID, "accB");
+  assert.equal(pool.states[tickwireAccountRef({ ...configured, CB_TICKWIRE_EXPECTED_LOGIN: "222222", CB_TICKWIRE_EXPECTED_SERVER: "Exness-MT5Trial7" })].running, false);
+  assert.ok(!broker.calls.some((call) => call.method === "POST"));
+});
+
+test("account synchronization cannot override a running session or demo verification", async () => {
+  const states: Record<string, any> = { [tickwireAccountRef(env)]: { running: true, brokerDemoAcceptedAt: "2026-12-01T00:00:00Z" } };
+  const pool = fakePool(states);
+  await pool.query("INSERT INTO public.cb_tickwire_selected_account", ["accA", "111111", "Exness-MT5Trial10"]);
+  const configured = { ...env, TICKWIRE_ACCOUNT_ID: "accB" };
+  const confirmation = { previousAccountRef: tickwireAccountRef(env), configuredAccountId: "accB" };
+  const broker = provider();
+  await assert.rejects(synchronizeConfiguredAccount(pool, configured, confirmation, broker.fetcher), /Stop Bot/);
+  states[tickwireAccountRef(env)] = { running: false };
+  const realFetcher: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/account-information")) return Response.json({ platform: "mt5", type: "ACCOUNT_TRADE_MODE_REAL" });
+    return broker.fetcher(input, init);
+  };
+  await assert.rejects(synchronizeConfiguredAccount(pool, configured, confirmation, realFetcher), /Demo accounts only/);
+  assert.equal((await resolveTickwireEnv(pool, configured)).TICKWIRE_ACCOUNT_ID, "accA");
 });
 
 test("adding an account sends the password to Tickwire only and returns no secret", async () => {

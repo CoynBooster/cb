@@ -67,6 +67,7 @@ import {
   resolveTickwireEnv,
   selectAccount,
   setAccountDeployment,
+  synchronizeConfiguredAccount,
   tickwireAccountBindingConflict,
   TICKWIRE_ACCOUNTS_DDL,
 } from "./tickwire-accounts.server";
@@ -1706,12 +1707,16 @@ async function handleWorkspaceRoutes(
       const action = String(body.action ?? "");
       try {
         if (action === "syncEnvironmentAccount") {
-          const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
-          if (!configuredAccountId) return json({ error: "TICKWIRE_ACCOUNT_ID is not configured on the server." }, 503);
-          await selectAccount(pool, process.env, configuredAccountId, false);
+          const confirmationSchema = z.object({
+            previousAccountRef: z.string().regex(/^[a-f0-9]{64}$/),
+            configuredAccountId: accountIdSchema,
+          });
+          const confirmation = body.confirmOpenPositions === true ? confirmationSchema.safeParse(body) : null;
+          if (confirmation && !confirmation.success) return json({ error: "Account confirmation is invalid. Review the accounts and try again." }, 400);
+          const nextEnv = await synchronizeConfiguredAccount(pool, process.env, confirmation?.data ?? null);
           await clearMemberVerifiedSymbol(pool, owner, "symbol");
           accountSummaryCache.clear();
-          return json({ ok: true, accountId: configuredAccountId, message: "The workspace binding now matches the new server-configured Tickwire account." });
+          return json({ ok: true, accountId: nextEnv.TICKWIRE_ACCOUNT_ID, message: "The workspace binding now matches the new server-configured Tickwire account." });
         }
         if (action === "addAndConnect" || action === "add") {
           const parsed = newAccountSchema.safeParse({
@@ -1797,7 +1802,7 @@ async function handleWorkspaceRoutes(
         }
         return json({ error: "Unsupported broker action." }, 400);
       } catch (err) {
-        if (err instanceof AccountError) return json({ error: err.message }, err.status);
+        if (err instanceof AccountError) return json({ error: err.message, ...err.details }, err.status);
         throw err;
       }
     }

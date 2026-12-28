@@ -275,6 +275,19 @@ test("all bot-start surfaces reject an account binding mismatch", () => {
   assert.ok(flow.includes("Synchronize configured account"));
 });
 
+test("workspace synchronizes with an explicit exposure warning and advances after account selection", () => {
+  const src = readFileSync(new URL("../artifacts/coyn-booster/src/lib/site-api.server.ts", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../artifacts/coyn-booster/src/components/cb/BotFlowWorkspace.tsx", import.meta.url), "utf8");
+  assert.match(src, /synchronizeConfiguredAccount\(pool, process\.env, confirmation\?\.data \?\? null\)/);
+  assert.match(src, /error: err\.message, \.\.\.err\.details/);
+  assert.match(flow, /window\.confirm\(`\$\{err\.message\}/);
+  assert.match(flow, /confirmOpenPositions: true/);
+  assert.match(flow, /await loadState\(false, true\)/);
+  assert.match(flow, /setStickyStep\(latest\.step\)/);
+  assert.match(flow, /account\.connectionStatus === "CONNECTED" \? "select" : "connect"/);
+  assert.match(flow, /await selectExistingAccount\(existing\)/);
+});
+
 test("incremental NDJSON startup parser handles split network chunks and never invents ticks on bad lines", async () => {
   const { createNdjsonParser } = await import("../artifacts/coyn-booster/src/lib/ndjson-stream");
   const events: Array<{ type: string; step?: string; status?: string }> = [];
