@@ -22,9 +22,8 @@ import {
   reconcileDemoAccount,
   submitDemoOrder,
 } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
-import { evaluateDeterministicM1Signal } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 import { createProfitVaultState, evaluateProfitVault } from "../artifacts/coyn-booster/src/lib/scalper-engine/profit-vault";
-import { evaluateMarketRegime } from "../artifacts/coyn-booster/src/lib/scalper-engine/regime-gatekeeper";
+import { computeSpreadSessionGate } from "../artifacts/coyn-booster/src/lib/entry-gates";
 
 const demoEnv = {
   TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
@@ -120,15 +119,7 @@ test("Unaccepted Tickwire executor refuses order submit, SL modify, and remote f
       preTrade: {
         riskMode: "LOW_RISK",
         vault: evaluateProfitVault(createProfitVaultState(1000), 1000, 0, now),
-        regime: evaluateMarketRegime({
-          spreadPoints: 20,
-          maxSpreadPoints: 40,
-          atr: 1.5,
-          baselineAtr: 1.5,
-          adx: 30,
-          timestampUtcMs: now,
-          enforceSessionWindow: true,
-        }),
+        regime: computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 40, spreadFilterEnabled: true, nowMs: now, switches: { sessionFilter: false } }),
         openPositionCount: 0,
         baseLotSize: 0.01,
         requestedLotSize: 0.01,
@@ -233,42 +224,17 @@ test("Read-only reconciliation verifies pinned Exness demo account and rejects r
   assert.equal(incomplete.errorCode, "EXPOSURE_UNAVAILABLE");
 });
 
-test("Accepted demo flatten verifies post-close /positions readback and deterministic M1 signal routes breakout vs range", async () => {
+test("Demo flatten readback plus deterministic spread/session gate and AI-only worker boundary", async () => {
   const validAccount = {
-    platform: "mt5",
-    type: "ACCOUNT_TRADE_MODE_DEMO",
-    login: 486509839,
-    server: "Exness-MT5Trial10",
-    broker: "Exness Technologies Ltd",
-    currency: "USD",
-    balance: 208.58,
-    equity: 208.58,
-    margin: 0,
-    freeMargin: 208.58,
+    platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: 486509839, server: "Exness-MT5Trial10",
+    broker: "Exness Technologies Ltd", currency: "USD", balance: 208.58, equity: 208.58, margin: 0, freeMargin: 208.58,
   };
-
   let closed = false;
   const flattenFetch: typeof fetch = async (input, init) => {
     const url = String(input);
     if (url.endsWith("/account-information")) return Response.json(validAccount);
     if (url.endsWith("/positions")) {
-      return Response.json(
-        closed
-          ? []
-          : [
-              {
-                id: "998877",
-                symbol: "XAUUSD",
-                type: "POSITION_TYPE_BUY",
-                volume: 0.01,
-                openPrice: 3590,
-                currentPrice: 3591,
-                stopLoss: 3585,
-                takeProfit: null,
-                profit: 1.0,
-              },
-            ],
-      );
+      return Response.json(closed ? [] : [{ id: "998877", symbol: "XAUUSD", type: "POSITION_TYPE_BUY", volume: 0.01, openPrice: 3590, currentPrice: 3591, stopLoss: 3585, takeProfit: null, profit: 1.0 }]);
     }
     if (url.endsWith("/trade") && init?.method === "POST") {
       closed = true;
@@ -276,88 +242,25 @@ test("Accepted demo flatten verifies post-close /positions readback and determin
     }
     return new Response("Not found", { status: 404 });
   };
-
   const flattened = await flattenAllDemoPositions(demoEnv, "epoch-accept", flattenFetch, true, 0);
   assert.equal(flattened.ok, true);
   assert.equal(flattened.closedCount, 1);
   assert.equal(flattened.remainingCount, 0);
 
-  // 1. Mid-air spike with NO support/resistance retest must be rejected (no random entries out of nowhere)
-  const structureCandles = Array.from({ length: 16 }, (_, i) => ({
-    time: 1_700_000_000 + i * 60,
-    open: 3590,
-    high: 3592,
-    low: 3589,
-    close: 3591,
-  }));
-  const midAirSpike = [
-    ...structureCandles,
-    { time: 1_700_000_000 + 16 * 60, open: 3595, high: 3598, low: 3595, close: 3597 },
-    { time: 1_700_000_000 + 17 * 60, open: 3597, high: 3600, low: 3597, close: 3599 },
-  ];
-  assert.equal(evaluateDeterministicM1Signal(midAirSpike, "TREND_BREAKOUT", { isReEntry: true, atr: 1.0 }), null);
+  const asian06Utc = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const londonOnly = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 120, spreadFilterEnabled: true, nowMs: asian06Utc, switches: { sessionFilter: true, sessionLondon: true, sessionNewYork: true, sessionTokyo: false, sessionSydney: false } });
+  assert.equal(londonOnly.allowNewEntries, false);
+  assert.equal(londonOnly.regime, "PAUSED_SESSION");
+  const tokyo = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 120, spreadFilterEnabled: true, nowMs: asian06Utc, switches: { sessionFilter: true, sessionLondon: false, sessionNewYork: false, sessionTokyo: true, sessionSydney: false } });
+  assert.equal(tokyo.allowNewEntries, true);
+  const bypass = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 120, spreadFilterEnabled: true, nowMs: asian06Utc, switches: { sessionFilter: false } });
+  assert.equal(bypass.allowNewEntries, true);
 
-  // 2. Confirmed S/R break-and-retest above resistance (3592) triggers BUY re-entry
-  const srRetestCandles = [
-    ...structureCandles,
-    { time: 1_700_000_000 + 16 * 60, open: 3591.5, high: 3593.5, low: 3591.8, close: 3592.3 },
-    { time: 1_700_000_000 + 17 * 60, open: 3592.2, high: 3594.0, low: 3591.9, close: 3593.8 },
-  ];
-  const retestSig = evaluateDeterministicM1Signal(srRetestCandles, "TREND_BREAKOUT", { isReEntry: true, atr: 1.0 });
-  assert.equal(retestSig?.side, "BUY");
-  assert.equal(retestSig?.setupType, "SR_RETEST");
-
-  // 3. Completed 2-bar bullish reversal off support (3589) triggers BUY re-entry
-  const completedReversalCandles = [
-    ...structureCandles,
-    { time: 1_700_000_000 + 16 * 60, open: 3590.5, high: 3590.6, low: 3588.9, close: 3589.2 },
-    { time: 1_700_000_000 + 17 * 60, open: 3589.2, high: 3591.4, low: 3589.1, close: 3591.2 },
-  ];
-  const revSig = evaluateDeterministicM1Signal(completedReversalCandles, "RANGE_MEAN_REVERSION", { isReEntry: true, atr: 1.0 });
-  assert.equal(revSig?.side, "BUY");
-  assert.equal(revSig?.setupType, "COMPLETED_REVERSAL");
-
-  // 4. BabyPips session toggles and 24-Hour bypass
-  const asian06Utc = Date.UTC(2026, 11, 23, 6, 0, 0); // 08:00 SAST (Sydney + Tokyo open, London closed)
-  const pausedLondonOnly = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 120,
-    atr: 1.5,
-    baselineAtr: 1.5,
-    adx: 30,
-    timestampUtcMs: asian06Utc,
-    enforceSessionWindow: true,
-    trade24Hours: false,
-    enabledBabyPipsSessions: ["LONDON", "NEW_YORK"],
-  });
-  assert.equal(pausedLondonOnly.allowNewEntries, false);
-  assert.equal(pausedLondonOnly.regime, "PAUSED_SESSION");
-
-  const allowedTokyo = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 120,
-    atr: 1.5,
-    baselineAtr: 1.5,
-    adx: 30,
-    timestampUtcMs: asian06Utc,
-    enforceSessionWindow: true,
-    trade24Hours: false,
-    enabledBabyPipsSessions: ["TOKYO"],
-  });
-  assert.equal(allowedTokyo.allowNewEntries, true);
-
-  const allowed24h = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 120,
-    atr: 1.5,
-    baselineAtr: 1.5,
-    adx: 30,
-    timestampUtcMs: asian06Utc,
-    enforceSessionWindow: true,
-    trade24Hours: true,
-    enabledBabyPipsSessions: [],
-  });
-  assert.equal(allowed24h.allowNewEntries, true);
+  const { readFileSync } = await import("node:fs");
+  const workerSrc = readFileSync(new URL("../artifacts/coyn-booster/src/lib/tickwire-worker.server.ts", import.meta.url), "utf8");
+  assert.ok(workerSrc.includes("runAiBrainDecision"));
+  assert.ok(!workerSrc.includes("evaluatePlaybookCouncil"));
+  assert.ok(!workerSrc.includes("evaluateDeterministicM1Signal"));
 });
 
 test("USD lock conversion uses broker tick values and refuses unsupported or invalid stop prices", () => {
