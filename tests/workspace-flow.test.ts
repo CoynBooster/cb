@@ -7,8 +7,41 @@ import { DEFAULT_BOT_SWITCHES } from "../artifacts/coyn-booster/src/lib/bot-swit
 import { runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 import { reconcileDemoAccount, verifyPinnedDemoAccount } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
 import { readCachedOpenRouterPricingMap } from "../artifacts/coyn-booster/src/lib/bot-workspace.server";
+import { createSchemaInitializer } from "../artifacts/coyn-booster/src/lib/ensure-schema.server";
+import type { Pool } from "pg";
 
 const NOW = Date.UTC(2026, 11, 24, 14, 0, 0);
+
+test("schema initialization coalesces repeated calls and retries after a failure", async () => {
+  let calls = 0;
+  let rejectFirst!: (error: Error) => void;
+  const first = new Promise<never>((_, reject) => { rejectFirst = reject; });
+  const pool = {
+    query: () => {
+      calls++;
+      return calls === 1 ? first : Promise.resolve({ rows: [] });
+    },
+  } as unknown as Pool;
+  const ensure = createSchemaInitializer("TEST SCHEMA");
+  const requests = [ensure(pool), ensure(pool)];
+  assert.equal(calls, 1);
+  rejectFirst(new Error("database unavailable"));
+  const failed = await Promise.allSettled(requests);
+  assert.ok(failed.every((result) => result.status === "rejected"));
+  await Promise.all([ensure(pool), ensure(pool)]);
+  assert.equal(calls, 2);
+  await ensure(pool);
+  assert.equal(calls, 2);
+  let otherCalls = 0;
+  const otherPool = {
+    query: () => {
+      otherCalls++;
+      return Promise.resolve({ rows: [] });
+    },
+  } as unknown as Pool;
+  await Promise.all([ensure(otherPool), ensure(otherPool)]);
+  assert.equal(otherCalls, 1);
+});
 
 test("demo verification reports actionable Tickwire failures without exposing response bodies", async () => {
   const env = {

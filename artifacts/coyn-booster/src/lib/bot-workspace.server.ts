@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { createSchemaInitializer } from "./ensure-schema.server";
 import {
   fetchDemoCurrentPrice,
   fetchDemoSymbolSpec,
@@ -24,6 +25,7 @@ export const BOT_WORKSPACE_DDL = `CREATE TABLE IF NOT EXISTS public.cb_member_bo
 );
 ALTER TABLE public.cb_member_bot_workflow ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cb_member_bot_workflow FROM anon, authenticated;`;
+const ensureBotWorkspaceTables = createSchemaInitializer(BOT_WORKSPACE_DDL);
 
 export interface MemberWorkflowState {
   primaryModelId: string | null;
@@ -48,7 +50,7 @@ function normalizeStep(value: unknown): WorkspaceStep {
 }
 
 export async function loadMemberWorkflow(pool: Pool, userId: string): Promise<MemberWorkflowState> {
-  await pool.query(BOT_WORKSPACE_DDL);
+  await ensureBotWorkspaceTables(pool);
   const res = await pool.query(
     `SELECT primary_model_id, reviewer_model_ids, verified_symbol, symbol_verified_at, step, updated_at
      FROM public.cb_member_bot_workflow WHERE user_id = $1`,
@@ -81,7 +83,7 @@ export async function saveMemberModelSelection(
   primaryModelId: string,
   reviewerModelIds: string[],
 ): Promise<void> {
-  await pool.query(BOT_WORKSPACE_DDL);
+  await ensureBotWorkspaceTables(pool);
   await pool.query(
     `INSERT INTO public.cb_member_bot_workflow (user_id, primary_model_id, reviewer_model_ids, step, updated_at)
      VALUES ($1, $2, $3::jsonb, 'connect', now())
@@ -95,7 +97,7 @@ export async function saveMemberModelSelection(
 }
 
 export async function saveMemberWorkflowStep(pool: Pool, userId: string, step: WorkspaceStep): Promise<void> {
-  await pool.query(BOT_WORKSPACE_DDL);
+  await ensureBotWorkspaceTables(pool);
   await pool.query(
     `INSERT INTO public.cb_member_bot_workflow (user_id, step, updated_at)
      VALUES ($1, $2, now())
@@ -105,7 +107,7 @@ export async function saveMemberWorkflowStep(pool: Pool, userId: string, step: W
 }
 
 export async function saveVerifiedBrokerSymbol(pool: Pool, userId: string, brokerSymbol: string): Promise<void> {
-  await pool.query(BOT_WORKSPACE_DDL);
+  await ensureBotWorkspaceTables(pool);
   await pool.query(
     `INSERT INTO public.cb_member_bot_workflow (user_id, verified_symbol, symbol_verified_at, step, updated_at)
      VALUES ($1, $2, now(), 'ready', now())
@@ -119,7 +121,7 @@ export async function saveVerifiedBrokerSymbol(pool: Pool, userId: string, broke
 }
 
 export async function clearMemberVerifiedSymbol(pool: Pool, userId: string, step: WorkspaceStep = "symbol"): Promise<void> {
-  await pool.query(BOT_WORKSPACE_DDL);
+  await ensureBotWorkspaceTables(pool);
   await pool.query(
     `INSERT INTO public.cb_member_bot_workflow (user_id, verified_symbol, symbol_verified_at, step, updated_at)
      VALUES ($1, NULL, NULL, $2, now())

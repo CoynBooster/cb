@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { createSchemaInitializer } from "./ensure-schema.server";
 import {
   DEFAULT_AI_BRAIN_SELECTION,
   type AiBrainSelection,
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS public.cb_ai_brain_usage (
 CREATE INDEX IF NOT EXISTS cb_ai_brain_usage_created_at_idx ON public.cb_ai_brain_usage (created_at DESC);
 ALTER TABLE public.cb_ai_brain_usage ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cb_ai_brain_usage FROM anon, authenticated;`;
+const initializeAiBrainTables = createSchemaInitializer(AI_BRAIN_DDL);
 
 export type ModelCheckMap = Record<
   string,
@@ -48,7 +50,7 @@ export type ModelCheckMap = Record<
 >;
 
 export async function ensureAiBrainTables(pool: pg.Pool) {
-  await pool.query(AI_BRAIN_DDL);
+  await initializeAiBrainTables(pool);
 }
 
 export async function loadAiBrainState(pool: pg.Pool): Promise<{
