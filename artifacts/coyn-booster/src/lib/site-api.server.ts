@@ -78,7 +78,33 @@ import {
   runTickwireWorkerCycle,
   stopTickwireWorkerLoop,
 } from "./tickwire-worker.server";
-import { ALL_BABYPIPS_SESSION_IDS, type BabyPipsSessionId } from "./scalper-engine/regime-gatekeeper";
+import type { BabyPipsSessionId } from "./babypips-timezones";
+import { OPENROUTER_ALLOWLISTED_MODELS, ALLOWLISTED_MODEL_IDS } from "./ai-brain-config";
+import { validateOpenRouterKey } from "./ai-brain.server";
+import { SLIPPAGE_WARNING } from "./symbol-policy";
+import {
+  isRobotPositionComment,
+  matchBrokerSymbolCandidates,
+  positionSideLabel,
+  type StartupStepEvent,
+  type StartupStreamEvent,
+  type WorkspaceAccountDto,
+  type WorkspaceStateDto,
+} from "./bot-workspace";
+import {
+  clearMemberVerifiedSymbol,
+  fetchBrokerSymbolList,
+  fetchOpenRouterPricingMap,
+  fetchRecentClosedTrades,
+  inspectRequestedSymbol,
+  isWellFormedSymbolInput,
+  loadMemberWorkflow,
+  saveMemberModelSelection,
+  saveMemberWorkflowStep,
+  saveVerifiedBrokerSymbol,
+  verifyExactBrokerSymbol,
+} from "./bot-workspace.server";
+const ALL_BABYPIPS_SESSION_IDS: BabyPipsSessionId[] = ["SYDNEY", "TOKYO", "LONDON", "NEW_YORK"];
 import { freshMonitor, hashMonitorToken, matchesMonitorBinding, monitorBindingSchema, monitorHeartbeatSchema, newMonitorToken } from "./chart-monitor.server";
 import { isVerifiedSiteOwner } from "./site-owners";
 import { supabaseProductionCa } from "./supabase-ca.server";
@@ -229,6 +255,226 @@ async function tickwireAccountRoutes(request: Request, path: string, env: Record
   }
 }
 const ticketSchema = z.object({ subject: z.string().trim().min(5).max(120), message: z.string().trim().min(15).max(4000) }).strict();
+
+export async function startTickwireDemoEngine(
+  owner: string,
+  twEnv: Record<string, string | undefined>,
+  rawBody: Record<string, unknown>,
+  options?: { verifiedSymbol?: string | null; workspaceFlow?: boolean },
+): Promise<Response> {
+  try {
+
+        await database().query(TICKWIRE_LEDGER_DDL);
+        const current = await getTickwireSession(database(), owner, twEnv);
+        const cfg = getTickwireExecutionConfigStatus(twEnv, current, { verifiedSymbol: options?.verifiedSymbol });
+        if (current.running) {
+          return json({ error: "The bot is already running. Stop it before starting a new session.", errorCode: "SESSION_RUNNING" }, 409);
+        }
+        if (!cfg.autonomousExecutionReady) {
+          return json({
+            error: cfg.blockers[0] || "Demo execution prerequisites are incomplete.",
+            errorCode: "EXECUTOR_NOT_ACCEPTED",
+          }, 409);
+        }
+        const executionReview = await listUnresolvedTickwireIntents(database(), twEnv);
+        if (executionReview.count > 0) {
+          return json({ error: "Previous execution requests require broker reconciliation in Administration.", errorCode: "EXECUTION_REVIEW_REQUIRED" }, 409);
+        }
+        const body = rawBody;
+        const reconciled = await reconcileDemoAccount(twEnv);
+        if (!reconciled.ok || !reconciled.account) {
+          return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
+        }
+        if (current.killSwitchActive || current.unknownReconcileRequired || current.dailyLockedUntilUtcDay) {
+          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv, reconciled.pendingOrderCount);
+          if (!cleared.ok) {
+            return json({ error: cleared.message, errorCode: cleared.errorCode ?? "KILL_SWITCH_ACTIVE" }, 409);
+          }
+        }
+        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
+        const sanitizePairLots = (raw: unknown): Record<string, number> | undefined => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          if (Object.keys(raw).length === 0) return {};
+          const out: Record<string, number> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            const n = Number(v);
+            if (validSym(sym) && Number.isFinite(n) && n >= 0.001) {
+              out[sym] = Number(n.toFixed(4));
+            }
+          }
+          return Object.keys(out).length > 0 ? out : undefined;
+        };
+        const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> | undefined => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+          if (Object.keys(raw).length === 0) return {};
+          const out: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const sym = k.trim();
+            if (!validSym(sym) || !v || typeof v !== "object") continue;
+            const obj = v as Record<string, unknown>;
+            const lot = Number(obj.lot);
+            const orders = Number(obj.orders);
+            if (Number.isFinite(lot) && lot >= 0.001) {
+              out[sym] = {
+                lot: Number(lot.toFixed(4)),
+                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
+                enabled: obj.enabled !== false,
+                ...(obj.auto === true ? { auto: true } : {}),
+              };
+            }
+          }
+          return Object.keys(out).length > 0 ? out : undefined;
+        };
+        const policy = await getTradePolicy(database());
+        const orderLimit = effectiveOrderLimit(policy);
+        // 0 in the saved session means "no configured limit".
+        const maxTotalOpenOrders = Number.isFinite(orderLimit) ? orderLimit : 0;
+        const requestedPairConfig = sanitizePairConfig(body.pairConfig) ?? current.pairConfig;
+        const effectivePairSource = options?.workspaceFlow && options.verifiedSymbol
+          ? { [options.verifiedSymbol]: { lot: current.pairConfig?.[options.verifiedSymbol]?.lot || 0.01, orders: 1, enabled: true, auto: true } }
+          : undefined;
+        const requestedPairLots = sanitizePairLots(body.pairLots);
+        const pairConfigSource = effectivePairSource ?? requestedPairConfig ?? (requestedPairLots
+          ? Object.fromEntries(Object.entries(requestedPairLots).map(([sym, lot]) => [sym, { lot, orders: 1, enabled: true }]))
+          : { [current.symbol || "XAUUSD"]: { lot: current.maxLotSize || 0.01, orders: 1, enabled: true } });
+        if (Object.keys(pairConfigSource).length === 0) {
+          return json({ error: "Add at least one broker-verified pair before starting.", errorCode: "NO_PAIRS_SELECTED" }, 400);
+        }
+        if (!Object.values(pairConfigSource).some((entry) => entry.enabled)) {
+          return json({ error: "Enable at least one pair before starting.", errorCode: "NO_ACTIVE_PAIRS" }, 400);
+        }
+        const verifiedPairConfig: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
+        for (const [sym, entry] of Object.entries(pairConfigSource)) {
+          if (entry.enabled === false) {
+            verifiedPairConfig[sym] = { ...entry, orders: 1, enabled: false };
+            continue;
+          }
+          if (!cfg.symbols.includes(sym) && !policy.switches.allowAnyBrokerSymbol && options?.verifiedSymbol !== sym) {
+            return json({
+              error: `The demo engine has not enabled ${sym}. Turn on "Allow any broker symbol" in Admin, or add it to the server symbol list.`,
+              errorCode: "SYMBOL_NOT_ENABLED",
+            }, 409);
+          }
+          const spec = await fetchDemoSymbolSpec(twEnv, sym);
+          if (!spec.ok) {
+            return json({
+              error: `Could not verify the broker's volume rules for ${sym}. The bot was not started.`,
+              errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
+            }, 409);
+          }
+          const safeOrders = options?.workspaceFlow ? 1 : Math.max(1, Math.min(200, Math.floor(Number(entry.orders) || 1)));
+          if (entry.auto || (options?.workspaceFlow && sym === options.verifiedSymbol)) {
+            // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
+            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: safeOrders, enabled: true, auto: true };
+            continue;
+          }
+          const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
+          if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
+          verifiedPairConfig[sym] = { lot: entry.lot, orders: safeOrders, enabled: true };
+        }
+        const pairConfig = verifiedPairConfig;
+        const pairLots = Object.fromEntries(
+          Object.entries(pairConfig).map(([sym, config]) => [sym, config.lot]),
+        );
+        const maxTotalRiskUsd = 0;
+        const cooldownMinutes = current.cooldownMinutes || 5;
+        const dailyLossLimitUsd = 0;
+        const aiAutoManage = true;
+        const trailTrigger1R = current.trailTrigger1R || 1.0;
+        const trailTrigger2R = current.trailTrigger2R || 2.0;
+        const riskMode = orderLimit > 1 ? "HIGH_RISK_BASKET" : "LOW_RISK";
+        const pairKeys = Object.keys(pairLots);
+        const symbol = options?.verifiedSymbol ?? (validSym(body.symbol)
+          ? body.symbol.trim()
+          : pairKeys[0] || current.symbol || cfg.symbols[0] || "XAUUSD");
+        const watchlist = Array.isArray(body.watchlist)
+          ? Array.from(
+              new Set(
+                [...pairKeys, ...body.watchlist]
+                  .filter(validSym)
+                  .map((s) => s.trim()),
+              ),
+            )
+          : Array.from(new Set([...pairKeys, ...(current.watchlist || [])]));
+        const rawLot = Number(body.maxLotSize);
+        const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.001 ? Number(rawLot.toFixed(4)) : current.maxLotSize || 0.01;
+        const rawTarget = Number(body.profitTargetUsd);
+        const profitTargetUsd = Number.isFinite(rawTarget) && rawTarget >= 0 ? Math.round(rawTarget * 100) / 100 : current.profitTargetUsd || 0;
+        const timezone = "Africa/Johannesburg";
+        const trade24Hours = !policy.switches.sessionFilter;
+        const enabledSessions: BabyPipsSessionId[] = ["LONDON", "NEW_YORK"];
+        const saved = await updateTickwireSession(database(), owner, (cur) => ({
+          running: true,
+          ...(options?.workspaceFlow ? { restrictRiskCaps: true } : {}),
+          killSwitchActive: false,
+          dailyLockedUntilUtcDay: null,
+          dailyMaxDrawdownPct: Math.max(0.2, cur.dailyMaxDrawdownPct || 0.2),
+          riskMode,
+          symbol,
+          watchlist,
+          pairLots,
+          pairConfig,
+          maxLotSize,
+          maxTotalOpenOrders,
+          maxTotalRiskUsd,
+          cooldownMinutes,
+          cooldownUntil: null,
+          cooldownReason: null,
+          dailyLossLimitUsd,
+          aiAutoManage,
+          trailTrigger1R,
+          trailTrigger2R,
+          profitTargetUsd,
+          timezone,
+          trade24Hours,
+          enabledSessions,
+          sessionStartedAt: new Date().toISOString(),
+          // Always snapshot fresh starting balance for this new session so old profits never trigger fake target certificates
+          startingBalance: reconciled.account!.balance,
+          highWaterMark: reconciled.account!.balance,
+          protectedProfitFloor: 0,
+          lastReconciledAt: new Date().toISOString(),
+          lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
+        await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
+        ensureTickwireWorkerLoop(database(), process.env);
+        void runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch(() => {});
+        const lease = await getTickwireLease(database(), twEnv);
+        return json({
+          session: saved,
+          lease,
+          firstCycle: { status: "NO_SIGNAL", summary: "Initial scan started." },
+          account: reconciled.account,
+          positions: reconciled.positions,
+          pendingOrderCount: reconciled.pendingOrderCount,
+        });
+      
+  } catch (error) {
+    if (error instanceof AccountError) return json({ error: error.message, ...error.details }, error.status);
+    throw error;
+  }
+}
+
+export async function stopTickwireDemoEngine(owner: string, twEnv: Record<string, string | undefined>): Promise<Response> {
+  try {
+
+        await database().query(TICKWIRE_LEDGER_DDL);
+        stopTickwireWorkerLoop(database(), twEnv);
+        const saved = await updateTickwireSession(database(), owner, () => ({
+          running: false,
+          lastReason: "Tickwire demo worker stopped. No new entries will be placed.",
+        }), twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "WORKER_STOPPED", saved.lastReason!, undefined, twEnv);
+        const lease = await getTickwireLease(database(), twEnv);
+        return json({ session: saved, lease });
+      
+  } catch (error) {
+    if (error instanceof AccountError) return json({ error: error.message, ...error.details }, error.status);
+    throw error;
+  }
+}
 
 export async function siteApi(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
@@ -466,189 +712,8 @@ export async function siteApi(request: Request): Promise<Response> {
         return json({ ok: true, steps: result.steps, message: result.message, session, config: nextConfig });
       }
       if (path === "/api/cb/owner/tickwire-engine/start" && request.method === "POST") {
-        await database().query(TICKWIRE_LEDGER_DDL);
-        const current = await getTickwireSession(database(), owner, twEnv);
-        const cfg = getTickwireExecutionConfigStatus(twEnv, current);
-        if (current.running) {
-          return json({ error: "The bot is already running. Stop it before starting a new session.", errorCode: "SESSION_RUNNING" }, 409);
-        }
-        if (!cfg.autonomousExecutionReady) {
-          return json({
-            error: cfg.blockers[0] || "Demo execution prerequisites are incomplete.",
-            errorCode: "EXECUTOR_NOT_ACCEPTED",
-          }, 409);
-        }
-        const executionReview = await listUnresolvedTickwireIntents(database(), twEnv);
-        if (executionReview.count > 0) {
-          return json({ error: "Previous execution requests require broker reconciliation in Administration.", errorCode: "EXECUTION_REVIEW_REQUIRED" }, 409);
-        }
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const reconciled = await reconcileDemoAccount(twEnv);
-        if (!reconciled.ok || !reconciled.account) {
-          return json({ error: reconciled.message, errorCode: reconciled.errorCode }, 502);
-        }
-        if (current.killSwitchActive || current.unknownReconcileRequired || current.dailyLockedUntilUtcDay) {
-          const cleared = await clearTickwireKillSwitch(database(), owner, reconciled.positions.length, twEnv, reconciled.pendingOrderCount);
-          if (!cleared.ok) {
-            return json({ error: cleared.message, errorCode: cleared.errorCode ?? "KILL_SWITCH_ACTIVE" }, 409);
-          }
-        }
-        const validSym = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9._\-\s]{2,32}$/.test(s.trim());
-        const sanitizePairLots = (raw: unknown): Record<string, number> | undefined => {
-          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-          if (Object.keys(raw).length === 0) return {};
-          const out: Record<string, number> = {};
-          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-            const sym = k.trim();
-            const n = Number(v);
-            if (validSym(sym) && Number.isFinite(n) && n >= 0.001) {
-              out[sym] = Number(n.toFixed(4));
-            }
-          }
-          return Object.keys(out).length > 0 ? out : undefined;
-        };
-        const sanitizePairConfig = (raw: unknown): Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> | undefined => {
-          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-          if (Object.keys(raw).length === 0) return {};
-          const out: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
-          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-            const sym = k.trim();
-            if (!validSym(sym) || !v || typeof v !== "object") continue;
-            const obj = v as Record<string, unknown>;
-            const lot = Number(obj.lot);
-            const orders = Number(obj.orders);
-            if (Number.isFinite(lot) && lot >= 0.001) {
-              out[sym] = {
-                lot: Number(lot.toFixed(4)),
-                orders: Number.isFinite(orders) && orders >= 1 ? Math.min(200, Math.round(orders)) : 1,
-                enabled: obj.enabled !== false,
-                ...(obj.auto === true ? { auto: true } : {}),
-              };
-            }
-          }
-          return Object.keys(out).length > 0 ? out : undefined;
-        };
-        const policy = await getTradePolicy(database());
-        const orderLimit = effectiveOrderLimit(policy);
-        // 0 in the saved session means "no configured limit".
-        const maxTotalOpenOrders = Number.isFinite(orderLimit) ? orderLimit : 0;
-        const requestedPairConfig = sanitizePairConfig(body.pairConfig) ?? current.pairConfig;
-        const requestedPairLots = sanitizePairLots(body.pairLots);
-        const pairConfigSource = requestedPairConfig ?? (requestedPairLots
-          ? Object.fromEntries(Object.entries(requestedPairLots).map(([sym, lot]) => [sym, { lot, orders: 1, enabled: true }]))
-          : { [current.symbol || "XAUUSD"]: { lot: current.maxLotSize || 0.01, orders: 1, enabled: true } });
-        if (Object.keys(pairConfigSource).length === 0) {
-          return json({ error: "Add at least one broker-verified pair before starting.", errorCode: "NO_PAIRS_SELECTED" }, 400);
-        }
-        if (!Object.values(pairConfigSource).some((entry) => entry.enabled)) {
-          return json({ error: "Enable at least one pair before starting.", errorCode: "NO_ACTIVE_PAIRS" }, 400);
-        }
-        const verifiedPairConfig: Record<string, { lot: number; orders: number; enabled: boolean; auto?: boolean }> = {};
-        for (const [sym, entry] of Object.entries(pairConfigSource)) {
-          if (entry.enabled === false) {
-            verifiedPairConfig[sym] = { ...entry, orders: 1, enabled: false };
-            continue;
-          }
-          if (!cfg.symbols.includes(sym) && !policy.switches.allowAnyBrokerSymbol) {
-            return json({
-              error: `The demo engine has not enabled ${sym}. Turn on "Allow any broker symbol" in Admin, or add it to the server symbol list.`,
-              errorCode: "SYMBOL_NOT_ENABLED",
-            }, 409);
-          }
-          const spec = await fetchDemoSymbolSpec(twEnv, sym);
-          if (!spec.ok) {
-            return json({
-              error: `Could not verify the broker's volume rules for ${sym}. The bot was not started.`,
-              errorCode: "BROKER_SYMBOL_SPEC_UNAVAILABLE",
-            }, 409);
-          }
-          const safeOrders = Math.max(1, Math.min(200, Math.floor(Number(entry.orders) || 1)));
-          if (entry.auto) {
-            // The lot is calculated at each entry; the broker minimum is only the placeholder shown.
-            verifiedPairConfig[sym] = { lot: spec.spec.minVolume, orders: safeOrders, enabled: true, auto: true };
-            continue;
-          }
-          const problem = brokerLotProblem(entry.lot, spec.spec.minVolume, spec.spec.maxVolume, spec.spec.volumeStep);
-          if (problem) return json({ error: `${sym}: ${problem}`, errorCode: "INVALID_LOT" }, 409);
-          verifiedPairConfig[sym] = { lot: entry.lot, orders: safeOrders, enabled: true };
-        }
-        const pairConfig = verifiedPairConfig;
-        const pairLots = Object.fromEntries(
-          Object.entries(pairConfig).map(([sym, config]) => [sym, config.lot]),
-        );
-        const maxTotalRiskUsd = 0;
-        const cooldownMinutes = current.cooldownMinutes || 5;
-        const dailyLossLimitUsd = 0;
-        const aiAutoManage = true;
-        const trailTrigger1R = current.trailTrigger1R || 1.0;
-        const trailTrigger2R = current.trailTrigger2R || 2.0;
-        const riskMode = orderLimit > 1 ? "HIGH_RISK_BASKET" : "LOW_RISK";
-        const pairKeys = Object.keys(pairLots);
-        const symbol =
-          validSym(body.symbol)
-            ? body.symbol.trim()
-            : pairKeys[0] || current.symbol || cfg.symbols[0] || "XAUUSD";
-        const watchlist = Array.isArray(body.watchlist)
-          ? Array.from(
-              new Set(
-                [...pairKeys, ...body.watchlist]
-                  .filter(validSym)
-                  .map((s) => s.trim()),
-              ),
-            )
-          : Array.from(new Set([...pairKeys, ...(current.watchlist || [])]));
-        const rawLot = Number(body.maxLotSize);
-        const maxLotSize = Number.isFinite(rawLot) && rawLot >= 0.001 ? Number(rawLot.toFixed(4)) : current.maxLotSize || 0.01;
-        const rawTarget = Number(body.profitTargetUsd);
-        const profitTargetUsd = Number.isFinite(rawTarget) && rawTarget >= 0 ? Math.round(rawTarget * 100) / 100 : current.profitTargetUsd || 0;
-        const timezone = "Africa/Johannesburg";
-        const trade24Hours = !policy.switches.sessionFilter;
-        const enabledSessions: BabyPipsSessionId[] = ["LONDON", "NEW_YORK"];
-        const saved = await updateTickwireSession(database(), owner, (cur) => ({
-          running: true,
-          killSwitchActive: false,
-          dailyLockedUntilUtcDay: null,
-          dailyMaxDrawdownPct: Math.max(0.2, cur.dailyMaxDrawdownPct || 0.2),
-          riskMode,
-          symbol,
-          watchlist,
-          pairLots,
-          pairConfig,
-          maxLotSize,
-          maxTotalOpenOrders,
-          maxTotalRiskUsd,
-          cooldownMinutes,
-          cooldownUntil: null,
-          cooldownReason: null,
-          dailyLossLimitUsd,
-          aiAutoManage,
-          trailTrigger1R,
-          trailTrigger2R,
-          profitTargetUsd,
-          timezone,
-          trade24Hours,
-          enabledSessions,
-          sessionStartedAt: new Date().toISOString(),
-          // Always snapshot fresh starting balance for this new session so old profits never trigger fake target certificates
-          startingBalance: reconciled.account!.balance,
-          highWaterMark: reconciled.account!.balance,
-          protectedProfitFloor: 0,
-          lastReconciledAt: new Date().toISOString(),
-          lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
-        }), twEnv);
-        await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
-        await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
-        ensureTickwireWorkerLoop(database(), process.env);
-        void runTickwireWorkerCycle(database(), twEnv, getProcessWorkerId()).catch(() => {});
-        const lease = await getTickwireLease(database(), twEnv);
-        return json({
-          session: saved,
-          lease,
-          firstCycle: { status: "NO_SIGNAL", summary: "Initial scan started." },
-          account: reconciled.account,
-          positions: reconciled.positions,
-          pendingOrderCount: reconciled.pendingOrderCount,
-        });
+        return startTickwireDemoEngine(owner, twEnv, body);
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -764,15 +829,7 @@ export async function siteApi(request: Request): Promise<Response> {
         return json({ ok: true, session: reset.session });
       }
       if (path === "/api/cb/owner/tickwire-engine/stop" && request.method === "POST") {
-        await database().query(TICKWIRE_LEDGER_DDL);
-        stopTickwireWorkerLoop(database(), twEnv);
-        const saved = await updateTickwireSession(database(), owner, () => ({
-          running: false,
-          lastReason: "Tickwire demo worker stopped. No new entries will be placed.",
-        }), twEnv);
-        await recordTickwireEvent(database(), owner, "owner", "WORKER_STOPPED", saved.lastReason!, undefined, twEnv);
-        const lease = await getTickwireLease(database(), twEnv);
-        return json({ session: saved, lease });
+        return stopTickwireDemoEngine(owner, twEnv);
       }
       if (path === "/api/cb/owner/tickwire-engine/flatten" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -1152,6 +1209,7 @@ export async function siteApi(request: Request): Promise<Response> {
       return json({ plan });
     } catch { return json({ error: "Could not record free trial usage." }, 503); }
   }
+  if (path.startsWith("/api/cb/workspace/")) return handleWorkspaceRoutes(request, path, owner, siteOwner, permanentOwner);
   if (path === "/api/cb/client/connection-options" && request.method === "GET") {
     const configuration = siteOwner ? brokerWorkerConfiguration(process.env) : null;
     const assigned = configuration
@@ -1269,4 +1327,511 @@ if (
     })();
   }, 4_000);
   if (typeof bootTimer.unref === "function") bootTimer.unref();
+}
+
+// ---------------------------------------------------------------------------
+// Guided reference-style demo bot workspace endpoints (/api/cb/workspace/*)
+// ---------------------------------------------------------------------------
+
+const accountSummaryCache = new Map<string, { atMs: number; list: Awaited<ReturnType<typeof listAccounts>> }>();
+
+async function getCachedTickwireAccounts(pool: pg.Pool, env: Record<string, string | undefined>) {
+  const key = `${env.TICKWIRE_ACCOUNT_ID ?? "default"}:${env.TICKWIRE_API_KEY ? "key" : "nokey"}`;
+  const hit = accountSummaryCache.get(key);
+  if (hit && Date.now() - hit.atMs < 8_000) return hit.list;
+  const list = await listAccounts(pool, process.env).catch(() => []);
+  accountSummaryCache.set(key, { atMs: Date.now(), list });
+  return list;
+}
+
+function toAccountDto(a: Awaited<ReturnType<typeof listAccounts>>[number]): WorkspaceAccountDto {
+  return {
+    accountId: a.id,
+    name: a.name,
+    holderName: a.holderName,
+    login: a.login,
+    server: a.server,
+    broker: null,
+    currency: a.currency,
+    balance: a.balance,
+    equity: a.equity,
+    freeMargin: a.freeMargin,
+    margin: null,
+    connectionStatus: a.connectionStatus,
+    kind: a.kind,
+    selected: a.selected,
+  };
+}
+
+async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentOwner: boolean): Promise<WorkspaceStateDto> {
+  const pool = database();
+  const wf = await loadMemberWorkflow(pool, owner);
+  const plan = await getMemberPlanStatus(pool, owner, siteOwner);
+  const aiState = await loadAiBrainState(pool);
+  const brainPublic = buildAiBrainPublicStatus({
+    selection: aiState.selection,
+    usage: aiState.usage,
+    modelChecks: aiState.modelChecks,
+    env: process.env,
+  });
+  const pricing = await fetchOpenRouterPricingMap(OPENROUTER_ALLOWLISTED_MODELS.map((m) => m.id));
+
+  const modelStates: WorkspaceStateDto["models"]["modelStates"] = {};
+  const memberSelected = new Set([wf.primaryModelId, ...wf.reviewerModelIds].filter(Boolean));
+  for (const m of OPENROUTER_ALLOWLISTED_MODELS) {
+    const check = aiState.modelChecks[m.id];
+    const isSelected = memberSelected.has(m.id);
+    let state: string = "not_selected";
+    if (check?.lastTestPassedAt) state = "test_passed";
+    else if (check?.lastErrorCode === "rate_limited") state = "rate_limited";
+    else if (check?.available === false && check?.lastCheckedAt) state = "unavailable";
+    else if (check?.available === true) state = "available";
+    else if (isSelected && brainPublic.keyConfigured) state = "key_configured";
+    else if (isSelected) state = "selected";
+    modelStates[m.id] = {
+      state,
+      lastCheckedAt: check?.lastCheckedAt ?? null,
+      lastTestPassedAt: check?.lastTestPassedAt ?? null,
+      lastErrorCode: check?.lastErrorCode ?? null,
+    };
+  }
+  const modelsDto: WorkspaceStateDto["models"] = {
+    primaryModelId: wf.primaryModelId,
+    reviewerModelIds: wf.reviewerModelIds,
+    allowlist: OPENROUTER_ALLOWLISTED_MODELS.map((m) => ({
+      id: m.id,
+      displayName: m.displayName,
+      providerName: m.providerName,
+      suggestedRole: m.suggestedRole,
+      roleGuidance: m.roleGuidance,
+      pricingUrl: m.pricingUrl,
+    })),
+    pricing,
+    keyConfigured: brainPublic.keyConfigured,
+    modelStates,
+    billingNotice: brainPublic.billingNotice,
+  };
+
+  const emptyBot: WorkspaceStateDto["bot"] = {
+    running: false,
+    lastSignalSummary: null,
+    lastCycleAt: null,
+    lastReason: null,
+    symbol: null,
+    openPositions: [],
+    positionsReported: false,
+    floatingProfit: null,
+    balance: null,
+    equity: null,
+    freeMargin: null,
+    currency: "USD",
+    server: null,
+    login: null,
+    wins: null,
+    losses: null,
+    netClosedProfit: null,
+    closedTrades: [],
+    closedHistoryAvailable: false,
+    brokerDemoAccepted: false,
+    tradingKeyConfigured: false,
+    readinessBlockers: [],
+    safetyReviewCount: 0,
+  };
+
+  if (!siteOwner) {
+    return {
+      canControlBroker: false,
+      canManageAccounts: false,
+      notice: "Demo broker execution on this server is managed by the verified owner. Your AI model choices are saved to your account.",
+      models: modelsDto,
+      account: null,
+      accounts: [],
+      brokerConnected: false,
+      accountError: null,
+      verifiedSymbol: wf.verifiedSymbol,
+      step: wf.primaryModelId ? "connect" : "models",
+      bot: emptyBot,
+      access: { tier: plan.tier, role: siteOwner ? "owner" : "member" },
+    };
+  }
+
+  const twEnv = await selectedTickwireEnv();
+  const [accountsRaw, session, execReview] = await Promise.all([
+    getCachedTickwireAccounts(pool, twEnv),
+    getTickwireSession(pool, owner, twEnv),
+    listUnresolvedTickwireIntents(pool, twEnv).catch(() => ({ count: 0, items: [] })),
+  ]);
+  const cfg = getTickwireExecutionConfigStatus(twEnv, session, { verifiedSymbol: wf.verifiedSymbol });
+  const selectedRaw = accountsRaw.find((a) => a.selected) ?? null;
+  const accountDto = selectedRaw ? toAccountDto(selectedRaw) : null;
+
+  let rec: Awaited<ReturnType<typeof reconcileDemoAccount>> | null = null;
+  const brokerConnected = Boolean(selectedRaw && selectedRaw.connectionStatus === "CONNECTED");
+  if (brokerConnected) {
+    rec = await reconcileDemoAccount(twEnv).catch(() => null);
+  }
+  const closedFetch = brokerConnected && wf.verifiedSymbol ? await fetchRecentClosedTrades(twEnv).catch(() => null) : null;
+
+  let wins: number | null = null;
+  let losses: number | null = null;
+  const closedSummary = brokerConnected
+    ? await fetchClosedSessionResultCached(twEnv, session.sessionStartedAt ?? new Date(Date.now() - 7 * 86_400_000).toISOString()).catch(() => null)
+    : null;
+  if (closedSummary) {
+    wins = closedSummary.wins;
+    losses = closedSummary.losses;
+  }
+
+  const positions = rec?.ok ? rec.positions.map((p) => ({
+    id: p.id,
+    symbol: p.symbol,
+    side: positionSideLabel(p.type),
+    volume: p.volume,
+    openPrice: p.openPrice,
+    currentPrice: p.currentPrice,
+    profit: p.profit,
+    stopLoss: p.stopLoss,
+    takeProfit: p.takeProfit,
+    ownedByBot: isRobotPositionComment(p.comment),
+  })) : [];
+
+  const positionsReported = Boolean(rec?.ok);
+  const floatingProfit = positionsReported
+    ? Math.round(positions.reduce((sum, p) => sum + p.profit, 0) * 100) / 100
+    : rec?.account
+      ? Math.round((rec.account.equity - rec.account.balance) * 100) / 100
+      : null;
+
+  // Use the persisted broker connection status (not a single transient quote/reconcile timeout)
+  // so the user's step does not bounce back to Broker/Symbol on a slow MT5 response.
+  const accountConnected = Boolean(accountDto && accountDto.connectionStatus === "CONNECTED");
+  const step: WorkspaceStateDto["step"] = session.running
+    ? "ready"
+    : !wf.primaryModelId
+      ? "models"
+      : !accountConnected
+        ? "connect"
+        : wf.verifiedSymbol
+          ? "ready"
+          : "symbol";
+
+  return {
+    canControlBroker: true,
+    canManageAccounts: permanentOwner,
+    notice: null,
+    models: modelsDto,
+    account: accountDto ? { ...accountDto, broker: rec?.ok ? rec.account?.broker ?? null : accountDto.broker, margin: rec?.ok && rec.account ? rec.account.margin : null } : null,
+    accounts: accountsRaw.map(toAccountDto),
+    brokerConnected: accountConnected,
+    accountError: brokerConnected && rec && !rec.ok ? rec.message : null,
+    verifiedSymbol: wf.verifiedSymbol,
+    step,
+    bot: {
+      running: session.running === true,
+      lastSignalSummary: session.lastSignalSummary ?? null,
+      lastCycleAt: session.lastCycleAt ?? null,
+      lastReason: session.lastReason ?? null,
+      symbol: session.symbol ?? wf.verifiedSymbol ?? null,
+      openPositions: positions,
+      positionsReported,
+      floatingProfit,
+      balance: rec?.ok && rec.account ? rec.account.balance : accountDto?.balance ?? null,
+      equity: rec?.ok && rec.account ? rec.account.equity : accountDto?.equity ?? null,
+      freeMargin: rec?.ok && rec.account ? rec.account.freeMargin : accountDto?.freeMargin ?? null,
+      currency: rec?.ok && rec.account ? rec.account.currency : accountDto?.currency ?? "USD",
+      server: rec?.ok && rec.account ? rec.account.server : accountDto?.server ?? null,
+      login: rec?.ok && rec.account ? String(rec.account.login) : accountDto?.login ?? null,
+      wins,
+      losses,
+      netClosedProfit: closedSummary ? closedSummary.netProfit : null,
+      closedTrades: closedFetch?.ok ? closedFetch.rows : [],
+      closedHistoryAvailable: Boolean(closedFetch?.ok),
+      brokerDemoAccepted: cfg.autonomousExecutionReady,
+      tradingKeyConfigured: cfg.tradingKeyConfigured,
+      readinessBlockers: cfg.blockers,
+      safetyReviewCount: Number(execReview?.count ?? 0),
+    },
+    access: { tier: plan.tier, role: siteOwner ? "owner" : "member" },
+  };
+}
+
+
+const closedSummaryCache = new Map<string, { atMs: number; value: Awaited<ReturnType<typeof fetchClosedSessionResult>> }>();
+async function fetchClosedSessionResultCached(twEnv: Record<string, string | undefined>, sinceIso: string) {
+  const key = `${tickwireAccountRef(twEnv)}:${sinceIso}`;
+  const hit = closedSummaryCache.get(key);
+  if (hit && Date.now() - hit.atMs < 20_000) return hit.value;
+  const value = await fetchClosedSessionResult(twEnv, sinceIso, Date.now()).catch(() => null);
+  closedSummaryCache.set(key, { atMs: Date.now(), value });
+  return value;
+}
+
+const workspaceModelBodySchema = z
+  .object({
+    primaryModelId: z.string().min(3).max(120),
+    reviewerModelIds: z.array(z.string().min(3).max(120)).max(4),
+  })
+  .strict();
+
+async function handleWorkspaceRoutes(
+  request: Request,
+  path: string,
+  owner: string,
+  siteOwner: boolean,
+  permanentOwner: boolean,
+): Promise<Response> {
+  const pool = database();
+  try {
+    if (path === "/api/cb/workspace/state" && request.method === "GET") {
+      return json(await buildWorkspaceState(owner, siteOwner, permanentOwner));
+    }
+
+    if (path === "/api/cb/workspace/models" && request.method === "PUT") {
+      const parsed = workspaceModelBodySchema.safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return json({ error: "Choose a primary model and up to 4 optional reviewer models." }, 400);
+      const { primaryModelId, reviewerModelIds } = parsed.data;
+      if (!ALLOWLISTED_MODEL_IDS.has(primaryModelId) || reviewerModelIds.some((id) => !ALLOWLISTED_MODEL_IDS.has(id))) {
+        return json({ error: "Model ID is not on the server allowlist." }, 400);
+      }
+      if (reviewerModelIds.includes(primaryModelId) || new Set(reviewerModelIds).size !== reviewerModelIds.length) {
+        return json({ error: "Reviewer models must be distinct and different from the primary model." }, 400);
+      }
+      await saveMemberModelSelection(pool, owner, primaryModelId, reviewerModelIds);
+      if (siteOwner) {
+        const current = (await loadAiBrainState(pool)).selection;
+        const modelRoles = { ...current.modelRoles, [primaryModelId]: "primary_analyst" as const };
+        for (const rid of reviewerModelIds) {
+          const meta = OPENROUTER_ALLOWLISTED_MODELS.find((m) => m.id === rid);
+          modelRoles[rid] = meta && meta.suggestedRole !== "primary_analyst" ? meta.suggestedRole : "independent_reviewer";
+        }
+        await saveAiBrainSelection(pool, {
+          ...current,
+          enabled: true,
+          primaryModelId,
+          reviewerModelIds,
+          modelRoles,
+        });
+      }
+      return json(await buildWorkspaceState(owner, siteOwner, permanentOwner));
+    }
+
+    // Remaining workspace endpoints control the pinned demo broker/execution and are owner-scoped.
+    if (!siteOwner) return json({ error: "Broker connection is limited to the verified workspace owner." }, 403);
+    const twEnv = await selectedTickwireEnv();
+
+    if (path === "/api/cb/workspace/broker" && request.method === "POST") {
+      if (!permanentOwner) return json({ error: "Only the verified top owner can connect or disconnect trading accounts." }, 403);
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const action = String(body.action ?? "");
+      try {
+        if (action === "addAndConnect" || action === "add") {
+          const parsed = newAccountSchema.safeParse({
+            ...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
+            login: String(body.login ?? "").trim(),
+            password: String(body.password ?? ""),
+            server: String(body.server ?? "").trim(),
+          });
+          if (!parsed.success) return json({ error: "Enter a valid MT5 login number, password, and exact server name." }, 400);
+          const existingList = await listAccounts(pool, process.env);
+          const already = existingList.find((a) => a.login === parsed.data.login && a.server === parsed.data.server);
+          let accountId = already?.id ?? "";
+          if (!accountId) {
+            const added = await addAccount(process.env, parsed.data);
+            accountId = added.id || "";
+          }
+          if (!accountId) return json({ error: "Tickwire did not return an account ID after adding the login." }, 502);
+          // selectAccount enforces MT5 DEMO identity before any deployment or bot session switch.
+          await selectAccount(pool, process.env, accountId, Boolean(body.confirmOpenPositions));
+          await saveMemberWorkflowStep(pool, owner, "symbol");
+          if (action === "add") return json({ ok: true, accountId, message: "Demo account added and selected." });
+          await setAccountDeployment(pool, process.env, accountId, "deploy", Boolean(body.confirmOpenPositions));
+          accountSummaryCache.clear();
+          return json({ ok: true, accountId, message: "Connecting to MT5 demo terminal…" });
+        }
+        if (action === "connect") {
+          const accountId = accountIdSchema.safeParse(String(body.accountId ?? ""));
+          if (!accountId.success) return json({ error: "Choose a valid account." }, 400);
+          // Re-verify MT5 DEMO identity + update binding; never deploy a real account.
+          await selectAccount(pool, process.env, accountId.data, Boolean(body.confirmOpenPositions));
+          await setAccountDeployment(pool, process.env, accountId.data, "deploy", Boolean(body.confirmOpenPositions));
+          await saveMemberWorkflowStep(pool, owner, "symbol");
+          accountSummaryCache.clear();
+          return json({ ok: true, message: "Connecting to MT5 demo terminal…" });
+        }
+        if (action === "select") {
+          const accountId = accountIdSchema.safeParse(String(body.accountId ?? ""));
+          if (!accountId.success) return json({ error: "Choose a valid account." }, 400);
+          await selectAccount(pool, process.env, accountId.data, Boolean(body.confirmOpenPositions));
+          await clearMemberVerifiedSymbol(pool, owner, "symbol");
+          accountSummaryCache.clear();
+          return json({ ok: true });
+        }
+        if (action === "disconnect") {
+          const accounts = await getCachedTickwireAccounts(pool, twEnv);
+          const target = String(body.accountId ?? "") || accounts.find((a) => a.selected)?.id || "";
+          if (!accountIdSchema.safeParse(target).success) return json({ error: "No connected account to disconnect." }, 400);
+          await stopTickwireDemoEngine(owner, twEnv);
+          await setAccountDeployment(pool, process.env, target, "undeploy", Boolean(body.confirmOpenPositions));
+          await clearMemberVerifiedSymbol(pool, owner, "connect");
+          accountSummaryCache.clear();
+          return json({ ok: true, message: "Disconnected. Any open broker positions were left open in MT5 — close them in MT5 if you want them closed." });
+        }
+        return json({ error: "Unsupported broker action." }, 400);
+      } catch (err) {
+        if (err instanceof AccountError) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
+
+    if (path === "/api/cb/workspace/symbol/verify" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const inputSymbol = typeof body.symbol === "string" ? body.symbol.trim() : "";
+      if (!isWellFormedSymbolInput(inputSymbol)) return json({ error: "Enter a symbol name using letters, numbers, spaces, . _ - or # (max 48 characters)." }, 400);
+      const candidate = typeof body.candidate === "string" ? body.candidate.trim() : "";
+      if (candidate) {
+        const list = await fetchBrokerSymbolList(twEnv);
+        if (!list.ok) return json({ ok: false, exact: null, candidates: [], verified: null, message: list.message, slippageWarning: SLIPPAGE_WARNING });
+        const { exact, candidates } = matchBrokerSymbolCandidates(inputSymbol, list.symbols);
+        if (candidate !== exact && !candidates.includes(candidate)) {
+          return json({ error: "That candidate is not a safe match for what you typed. Retype the exact broker symbol." }, 400);
+        }
+        const verified = await verifyExactBrokerSymbol(twEnv, candidate, fetch, list);
+        if (!verified.ok) return json({ ok: false, requested: inputSymbol, exact: candidate, candidates: [], verified: null, message: verified.message, slippageWarning: SLIPPAGE_WARNING });
+        return json({ ok: true, requested: inputSymbol, exact: candidate, candidates: [], verified: verified.summary, message: `Broker symbol "${candidate}" verified with live specification and fresh quote.`, slippageWarning: SLIPPAGE_WARNING });
+      }
+      const result = await inspectRequestedSymbol(twEnv, inputSymbol);
+      return json({ ...result, requested: inputSymbol, slippageWarning: SLIPPAGE_WARNING });
+    }
+
+    if (path === "/api/cb/workspace/symbol/confirm" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const brokerSymbol = typeof body.brokerSymbol === "string" ? body.brokerSymbol.trim() : "";
+      if (!isWellFormedSymbolInput(brokerSymbol)) return json({ error: "Confirm a valid broker symbol." }, 400);
+      const verified = await verifyExactBrokerSymbol(twEnv, brokerSymbol);
+      if (!verified.ok) return json({ error: verified.message }, 409);
+      await saveVerifiedBrokerSymbol(pool, owner, brokerSymbol);
+      await database().query(TICKWIRE_LEDGER_DDL);
+      await updateTickwireSession(pool, owner, () => ({
+        symbol: brokerSymbol,
+        watchlist: [brokerSymbol],
+        pairLots: { [brokerSymbol]: verified.summary.minVolume },
+        pairConfig: { [brokerSymbol]: { lot: verified.summary.minVolume, orders: 1, enabled: true, auto: true } },
+        lastReason: `Verified broker symbol ${brokerSymbol} confirmed for the next demo session.`,
+      }), twEnv);
+      return json({ ok: true, verifiedSymbol: brokerSymbol, verified: verified.summary });
+    }
+
+    if (path === "/api/cb/workspace/symbol/reset" && request.method === "POST") {
+      const session = await getTickwireSession(pool, owner, twEnv);
+      if (session.running) return json({ error: "Stop the bot before changing the symbol." }, 409);
+      await clearMemberVerifiedSymbol(pool, owner, "symbol");
+      return json({ ok: true });
+    }
+
+    if (path === "/api/cb/workspace/accept-demo" && request.method === "POST") {
+      const wf = await loadMemberWorkflow(pool, owner);
+      const session = await getTickwireSession(pool, owner, twEnv);
+      if (session.running) return json({ error: "Stop the bot before running the 1-trade demo safety check." }, 409);
+      if (!wf.verifiedSymbol) return json({ error: "Verify and confirm a symbol first." }, 400);
+      const result = await runBrokerDemoAcceptanceTest(twEnv, pool, owner, wf.verifiedSymbol, fetch, 800, { allowBrokerVerifiedSymbol: true });
+      return json({ ok: result.ok, steps: result.steps, message: result.message, errorCode: result.errorCode ?? null, session: await getTickwireSession(pool, owner, twEnv) }, result.ok ? 200 : 409);
+    }
+
+    if (path === "/api/cb/workspace/stop" && request.method === "POST") {
+      return stopTickwireDemoEngine(owner, twEnv);
+    }
+
+    if (path === "/api/cb/workspace/start" && request.method === "POST") {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const wf = await loadMemberWorkflow(pool, owner);
+      const currentSession = await getTickwireSession(pool, owner, twEnv);
+      if (currentSession.running) return json({ error: "The bot is already running.", errorCode: "SESSION_RUNNING" }, 409);
+      if (!wf.verifiedSymbol) return json({ error: "Verify and confirm a symbol before starting.", errorCode: "NO_VERIFIED_SYMBOL" }, 400);
+      const verifiedSymbol = wf.verifiedSymbol;
+      const profitTargetUsd = Number.isFinite(Number(body.profitTargetUsd)) && Number(body.profitTargetUsd) >= 0 ? Number(body.profitTargetUsd) : 0;
+
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: StartupStreamEvent) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+          try {
+            const rec = await reconcileDemoAccount(twEnv);
+            if (!rec.ok || !rec.account) {
+              send({ type: "step", step: "broker_connect", label: "Connecting to MT5 server", status: "failed", detail: rec.message } satisfies StartupStepEvent);
+              send({ type: "done", started: false, message: rec.message, errorCode: rec.errorCode });
+              return;
+            }
+            send({ type: "step", step: "broker_connect", label: "Connecting to MT5 server", status: "passed", detail: `${rec.account.broker} MT5 demo · #${rec.account.login} · ${rec.account.server}` });
+
+            if (!Number.isFinite(rec.account.balance) || !Number.isFinite(rec.account.equity) || !rec.account.currency) {
+              send({ type: "step", step: "account_sync", label: "Syncing account & balance", status: "failed", detail: "Account balance or equity could not be read from the broker." });
+              send({ type: "done", started: false, message: "Account sync failed." });
+              return;
+            }
+            send({
+              type: "step",
+              step: "account_sync",
+              label: "Syncing account & balance",
+              status: "passed",
+              detail: `Balance ${rec.account.balance.toFixed(2)} ${rec.account.currency} · Equity ${rec.account.equity.toFixed(2)} ${rec.account.currency} · Free margin ${rec.account.freeMargin.toFixed(2)}`,
+            });
+
+            const verified = await verifyExactBrokerSymbol(twEnv, verifiedSymbol);
+            if (!verified.ok) {
+              send({ type: "step", step: "market_data", label: "Loading market data", status: "failed", detail: verified.message });
+              send({ type: "done", started: false, message: verified.message });
+              return;
+            }
+            send({
+              type: "step",
+              step: "market_data",
+              label: "Loading market data",
+              status: "passed",
+              detail: `${verifiedSymbol} · Bid ${verified.summary.bid} / Ask ${verified.summary.ask} · Spread ${verified.summary.spreadPoints} pts · Min lot ${verified.summary.minVolume}`,
+            });
+
+            const aiState = await loadAiBrainState(pool).catch(() => null);
+            const keyOk = Boolean(validateOpenRouterKey(process.env));
+            const primaryOk = Boolean(aiState?.selection.enabled && aiState.selection.primaryModelId);
+            if (keyOk && primaryOk && aiState?.selection.primaryModelId) {
+              send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "passed", detail: `Primary model ${aiState.selection.primaryModelId} configured. Open positions managed by non-AI safety rules.` });
+            } else {
+              const why = !keyOk
+                ? "OPENROUTER_API_KEY is not set on the server — bot will monitor and manage open positions only; NO new AI trades will open."
+                : "AI Brain or a primary model is not enabled — bot will monitor only; NO new AI trades will open.";
+              send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "warning", detail: why });
+            }
+
+            const startRes = await startTickwireDemoEngine(owner, twEnv, { profitTargetUsd }, { verifiedSymbol, workspaceFlow: true });
+            const data = (await startRes.json().catch(() => ({}))) as { error?: string; errorCode?: string; session?: { running?: boolean } };
+            if (startRes.ok && data.session?.running === true) {
+              send({ type: "step", step: "engine_online", label: "Trading engine online", status: "passed", detail: "Demo session confirmed running. Auto lot and risk gates active." });
+              send({ type: "done", started: true, message: "Bot started on verified demo account." });
+            } else {
+              const errMsg = data.error || "Start was not confirmed by the execution engine.";
+              send({ type: "step", step: "engine_online", label: "Trading engine online", status: "failed", detail: errMsg });
+              send({ type: "done", started: false, message: errMsg, errorCode: data.errorCode });
+            }
+          } catch {
+            send({ type: "done", started: false, message: "Startup interrupted by an unexpected server error. Bot was not started." });
+          } finally {
+            controller.close();
+          }
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "application/x-ndjson; charset=utf-8",
+          "cache-control": "no-store, no-transform",
+          "x-accel-buffering": "no",
+        },
+      });
+    }
+
+    return json({ error: "Unknown workspace endpoint." }, 404);
+  } catch (err) {
+    if (err instanceof AccountError) return json({ error: err.message }, err.status);
+    throw err;
+  }
 }
