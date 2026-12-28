@@ -6,8 +6,32 @@ import { matchBrokerSymbolCandidates } from "../artifacts/coyn-booster/src/lib/b
 import { DEFAULT_BOT_SWITCHES } from "../artifacts/coyn-booster/src/lib/bot-switches";
 import { runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 import { reconcileDemoAccount } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
+import { readCachedOpenRouterPricingMap } from "../artifacts/coyn-booster/src/lib/bot-workspace.server";
 
 const NOW = Date.UTC(2026, 11, 24, 14, 0, 0);
+
+test("workspace pricing never waits for a slow catalog and does not invent missing prices", async () => {
+  const ids = ["google/gemma-4-31b-it:free", "missing-price", "unlisted"];
+  let resolveResponse!: (response: Response) => void;
+  let calls = 0;
+  const fetcher: typeof fetch = async () => {
+    calls++;
+    return new Promise<Response>((resolve) => { resolveResponse = resolve; });
+  };
+  assert.deepEqual(readCachedOpenRouterPricingMap(ids, fetcher), {
+    "google/gemma-4-31b-it:free": null, "missing-price": null, unlisted: null,
+  });
+  readCachedOpenRouterPricingMap(ids, fetcher);
+  assert.equal(calls, 1);
+  resolveResponse(Response.json({ data: [
+    { id: ids[0], pricing: { prompt: "0", completion: "0" } },
+    { id: ids[1], pricing: { prompt: null, completion: "0" } },
+  ] }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(readCachedOpenRouterPricingMap(ids, fetcher), {
+    "google/gemma-4-31b-it:free": { input: 0, output: 0 }, "missing-price": null, unlisted: null,
+  });
+});
 
 test("symbol candidates never cross family or digit boundaries (Weltrade FX Vol / FlipX safety)", () => {
   const brokerSymbols = ["FX Vol 20", "FX Vol 200", "SFX Vol 20", "FlipX 1", "FlipX 2", "FX Vol 20m"];

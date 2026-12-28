@@ -265,6 +265,24 @@ export async function inspectRequestedSymbol(
 
 const PRICING_TTL_MS = 10 * 60_000;
 let cachedPricing: { atMs: number; map: Record<string, { input: number; output: number } | null> } | null = null;
+let pricingRefresh: Promise<void> | null = null;
+let nextPricingRetryAt = 0;
+
+/** Return cached pricing without making workspace loading wait on OpenRouter. */
+export function readCachedOpenRouterPricingMap(
+  allowlistedIds: ReadonlyArray<string>,
+  fetcher: typeof fetch = fetch,
+): Record<string, { input: number; output: number } | null> {
+  const now = Date.now();
+  const fresh = cachedPricing && now - cachedPricing.atMs < PRICING_TTL_MS;
+  if (!fresh && !pricingRefresh && now >= nextPricingRetryAt) {
+    nextPricingRetryAt = now + 30_000;
+    pricingRefresh = fetchOpenRouterPricingMap(allowlistedIds, fetcher)
+      .then(() => {})
+      .finally(() => { pricingRefresh = null; });
+  }
+  return Object.fromEntries(allowlistedIds.map((id) => [id, fresh ? cachedPricing!.map[id] ?? null : null]));
+}
 
 /** Retrieves live per-1M-token USD pricing from OpenRouter's public /models catalog (cached 10 min). Null when unavailable. */
 export async function fetchOpenRouterPricingMap(
@@ -291,8 +309,10 @@ export async function fetchOpenRouterPricingMap(
     for (const id of allowlistedIds) {
       const row = byId.get(id);
       const pricing = row?.pricing as Record<string, unknown> | undefined;
-      const pIn = Number(pricing?.prompt);
-      const pOut = Number(pricing?.completion);
+      const priceValue = (value: unknown) =>
+        (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) ? Number(value) : NaN;
+      const pIn = priceValue(pricing?.prompt);
+      const pOut = priceValue(pricing?.completion);
       map[id] =
         Number.isFinite(pIn) && pIn >= 0 && Number.isFinite(pOut) && pOut >= 0
           ? { input: Math.round(pIn * 1e8) / 100, output: Math.round(pOut * 1e8) / 100 }

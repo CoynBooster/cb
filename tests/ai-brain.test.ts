@@ -317,6 +317,26 @@ test("RouterLab GPT uses its own key and pinned endpoint and fails closed on err
   assert.ok(!JSON.stringify(status).includes(env.ROUTERLAB_API_KEY));
 });
 
+test("free OpenRouter model uses the configured gateway and waits when rate limited", async () => {
+  const selection = {
+    enabled: true, primaryModelId: "google/gemma-4-31b-it:free", reviewerModelIds: [],
+    modelRoles: {}, reviewMode: "primary_only" as const, dailySpendCapUsd: 2,
+    monthlySpendCapUsd: 20, lowBalanceWarnUsd: 1, requestTimeoutMs: 5000, maxRetries: 0,
+  };
+  const result = await runAiBrainDecision({
+    snapshot: baseSnapshot(), selection,
+    usage: { dailySpendUsd: 0, monthlySpendUsd: 0, reportedBalanceUsd: null, callsToday: 0 },
+    env: BASE_ENV, nowMs: NOW,
+    transport: async (url, init) => {
+      assert.equal(String(url), "https://openrouter.ai/api/v1/chat/completions");
+      assert.equal(JSON.parse(String(init?.body)).model, selection.primaryModelId);
+      return new Response("rate limited", { status: 429 });
+    },
+  });
+  assert.equal(result.decision, "WAIT");
+  assert.equal(result.failureCode, "rate_limited");
+});
+
 test("4-state model verification strictly separates selected, key_configured, available, and test_passed", async () => {
   const statusNoKey = buildAiBrainPublicStatus({
     selection: {

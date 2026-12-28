@@ -1,5 +1,11 @@
 # Universal trading request — implemented increments and exact limits
 
+## Workspace responsiveness and OpenRouter free model
+
+The workspace shell renders while its real account state loads. OpenRouter pricing refreshes in the background; prices remain unavailable until retrieved. Broker dashboard reads and the startup broker/symbol checks run in parallel, but Start still waits for fresh broker, symbol and risk verification and may be delayed by the host or provider.
+
+The model picker includes `google/gemma-4-31b-it:free`. Add `OPENROUTER_API_KEY` privately in Render, then select the model in the workspace; it is not selected automatically. OpenRouter free availability and limits can change, and a configured key or model choice does not prove a successful provider response. AI and broker failures remain fail-closed.
+
 ## Workspace AI Brain — RouterLab GPT trial
 
 The workspace AI Brain supports the separate `gpt-6-luna-trial` RouterLab model when explicitly selected. It uses `ROUTERLAB_API_KEY` and the fixed `https://api.routerlab.ch/v1` gateway, not the OpenRouter key. Stop the demo bot, select GPT 6 Luna on the Models step, save, then manually start when ready. Model selection is not automatic and the key being configured does not prove a live response. Failed, malformed, mismatched-model or unavailable responses produce WAIT. Existing broker identity, execution and risk gates still apply.

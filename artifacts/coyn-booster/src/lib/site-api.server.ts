@@ -96,7 +96,7 @@ import {
 import {
   clearMemberVerifiedSymbol,
   fetchBrokerSymbolList,
-  fetchOpenRouterPricingMap,
+  readCachedOpenRouterPricingMap,
   fetchRecentClosedTrades,
   inspectRequestedSymbol,
   isWellFormedSymbolInput,
@@ -1450,16 +1450,18 @@ function toAccountDto(a: Awaited<ReturnType<typeof listAccounts>>[number]): Work
 
 async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentOwner: boolean): Promise<WorkspaceStateDto> {
   const pool = database();
-  const wf = await loadMemberWorkflow(pool, owner);
-  const plan = await getMemberPlanStatus(pool, owner, siteOwner);
-  const aiState = await loadAiBrainState(pool);
+  const [wf, plan, aiState] = await Promise.all([
+    loadMemberWorkflow(pool, owner),
+    getMemberPlanStatus(pool, owner, siteOwner),
+    loadAiBrainState(pool),
+  ]);
   const brainPublic = buildAiBrainPublicStatus({
     selection: aiState.selection,
     usage: aiState.usage,
     modelChecks: aiState.modelChecks,
     env: process.env,
   });
-  const pricing = await fetchOpenRouterPricingMap(OPENROUTER_ALLOWLISTED_MODELS.map((m) => m.id));
+  const pricing = readCachedOpenRouterPricingMap(OPENROUTER_ALLOWLISTED_MODELS.map((m) => m.id));
 
   const modelStates: WorkspaceStateDto["models"]["modelStates"] = {};
   const memberSelected = new Set([wf.primaryModelId, ...wf.reviewerModelIds].filter(Boolean));
@@ -1552,18 +1554,17 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
   const selectedRaw = accountsRaw.find((a) => a.selected) ?? null;
   const accountDto = selectedRaw ? toAccountDto(selectedRaw) : null;
 
-  let rec: Awaited<ReturnType<typeof reconcileDemoAccount>> | null = null;
   const brokerConnected = Boolean(selectedRaw && selectedRaw.connectionStatus === "CONNECTED");
-  if (brokerConnected) {
-    rec = await reconcileDemoAccount(twEnv).catch(() => null);
-  }
-  const closedFetch = brokerConnected && wf.verifiedSymbol ? await fetchRecentClosedTrades(twEnv).catch(() => null) : null;
+  const [rec, closedFetch, closedSummary] = await Promise.all([
+    brokerConnected ? reconcileDemoAccount(twEnv).catch(() => null) : null,
+    brokerConnected && wf.verifiedSymbol ? fetchRecentClosedTrades(twEnv).catch(() => null) : null,
+    brokerConnected
+      ? fetchClosedSessionResultCached(twEnv, session.sessionStartedAt ?? new Date(Date.now() - 7 * 86_400_000).toISOString()).catch(() => null)
+      : null,
+  ]);
 
   let wins: number | null = null;
   let losses: number | null = null;
-  const closedSummary = brokerConnected
-    ? await fetchClosedSessionResultCached(twEnv, session.sessionStartedAt ?? new Date(Date.now() - 7 * 86_400_000).toISOString()).catch(() => null)
-    : null;
   if (closedSummary) {
     wins = closedSummary.wins;
     losses = closedSummary.losses;
@@ -1913,7 +1914,11 @@ async function handleWorkspaceRoutes(
               send({ type: "done", started: false, message: "The selected Tickwire account changed. Synchronize the account binding before starting.", errorCode: "ACCOUNT_BINDING_CONFLICT" });
               return;
             }
-            const rec = await reconcileDemoAccount(latestEnv);
+            const [rec, verified, aiState] = await Promise.all([
+              reconcileDemoAccount(latestEnv),
+              verifyExactBrokerSymbol(latestEnv, verifiedSymbol),
+              loadAiBrainState(pool).catch(() => null),
+            ]);
             if (!rec.ok || !rec.account) {
               send({ type: "step", step: "broker_connect", label: "Connecting to MT5 server", status: "failed", detail: rec.message } satisfies StartupStepEvent);
               send({ type: "done", started: false, message: rec.message, errorCode: rec.errorCode });
@@ -1934,7 +1939,6 @@ async function handleWorkspaceRoutes(
               detail: `Balance ${rec.account.balance.toFixed(2)} ${rec.account.currency} · Equity ${rec.account.equity.toFixed(2)} ${rec.account.currency} · Free margin ${rec.account.freeMargin.toFixed(2)}`,
             });
 
-            const verified = await verifyExactBrokerSymbol(latestEnv, verifiedSymbol);
             if (!verified.ok) {
               send({ type: "step", step: "market_data", label: "Loading market data", status: "failed", detail: verified.message });
               send({ type: "done", started: false, message: verified.message });
@@ -1948,7 +1952,6 @@ async function handleWorkspaceRoutes(
               detail: `${verifiedSymbol} · Bid ${verified.summary.bid} / Ask ${verified.summary.ask} · Spread ${verified.summary.spreadPoints} pts · Min lot ${verified.summary.minVolume}`,
             });
 
-            const aiState = await loadAiBrainState(pool).catch(() => null);
             const gateway = aiBrainGateway(aiState?.selection.primaryModelId ?? null, process.env);
             const keyOk = Boolean(gateway.apiKey && gateway.baseUrl);
             const primaryOk = Boolean(aiState?.selection.enabled && aiState.selection.primaryModelId);

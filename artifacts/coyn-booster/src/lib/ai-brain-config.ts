@@ -66,6 +66,15 @@ export const AI_REVIEW_MODE_LABELS: Record<AiReviewMode, string> = {
  */
 export const OPENROUTER_ALLOWLISTED_MODELS: ReadonlyArray<AllowlistedAiModel> = [
   {
+    id: "google/gemma-4-31b-it:free",
+    displayName: "Google Gemma 4 31B (OpenRouter free)",
+    providerName: "Google",
+    suggestedRole: "primary_analyst",
+    roleGuidance: "Free-tier model subject to availability and rate limits; verify before use.",
+    pricingUrl: "https://openrouter.ai/google/gemma-4-31b-it:free",
+    pricingUsdPerMillion: null,
+  },
+  {
     id: "openai/gpt-5.5",
     displayName: "OpenAI GPT-5.5",
     providerName: "OpenAI",

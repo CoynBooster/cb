@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Bot,
@@ -20,7 +19,6 @@ import {
   Square,
   TrendingDown,
   TrendingUp,
-  XCircle,
   Zap,
 } from "lucide-react";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
@@ -30,9 +28,6 @@ import { CBMark } from "./shared";
 import { modelIdentity } from "../../lib/model-identity";
 import { AI_ROLE_LABELS, type AiModelRole } from "../../lib/ai-brain-config";
 import {
-  STARTUP_STEP_LABELS,
-  type StartupStepEvent,
-  type StartupStepId,
   type StartupStreamEvent,
   type VerifiedSymbolSummary,
   type WorkspaceStateDto,
@@ -40,8 +35,6 @@ import {
 } from "../../lib/bot-workspace";
 import { createNdjsonParser } from "../../lib/ndjson-stream";
 import "./workspace.css";
-
-type ChecklistRowState = { status: "pending" | "active" | "passed" | "warning" | "failed"; detail?: string };
 
 const MODEL_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   test_passed: { label: "Test passed", cls: "border-emerald-400/40 bg-emerald-500/10 text-emerald-200" },
@@ -55,6 +48,7 @@ const MODEL_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
 };
 
 function shortModelName(modelId: string, displayName?: string): string {
+  if (modelId.startsWith("google/gemma-")) return "Gemma";
   const ident = modelIdentity(modelId);
   if (ident.label === "OpenAI") return "ChatGPT";
   if (ident.label === "Anthropic") return "Claude";
@@ -119,6 +113,8 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [stickyStep, setStickyStep] = useState<WorkspaceStep | null>(null);
+  const initialized = useRef(false);
+  const loadEpoch = useRef(0);
 
   // Model selection draft
   const [draftPrimary, setDraftPrimary] = useState<string | null>(null);
@@ -153,7 +149,6 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
 
   // Bot start / live
   const [starting, setStarting] = useState(false);
-  const [startupRows, setStartupRows] = useState<Record<StartupStepId, ChecklistRowState>>(() => initialChecklistRows());
   const [startupError, setStartupError] = useState<string | null>(null);
   const [botBusy, setBotBusy] = useState(false);
   const [hideProfit, setHideProfit] = useState(false);
@@ -176,17 +171,23 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       setLoading(false);
       return previewState;
     }
+    const epoch = loadEpoch.current;
     try {
       const res = await memberFetch("/api/cb/workspace/state", { cache: "no-store" });
       const data = (await res.json().catch(() => ({}))) as WorkspaceStateDto & { error?: string };
       if (!res.ok) throw new Error(data.error || "Workspace status could not be loaded.");
+      if (epoch !== loadEpoch.current) return null;
       setState(data);
       setLoadError(null);
-      if (initial) { syncModelDraftFromServer(data); setStickyStep(data.step); }
+      if (!initialized.current) {
+        initialized.current = true;
+        syncModelDraftFromServer(data);
+        setStickyStep(data.step);
+      }
       else if (adoptStep) setStickyStep(data.step);
       return data;
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Workspace status unavailable.");
+      if (epoch === loadEpoch.current) setLoadError(err instanceof Error ? err.message : "Workspace status unavailable.");
       return null;
     } finally {
       if (initial) setLoading(false);
@@ -500,7 +501,6 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
     if (previewState) { setNotice("Layout preview only — no broker, AI provider or order action is called."); return; }
     setStarting(true);
     setStartupError(null);
-    setStartupRows(initialChecklistRows());
     setNotice(null);
     try {
       const res = await memberFetch("/api/cb/workspace/start", {
@@ -515,20 +515,12 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
-      const order: StartupStepId[] = ["broker_connect", "account_sync", "market_data", "ai_models", "engine_online"];
       let doneStarted = false;
       let doneMessage = "";
+      const warnings: string[] = [];
       const parser = createNdjsonParser<StartupStreamEvent>((event) => {
         if (event.type === "step") {
-          const nextIdx = order.findIndex((id) => id === event.step) + 1;
-          const nextPending = order[nextIdx] ?? null;
-          setStartupRows((prev) => ({
-            ...prev,
-            [event.step]: { status: event.status, detail: event.detail },
-            ...(event.status !== "failed" && nextPending && prev[nextPending].status === "pending"
-              ? { [nextPending]: { status: "active" as const } }
-              : {}),
-          }));
+          if (event.status === "warning") warnings.push(event.detail);
         } else if (event.type === "done") {
           doneStarted = event.started;
           doneMessage = event.message;
@@ -543,10 +535,13 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       parser.push(decoder.decode());
       parser.end();
       if (doneStarted) {
-        await loadState(false, true);
+        loadEpoch.current++;
+        setState((previous) => previous ? { ...previous, bot: { ...previous.bot, running: true } } : previous);
+        setStickyStep("ready");
         setStarting(false);
+        if (warnings.length) setNotice(warnings.join(" "));
+        void loadState(false, true);
       } else {
-        setStartupRows((prev) => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v.status === "active" ? { status: "pending" } : v])) as Record<StartupStepId, ChecklistRowState>);
         setStartupError(doneMessage || "Startup stopped before the bot was confirmed online.");
       }
     } catch (err) {
@@ -562,6 +557,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       const res = await memberFetch("/api/cb/workspace/stop", { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string; session?: { running?: boolean } };
       if (!res.ok) throw new Error(data.error || "Stop request was not confirmed.");
+      loadEpoch.current++;
       if (data.session?.running === false) {
         setNotice("Bot stopped. New entries are disabled; open positions remain open at your broker.");
       }
@@ -573,16 +569,17 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
     }
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#040a14] text-white">
-        <WorkspaceHeader canAdmin={false} onSignOut={onSignOut} />
-        <div className="mx-auto flex max-w-2xl flex-col items-center px-4 py-24 text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-sky-400" />
-          <p className="mt-4 text-sm text-slate-300">Loading your real workspace state…</p>
-        </div>
-      </div>
-    );
+  async function refreshAfterStart() {
+    setBotBusy(true);
+    try {
+      const refreshed = await loadState(false, true);
+      if (refreshed) {
+        setStartupError(null);
+        setStarting(false);
+      }
+    } finally {
+      setBotBusy(false);
+    }
   }
 
   const running = Boolean(state?.bot.running);
@@ -619,7 +616,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
               <span>AI Models</span>
               <Bot size={14} className="shrink-0 text-sky-400" />
             </div>
-            <p className="mt-2 text-xl font-bold text-white sm:text-2xl">{(state?.models.primaryModelId ? 1 : 0) + (state?.models.reviewerModelIds.length ?? 0)}</p>
+            <p className="mt-2 text-xl font-bold text-white sm:text-2xl">{state ? (state.models.primaryModelId ? 1 : 0) + state.models.reviewerModelIds.length : "—"}</p>
             <p className="mt-0.5 text-[10px] text-slate-400 sm:text-xs">Selected</p>
           </div>
           <div className="rounded-2xl border border-white/10 bg-[#0a1424] p-3 sm:p-4">
@@ -642,6 +639,9 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
           </div>
         </section>
 
+        {loading && !state && (
+          <p role="status" className="mt-4 text-xs text-slate-400">Connecting to your workspace. Broker controls become available when account status is confirmed.</p>
+        )}
         {loadError && (
           <div role="alert" className="mt-4 rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-100">
             {loadError}
@@ -653,9 +653,19 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
             {notice || state?.notice}
           </p>
         )}
+        {starting && (
+          <div role={startupError ? "alert" : "status"} className="mt-4 rounded-xl border border-sky-400/20 bg-sky-500/[0.07] p-3 text-xs leading-5 text-sky-100">
+            {startupError
+              ? `Start was not confirmed: ${startupError}${running ? " The latest workspace status reports the bot is running." : ""}`
+              : running
+                ? "The latest workspace status reports the bot is running; waiting for the start response."
+                : "Start requested. Waiting for broker and safety confirmation; the bot is not yet confirmed running."}
+            {startupError && <button type="button" disabled={botBusy} className="ml-3 underline disabled:opacity-50" onClick={() => void refreshAfterStart()}>Refresh status</button>}
+          </div>
+        )}
 
         {/* Step bar */}
-        {!running && !starting && (
+        {state && !running && !starting && (
           <nav aria-label="Setup steps" className="mt-6 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-[#070f1d] p-1.5 text-xs">
             {(
               [
@@ -680,7 +690,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
         )}
 
         {/* STEP 1: MODEL SELECTION */}
-        {activeStep === "models" && !running && !starting && (
+        {state && activeStep === "models" && !running && !starting && (
           <section className="mt-4 rounded-3xl border border-sky-400/20 bg-[#081324]/95 p-5 shadow-[0_24px_70px_-30px_rgba(14,165,233,0.4)]" aria-label="Choose your AI models">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-semibold text-white">Choose your AI models</h2>
@@ -1090,7 +1100,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
         )}
 
         {/* STEP 4: READY TO START */}
-        {activeStep === "ready" && !running && !starting && !showChangeSymbol && brokerConnected && state && (
+        {activeStep === "ready" && !running && !showChangeSymbol && brokerConnected && state && (
           <div className="mt-4 space-y-4">
             <section className="rounded-3xl border border-sky-400/25 bg-[#081324]/95 p-5">
               <div className="flex items-center justify-between gap-2">
@@ -1098,7 +1108,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                   <Zap size={18} className="text-sky-400" />
                   <h2 className="font-semibold text-white">Coyn Booster AI Bot</h2>
                 </div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300"><span className="h-2 w-2 rounded-full bg-zinc-500" />Idle</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300"><span className="h-2 w-2 rounded-full bg-zinc-500" />{starting ? "Checking" : "Idle"}</span>
               </div>
               <ModelChipsRow state={state} />
 
@@ -1110,6 +1120,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                   </div>
                   <button
                     type="button"
+                    disabled={starting}
                     onClick={() => setShowChangeSymbol(true)}
                     className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400/40"
                   >
@@ -1130,7 +1141,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                   {state.canManageAccounts && (
                     <button
                       type="button"
-                      disabled={brokerBusy}
+                      disabled={brokerBusy || starting}
                       onClick={() => void syncEnvironmentAccount()}
                       className="mt-3 min-h-11 rounded-xl border border-amber-300/40 bg-amber-400/15 px-4 text-xs font-bold text-amber-100 hover:bg-amber-400/20 disabled:opacity-50"
                     >
@@ -1154,7 +1165,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                   </p>
                   <button
                     type="button"
-                    disabled={acceptBusy}
+                    disabled={acceptBusy || starting}
                     onClick={() => void runAcceptanceTest()}
                     className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-bold text-sky-100 hover:bg-sky-500/25 disabled:opacity-50"
                   >
@@ -1173,7 +1184,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                 <div className="mt-4 rounded-2xl border border-white/15 bg-black/30 p-4 text-xs">
                   <p className="font-semibold text-white">Previous execution requires reconciliation ({state.bot.safetyReviewCount})</p>
                   <p className="mt-1 text-slate-400">We reconcile broker positions and orders before allowing new entries — never resend an uncertain order.</p>
-                  <button type="button" disabled={reconcileBusy} onClick={() => void reconcileAccount()} className="mt-3 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15">
+                  <button type="button" disabled={reconcileBusy || starting} onClick={() => void reconcileAccount()} className="mt-3 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15">
                     {reconcileBusy ? "Reconciling…" : "Reconcile with broker"}
                   </button>
                 </div>
@@ -1181,72 +1192,16 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
 
               <button
                 type="button"
-                disabled={botBusy || Boolean(state.accountBindingConflict)}
+                disabled={botBusy || starting || Boolean(state.accountBindingConflict)}
                 onClick={() => void startBotWithRealSteps()}
                 className="mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 py-3.5 text-base font-bold text-[#031020] shadow-[0_12px_32px_-10px_rgba(56,189,248,0.7)] transition hover:brightness-110 disabled:opacity-50"
               >
-                <Power size={18} /> Start Bot
+                <Power size={18} /> {starting ? "Checking broker and safety…" : "Start Bot"}
               </button>
             </section>
 
-            <BrokerAccountCard state={state} showAccountNumber={showAccountNumber} onToggleNumber={() => setShowAccountNumber((v) => !v)} onDisconnect={() => void disconnectBroker()} disconnectBusy={brokerBusy} />
+            <BrokerAccountCard state={state} showAccountNumber={showAccountNumber} onToggleNumber={() => setShowAccountNumber((v) => !v)} onDisconnect={() => void disconnectBroker()} disconnectBusy={brokerBusy || starting} />
           </div>
-        )}
-
-        {/* STARTING CHECKLIST — real streamed steps only */}
-        {starting && (
-          <section className="mt-4 space-y-4" aria-label="Starting bot">
-            <div className="rounded-3xl border border-sky-400/25 bg-[#081324] p-5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Zap size={18} className="text-sky-400" />
-                  <span className="font-semibold text-white">Coyn Booster AI Bot</span>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-200"><span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />Starting</span>
-              </div>
-              {state && <ModelChipsRow state={state} />}
-
-              <div className="mt-5 rounded-2xl border border-sky-400/20 bg-[#050e1c] p-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-lg bg-sky-500/15 text-sky-300"><Bot size={18} /></span>
-                  <h2 className="text-base font-bold text-white">Starting bot</h2>
-                </div>
-                <ul className="mt-4 space-y-3">
-                  {(Object.keys(STARTUP_STEP_LABELS) as StartupStepId[]).map((id) => {
-                    const row = startupRows[id];
-                    return (
-                      <li key={id} className="flex items-start gap-2.5 text-sm">
-                        <span className="mt-0.5 shrink-0">
-                          {row.status === "passed" ? <Check size={16} strokeWidth={3} className="text-sky-300" />
-                            : row.status === "warning" ? <AlertTriangle size={16} className="text-amber-300" />
-                            : row.status === "failed" ? <XCircle size={16} className="text-red-300" />
-                            : row.status === "active" ? <Loader2 size={16} className="animate-spin text-sky-300" />
-                            : <span className="block h-4 w-4 rounded-full border border-white/20" />}
-                        </span>
-                        <div className="min-w-0">
-                          <p className={row.status === "pending" ? "text-slate-400" : row.status === "warning" ? "font-medium text-amber-200" : row.status === "failed" ? "font-medium text-red-200" : "font-medium text-sky-100"}>
-                            {STARTUP_STEP_LABELS[id]}
-                          </p>
-                          {row.detail && <p className="mt-0.5 break-words text-[11px] leading-4 text-slate-400">{row.detail}</p>}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-
-              {startupError && (
-                <div role="alert" className="mt-4 rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
-                  <p className="text-sm font-semibold text-red-100">Bot was not started</p>
-                  <p className="mt-1 break-words text-xs leading-5 text-red-200">{startupError}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => void startBotWithRealSteps()} className="rounded-xl bg-sky-400 px-4 py-2 text-xs font-bold text-[#031020]">Try again</button>
-                    <button type="button" onClick={() => { setStarting(false); void loadState(false); }} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-white">Back to setup</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
         )}
 
         {/* LIVE DASHBOARD */}
@@ -1451,16 +1406,6 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
       </main>
     </div>
   );
-}
-
-function initialChecklistRows(): Record<StartupStepId, ChecklistRowState> {
-  return {
-    broker_connect: { status: "pending" },
-    account_sync: { status: "pending" },
-    market_data: { status: "pending" },
-    ai_models: { status: "pending" },
-    engine_online: { status: "pending" },
-  };
 }
 
 function WorkspaceHeader({ canAdmin, onSignOut }: { canAdmin: boolean; onSignOut: () => void }) {
