@@ -4,14 +4,12 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("FXAPIS workspace displays read-only migration and currency blockers", () => {
+test("FXAPIS workspace retains its read-only notice without the readiness panel", () => {
   const workspace = read("artifacts/coyn-booster/src/components/cb/BotFlowWorkspace.tsx");
-  const readiness = read("artifacts/coyn-booster/src/components/cb/FxapisReadiness.tsx");
-  assert.match(workspace, /providerMode === "fxapis_readonly".*FxapisReadiness/);
-  assert.match(readiness, /not switched to trading/);
-  assert.match(readiness, /status\.currencyBlocker/);
-  assert.match(readiness, /No AI analysis is requested for entries blocked/);
-  assert.match(readiness, /freshness not confirmed/);
+  const api = read("artifacts/coyn-booster/src/lib/site-api.server.ts");
+  assert.doesNotMatch(workspace, /FxapisReadiness/);
+  assert.match(workspace, /providerMode === "fxapis_readonly" \? state\.notice/);
+  assert.match(api, /FXAPIS is selected for read-only checks only\. Trading is not switched over/);
 });
 
 test("client navigation exposes Dashboard, Certificates, Plans, Support, and Account without duplicate certificate cards", () => {

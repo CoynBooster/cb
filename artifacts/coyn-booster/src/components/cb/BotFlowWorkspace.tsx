@@ -22,7 +22,6 @@ import {
   Zap,
 } from "lucide-react";
 import { memberFetch, useSiteAuth } from "./SiteAuth";
-import { FxapisReadiness } from "./FxapisReadiness";
 import { BrokerLogo, CurrencyBadgeIcon } from "./BrokerLogo";
 import { ModelProviderMark } from "./ModelProviderMark";
 import { CBMark } from "./shared";
@@ -653,12 +652,14 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
             <button type="button" className="ml-3 underline" onClick={() => void loadState(false)}>Retry</button>
           </div>
         )}
-        {(notice || state?.notice) && (
+        {(state?.providerMode === "fxapis_readonly" ? state.notice : notice || state?.notice) && (
           <p role="status" className="mt-4 rounded-xl border border-sky-400/20 bg-sky-500/[0.07] p-3 text-xs leading-5 text-sky-100">
-            {notice || state?.notice}
+            {state?.providerMode === "fxapis_readonly" ? state.notice : notice || state?.notice}
           </p>
         )}
-        {state?.providerMode === "fxapis_readonly" && <FxapisReadiness canCheck={state.canManageAccounts} />}
+        {state?.providerMode === "fxapis_readonly" && notice && notice !== state.notice && (
+          <p role="status" className="mt-4 text-xs text-slate-300">{notice}</p>
+        )}
         {starting && (
           <div role={startupError ? "alert" : "status"} className="mt-4 rounded-xl border border-sky-400/20 bg-sky-500/[0.07] p-3 text-xs leading-5 text-sky-100">
             {startupError
