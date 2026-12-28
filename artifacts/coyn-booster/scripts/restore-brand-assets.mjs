@@ -13,6 +13,14 @@ for (const file of readdirSync(partsDir).filter((f) => f.endsWith(".json")).sort
   }
 }
 
+const aliases = {
+  "artifacts/coyn-booster/public/apple-touch-icon-v2.png": "artifacts/coyn-booster/public/apple-touch-icon.png",
+  "artifacts/coyn-booster/public/favicon-v2.ico": "artifacts/coyn-booster/public/favicon.ico",
+};
+for (const [destRel, srcRel] of Object.entries(aliases)) {
+  if (!bundle[destRel] && bundle[srcRel]) bundle[destRel] = bundle[srcRel];
+}
+
 for (const [rel, b64] of Object.entries(bundle)) {
   const relInPkg = rel.replace(/^artifacts\/coyn-booster\//, "");
   if (!relInPkg.startsWith("public/")) throw new Error(`Unexpected brand asset path: ${rel}`);
