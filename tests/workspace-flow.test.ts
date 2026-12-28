@@ -5,10 +5,43 @@ import { test } from "node:test";
 import { matchBrokerSymbolCandidates } from "../artifacts/coyn-booster/src/lib/bot-workspace";
 import { DEFAULT_BOT_SWITCHES } from "../artifacts/coyn-booster/src/lib/bot-switches";
 import { runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
-import { reconcileDemoAccount } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
+import { reconcileDemoAccount, verifyPinnedDemoAccount } from "../artifacts/coyn-booster/src/lib/tickwire-execution.server";
 import { readCachedOpenRouterPricingMap } from "../artifacts/coyn-booster/src/lib/bot-workspace.server";
 
 const NOW = Date.UTC(2026, 11, 24, 14, 0, 0);
+
+test("demo verification reports actionable Tickwire failures without exposing response bodies", async () => {
+  const env = {
+    TICKWIRE_API_KEY: "tw_ro_example",
+    TICKWIRE_ACCOUNT_ID: "demo_account",
+    CB_TICKWIRE_EXPECTED_LOGIN: "12345",
+    CB_TICKWIRE_EXPECTED_SERVER: "Demo-Server",
+  };
+  for (const [status, message] of [
+    [401, /read-only key.*HTTP 401/],
+    [403, /read-only key.*HTTP 403/],
+    [404, /account.*HTTP 404/],
+    [429, /rate limiting.*HTTP 429/],
+    [503, /HTTP 503/],
+  ] as const) {
+    const result = await verifyPinnedDemoAccount(env, "read", async () => Response.json({ secret: "private-provider-data" }, { status }));
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.message, message);
+      assert.ok(!result.message.includes("private-provider-data"));
+    }
+  }
+  const offline = await verifyPinnedDemoAccount(env, "read", async () => { throw new Error("private-network-detail"); });
+  assert.equal(offline.ok, false);
+  if (!offline.ok) {
+    assert.equal(offline.errorCode, "TICKWIRE_UNREACHABLE");
+    assert.match(offline.message, /timed out or could not reach/);
+    assert.ok(!offline.message.includes("private-network-detail"));
+  }
+  const invalid = await verifyPinnedDemoAccount(env, "read", async () => Response.json(null));
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) assert.match(invalid.message, /invalid account response/);
+});
 
 test("workspace pricing never waits for a slow catalog and does not invent missing prices", async () => {
   const ids = ["google/gemma-4-31b-it:free", "missing-price", "unlisted"];

@@ -199,11 +199,15 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
   }, [previewState, syncModelDraftFromServer]);
 
   useEffect(() => {
-    void loadState(true);
-    let timer: number | null = null;
-    const tick = () => { if (document.visibilityState === "visible") void loadState(false); };
-    timer = window.setInterval(tick, 3_500);
-    const onFocus = () => void loadState(false);
+    let pollInFlight = true;
+    void loadState(true).finally(() => { pollInFlight = false; });
+    const tick = () => {
+      if (document.visibilityState !== "visible" || pollInFlight) return;
+      pollInFlight = true;
+      void loadState(false).finally(() => { pollInFlight = false; });
+    };
+    const timer = window.setInterval(tick, 3_500);
+    const onFocus = () => tick();
     window.addEventListener("focus", onFocus);
     return () => {
       if (timer) window.clearInterval(timer);

@@ -4,6 +4,8 @@
 
 The workspace shell renders while its real account state loads. OpenRouter pricing refreshes in the background; prices remain unavailable until retrieved. Broker dashboard reads and the startup broker/symbol checks run in parallel, but Start still waits for fresh broker, symbol and risk verification and may be delayed by the host or provider.
 
+Workspace polling does not start another background refresh while the previous one is pending. Demo-account verification reports connection failures, rejected credentials or permissions, missing accounts, rate limits, and other HTTP failures separately without displaying provider response bodies. The account card can show cached account data even when a fresh verification fails; it is not proof the terminal is currently reachable.
+
 The model picker includes `google/gemma-4-31b-it:free`. Add `OPENROUTER_API_KEY` privately in Render, then select the model in the workspace; it is not selected automatically. OpenRouter free availability and limits can change, and a configured key or model choice does not prove a successful provider response. AI and broker failures remain fail-closed.
 
 ## Workspace AI Brain — RouterLab GPT trial

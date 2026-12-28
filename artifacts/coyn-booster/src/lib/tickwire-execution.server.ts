@@ -404,10 +404,24 @@ export async function verifyPinnedDemoAccount(
     fetcher,
   );
   if (!res.ok || !res.body || typeof res.body !== "object") {
+    let message = "Tickwire returned an invalid account response. Demo verification remains blocked.";
+    if (res.networkError) {
+      message = "Tickwire account verification timed out or could not reach Tickwire. Check the terminal connection and retry.";
+    } else if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        message = `Tickwire rejected the ${keyMode === "read" ? "read-only" : "trading"} key or its access to this account (HTTP ${res.status}). Check the key and account permissions in Render.`;
+      } else if (res.status === 404) {
+        message = "Tickwire could not find this account (HTTP 404). Check the configured account ID and its key permissions.";
+      } else if (res.status === 429) {
+        message = "Tickwire is rate limiting account verification (HTTP 429). Wait briefly before retrying.";
+      } else {
+        message = `Tickwire could not confirm the demo account (HTTP ${res.status}). Check Tickwire account health and retry.`;
+      }
+    }
     return {
       ok: false,
       errorCode: res.networkError ? "TICKWIRE_UNREACHABLE" : "ACCOUNT_INFO_REJECTED",
-      message: "Tickwire did not confirm the configured demo account.",
+      message,
     };
   }
 
