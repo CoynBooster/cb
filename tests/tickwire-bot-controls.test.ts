@@ -7,6 +7,7 @@ import { summarizeClosedDeals } from "../artifacts/coyn-booster/src/lib/tickwire
 import { resetTickwireStats } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
 import { buildMarketEntryOrder, runTickwireWorkerCycle } from "../artifacts/coyn-booster/src/lib/tickwire-worker.server";
 import { computeTrendBias } from "../artifacts/coyn-booster/src/lib/market-indicators";
+import { DEFAULT_AI_BRAIN_SELECTION } from "../artifacts/coyn-booster/src/lib/ai-brain-config";
 
 const env = {
   TICKWIRE_API_KEY: `tw_ro_${"fixture_read".repeat(3)}`,
@@ -18,7 +19,7 @@ const env = {
   CB_TICKWIRE_SYMBOLS: "XAUUSD",
 };
 
-function fakePool(session: Record<string, unknown>, switches: Record<string, unknown> = {}, policy: Record<string, unknown> = {}) {
+function fakePool(session: Record<string, unknown>, switches: Record<string, unknown> = {}, policy: Record<string, unknown> = {}, aiEnabled = false) {
   const db = {
     state: { brokerDemoAcceptedAt: "2026-12-01T00:00:00Z", ...session } as Record<string, any>,
     sql: [] as string[],
@@ -28,6 +29,9 @@ function fakePool(session: Record<string, unknown>, switches: Record<string, unk
       db.sql.push(sql);
       if (/SELECT account_id, login, server/.test(sql)) {
         return { rows: [{ account_id: "acc_demo_fixture", login: "486509839", server: "Exness-MT5Trial10" }] };
+      }
+      if (aiEnabled && /SELECT selection, model_checks/.test(sql)) {
+        return { rows: [{ selection: { ...DEFAULT_AI_BRAIN_SELECTION, enabled: true, primaryModelId: "google/gemma-4-31b-it:free" } }] };
       }
       if (/SELECT state FROM public\.cb_tickwire_account_sessions/.test(sql)) return { rows: [{ state: db.state }] };
       if (/INSERT INTO public\.cb_tickwire_account_sessions/.test(sql)) db.state = JSON.parse(params[1]);
@@ -66,25 +70,41 @@ function fakeBroker(options: {
   deals: unknown[];
   valuationData?: boolean;
   outcome?: "rejected" | "partial" | "unknown";
+  currency?: string;
+  marketTime?: number;
 }) {
   let open = options.open;
   const trades: any[] = [];
+  let aiCalls = 0;
   const fetcher: typeof fetch = async (input, init) => {
     const url = String(input);
+    if (url.startsWith("https://openrouter.ai/")) {
+      aiCalls++;
+      return Response.json({ error: "fixture" }, { status: 400 });
+    }
     if (url.endsWith("/account-information")) {
       return Response.json({
         platform: "mt5", type: "ACCOUNT_TRADE_MODE_DEMO", login: 486509839, server: env.CB_TICKWIRE_EXPECTED_SERVER,
-        broker: "Exness", currency: "USD", balance: options.balance, equity: options.equity, margin: 0, freeMargin: options.equity,
+        broker: "Exness", currency: options.currency ?? "USD", balance: options.balance, equity: options.equity, margin: 0, freeMargin: options.equity,
       });
     }
     if (url.endsWith("/positions")) return Response.json(open);
     if (url.endsWith("/orders")) return Response.json([]);
     if (url.includes("/history-deals/")) return Response.json(options.deals);
+    if (url.includes("/candles?") && options.marketTime) {
+      const tf = url.match(/timeframes\/(1m|5m|15m)\//)?.[1];
+      if (!tf) return Response.json({}, { status: 404 });
+      const seconds = tf === "1m" ? 60 : tf === "5m" ? 300 : 900;
+      const end = Math.floor(options.marketTime / 1000 / seconds) * seconds - seconds;
+      return Response.json(Array.from({ length: 50 }, (_, i) => ({
+        time: end - (49 - i) * seconds, open: 2000, high: 2002, low: 1999, close: 2001,
+      })));
+    }
     if (url.includes("/symbols/") && url.endsWith("/specification") && options.valuationData) {
       return Response.json({ minVolume: 0.01, maxVolume: 100, volumeStep: 0.01, digits: 2, point: 0.01, stopsLevel: 10, tickSize: 0.01 });
     }
     if (url.includes("/symbols/") && url.endsWith("/current-price") && options.valuationData) {
-      return Response.json({ bid: 2001, ask: 2001.1, lossTickValue: 1, time: "2026-12-24T10:00:00Z" });
+      return Response.json({ bid: 2001, ask: 2001.1, lossTickValue: 1, time: options.marketTime ?? "2026-12-24T10:00:00Z" });
     }
     if (url.endsWith("/trade")) {
       const body = JSON.parse(String(init?.body));
@@ -105,7 +125,7 @@ function fakeBroker(options: {
     }
     return Response.json({ message: "no market data" }, { status: 404 });
   };
-  return { fetcher, trades };
+  return { fetcher, trades, get aiCalls() { return aiCalls; } };
 }
 
 const running = {
@@ -115,6 +135,31 @@ const running = {
 const closedDeal = (profit: number) => ({ id: "d1", type: "DEAL_TYPE_SELL", entryType: "DEAL_ENTRY_OUT", positionId: "p1", profit, commission: 0, swap: 0 });
 const cycle = (db: ReturnType<typeof fakePool>, broker: ReturnType<typeof fakeBroker>) =>
   runTickwireWorkerCycle(db as never, env, "test-worker", broker.fetcher, Date.UTC(2026, 11, 24, 10));
+
+test("ZAR currency policy blocks before AI calls; an eligible USD scan reaches AI", async () => {
+  const now = Date.now();
+  for (const currency of ["ZAR", "USD"]) {
+    const db = fakePool(
+      { ...running, profitTargetUsd: 0, startingBalance: 499.82 },
+      { sessionFilter: false },
+      { spreadFilterEnabled: false },
+      true,
+    );
+    const broker = fakeBroker({
+      balance: 499.82, equity: 499.82, open: [], closeWorks: true, deals: [],
+      valuationData: true, currency, marketTime: now,
+    });
+    const result = await runTickwireWorkerCycle(db as never, { ...env, OPENROUTER_API_KEY: "fixture_key_for_tests" }, "test-worker", broker.fetcher, now);
+    if (currency === "ZAR") {
+      assert.match(result.summary, /USD break-even is unsupported for ZAR/);
+      assert.match(result.summary, /AI analysis was not requested/);
+      assert.equal(broker.aiCalls, 0);
+      assert.equal(broker.trades.length, 0);
+    } else {
+      assert.ok(broker.aiCalls > 0, `eligible fixture must reach the mock AI endpoint: ${result.summary}`);
+    }
+  }
+});
 
 test("open profit alone never triggers the target or a certificate", async () => {
   const db = fakePool(running);

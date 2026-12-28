@@ -30,6 +30,7 @@ import {
 } from "./ai-brain-store.server";
 import { brokerLoginSchema, brokerWorkerConfiguration, verifyBoundBrokerAccount } from "./broker-verification.server";
 import { checkTickwireReadOnly } from "./tickwire-readonly.server";
+import { checkFxapisReadiness, tickwireSelected } from "./fxapis-readiness.server";
 import {
   fetchClosedSessionResult,
   fetchDemoCurrentPrice,
@@ -195,6 +196,7 @@ async function superviseTickwireStream() {
 
 let streamTimer: ReturnType<typeof setInterval> | undefined;
 function startTickwireStreamSupervisor() {
+  if (!tickwireSelected(process.env)) return;
   if (streamTimer) return;
   const tick = () => void superviseTickwireStream().catch(() => {});
   streamTimer = setInterval(tick, 5_000);
@@ -208,6 +210,7 @@ export async function handleTickwireWebhook(event: SanitizedTickwireWebhookEvent
 }
 
 async function tickwireAccountRoutes(request: Request, path: string, env: Record<string, string | undefined>, permanentOwner: boolean) {
+  if (!tickwireSelected(env)) return json({ error: "Tickwire account management is disabled by the selected provider." }, 409);
   const action = path.slice("/api/cb/owner/tickwire/".length);
   try {
     if (request.method === "GET" && action === "accounts") {
@@ -287,6 +290,9 @@ export async function startTickwireDemoEngine(
   rawBody: Record<string, unknown>,
   options?: { verifiedSymbol?: string | null; workspaceFlow?: boolean },
 ): Promise<Response> {
+  if (!tickwireSelected(twEnv) || !tickwireSelected(process.env)) {
+    return json({ error: "FXAPIS execution is not implemented. No trade was sent.", errorCode: "PROVIDER_DISABLED" }, 409);
+  }
   try {
         const bindingConflict = tickwireAccountBindingConflict(process.env, twEnv);
         if (bindingConflict) {
@@ -601,17 +607,30 @@ export async function siteApi(request: Request): Promise<Response> {
   if (path.startsWith("/api/cb/owner/")) {
     if (!siteOwner) return json({ error: "Verified owner access is required. Sign in with Google using an authorized owner address." }, 403);
     try {
+      if (path === "/api/cb/owner/fxapis-readiness" && request.method === "GET") {
+        if (!permanentOwner) return json({ error: "Only the top owner can inspect FXAPIS readiness." }, 403);
+        const status = await checkFxapisReadiness(process.env);
+        return json(status, status.ok ? 200 : 503);
+      }
       await ensureWebsiteSchema();
       const twEnv = path.startsWith("/api/cb/owner/tickwire") ? await selectedTickwireEnv() : process.env;
       if (path.startsWith("/api/cb/owner/tickwire/")) {
         return await tickwireAccountRoutes(request, path, twEnv, permanentOwner);
       }
       if (path === "/api/cb/owner/tickwire-status" && request.method === "GET") {
+        if (!tickwireSelected(twEnv)) return json({
+          state: "blocked", checkedAt: new Date().toISOString(), errorCode: "PROVIDER_DISABLED",
+          message: "Tickwire is not the selected execution provider.", accountVerified: false, symbols: [],
+        }, 409);
         const status = await checkTickwireReadOnly(twEnv);
         return json(status, status.state === "blocked" ? 502 : 200);
       }
       if (path === "/api/cb/owner/tickwire-engine" && request.method === "GET") {
         const baseConfig = getTickwireExecutionConfigStatus(twEnv);
+        if (!tickwireSelected(twEnv)) {
+          return json({ config: baseConfig, session: null, lease: null, intents: [], events: [],
+            notice: "Tickwire execution is disabled by this deployment; old session and broker positions are not confirmed stopped or closed." });
+        }
         if (!baseConfig.accountBindingConfigured) {
           return json({ config: baseConfig, session: null, lease: null, intents: [], events: [] });
         }
@@ -1370,11 +1389,10 @@ export async function siteApi(request: Request): Promise<Response> {
   return json({ error: "Broker execution is not connected. No account or trade was changed." }, 503);
 }
 
-// Auto-resume the Tickwire demo worker on production Render server boot if the owner left it running.
+// Disarm the selected persisted Tickwire session on production server boot.
 if (
   process.env.NODE_ENV === "production" &&
-  process.env.TICKWIRE_TRADING_API_KEY &&
-  process.env.TICKWIRE_ACCOUNT_ID &&
+  (!tickwireSelected(process.env) || (process.env.TICKWIRE_TRADING_API_KEY && process.env.TICKWIRE_ACCOUNT_ID)) &&
   (process.env.POSTGRES_URL || process.env.DATABASE_URL)
 ) {
   const bootTimer = setTimeout(() => {
@@ -1385,14 +1403,18 @@ if (
         await database().query(TICKWIRE_LEDGER_DDL);
         startTickwireStreamSupervisor();
         const env = await selectedTickwireEnv();
+        if (!env.TICKWIRE_ACCOUNT_ID || !env.CB_TICKWIRE_EXPECTED_LOGIN || !env.CB_TICKWIRE_EXPECTED_SERVER) return;
         const session = await getTickwireSession(database(), "boot", env);
         if (session.running) {
+          const reason = tickwireSelected(env)
+            ? "Bot disarmed automatically after server restart. Tap Start Bot when ready."
+            : "Tickwire session disarmed after restart; the selected provider does not support execution. Check open positions in MT5.";
           await updateTickwireSession(
             database(),
             "boot",
             () => ({
               running: false,
-              lastReason: "Bot disarmed automatically after server restart. Tap Start Bot when ready.",
+              lastReason: reason,
             }),
             env,
           );
@@ -1401,7 +1423,7 @@ if (
             null,
             "boot",
             "WORKER_STOPPED",
-            "Bot disarmed automatically on server restart so it never auto-starts without manual Start.",
+            reason,
             undefined,
             env,
           ).catch(() => {});
@@ -1543,6 +1565,28 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
     };
   }
 
+  if (!tickwireSelected(process.env)) {
+    const fxapis = process.env.CB_TRADING_PROVIDER === "fxapis";
+    return {
+      providerMode: fxapis ? "fxapis_readonly" : "unavailable",
+      canControlBroker: false,
+      canManageAccounts: permanentOwner,
+      notice: fxapis
+        ? "FXAPIS is selected for read-only checks only. Trading is not switched over. Tickwire execution is disabled in this deployment; earlier sessions and positions are not confirmed stopped or closed."
+        : "The configured provider is unsupported. Trading is disabled in this deployment; earlier sessions and positions are not confirmed stopped or closed.",
+      accountBindingConflict: null,
+      models: modelsDto,
+      account: null,
+      accounts: [],
+      brokerConnected: false,
+      accountError: null,
+      verifiedSymbol: null,
+      step: "connect",
+      bot: { ...emptyBot, currency: "", readinessBlockers: ["Execution is disabled; no provider switch to trading has been completed."] },
+      access: { tier: plan.tier, role: "owner" },
+    };
+  }
+
   const twEnv = await selectedTickwireEnv();
   const accountBindingConflict = tickwireAccountBindingConflict(process.env, twEnv);
   const [accountsRaw, session, execReview] = await Promise.all([
@@ -1604,6 +1648,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
           : "symbol";
 
   return {
+    providerMode: "tickwire",
     canControlBroker: true,
     canManageAccounts: permanentOwner,
     notice: null,
@@ -1711,6 +1756,9 @@ async function handleWorkspaceRoutes(
 
     // Remaining workspace endpoints control the pinned demo broker/execution and are owner-scoped.
     if (!siteOwner) return json({ error: "Broker connection is limited to the verified workspace owner." }, 403);
+    if (path === "/api/cb/workspace/broker" && request.method === "POST" && !tickwireSelected(process.env)) {
+      return json({ error: "Tickwire account management is disabled by the selected provider." }, 409);
+    }
     const twEnv = await selectedTickwireEnv();
 
     if (path === "/api/cb/workspace/broker" && request.method === "POST") {

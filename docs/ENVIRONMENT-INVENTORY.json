@@ -75,6 +75,9 @@
   "CB_TICKWIRE_OBSERVE_SECONDS": [
     "workers/tickwire/observer.py"
   ],
+  "CB_TRADING_PROVIDER": [
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
+  ],
   "CB_VPS_WORKER_TOKEN": [
     "workers/mt5-monitor/Start-Outbound.ps1",
     "workers/mt5-monitor/outbound_worker.py"

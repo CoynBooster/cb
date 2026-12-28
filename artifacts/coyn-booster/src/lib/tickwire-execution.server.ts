@@ -2,6 +2,7 @@ import { finitePositive, utcTimeMs, validBar } from "./tickwire-market-data";
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { classifyTickwireHttp } from "./tickwire-results.server";
+import { tickwireSelected } from "./fxapis-readiness.server";
 import {
   evaluateTwoStageTrail,
   type TwoStageTrailInput,
@@ -266,6 +267,7 @@ export function getTickwireExecutionConfigStatus(
   const brokerAccepted = Boolean(session?.brokerDemoAcceptedAt);
 
   const blockers: string[] = [];
+  if (!tickwireSelected(env)) blockers.push("Tickwire execution is disabled by the selected provider. FXAPIS execution is not implemented.");
   if (!readOnlyKeyConfigured) blockers.push("Add TICKWIRE_API_KEY (tw_ro_...) in Render environment variables.");
   if (!accountBindingConfigured) blockers.push("Configure Tickwire account ID, expected demo login, server, and symbols.");
   if (!tradingKeyConfigured) blockers.push("Add TICKWIRE_TRADING_API_KEY (tw_live_...) scoped to your MT5 demo account.");
@@ -282,6 +284,7 @@ export function getTickwireExecutionConfigStatus(
     demoOnly: true,
     symbols: cfg.symbols,
     autonomousExecutionReady:
+      tickwireSelected(env) &&
       readOnlyKeyConfigured &&
       tradingKeyConfigured &&
       webhookSecretConfigured &&
@@ -356,6 +359,9 @@ export async function verifyPinnedDemoAccount(
   | { ok: true; account: TickwireAccountSnapshot; apiKey: string; baseUrl: string }
   | { ok: false; errorCode: string; message: string }
 > {
+  if (!tickwireSelected(env)) {
+    return { ok: false, errorCode: "PROVIDER_DISABLED", message: "Tickwire execution is disabled by the selected provider." };
+  }
   const cfg = readExecutionConfig(env);
   if (
     !/^[A-Za-z0-9_-]{1,128}$/.test(cfg.accountId) ||

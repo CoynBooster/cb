@@ -33,6 +33,9 @@ try {
   const ownerTickwire = await fetch(`${origin}/api/cb/owner/tickwire-status`);
   assert.equal(ownerTickwire.status, 401, "Owner Tickwire account status must require website authentication");
   assert.match((await ownerTickwire.json()).error, /sign in/i);
+  const ownerFxapis = await fetch(`${origin}/api/cb/owner/fxapis-readiness`);
+  assert.equal(ownerFxapis.status, 401, "FXAPIS readiness must require website authentication");
+  assert.match((await ownerFxapis.json()).error, /sign in/i);
   const ownerTickwireEngine = await fetch(`${origin}/api/cb/owner/tickwire-engine`);
   assert.equal(ownerTickwireEngine.status, 401, "Owner Tickwire engine status must require website authentication");
   assert.match((await ownerTickwireEngine.json()).error, /sign in/i);

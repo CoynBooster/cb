@@ -153,6 +153,7 @@ export interface WorkspaceClosedTradeDto {
 }
 
 export interface WorkspaceStateDto {
+  providerMode?: "tickwire" | "fxapis_readonly" | "unavailable";
   canControlBroker: boolean;
   canManageAccounts: boolean;
   notice: string | null;

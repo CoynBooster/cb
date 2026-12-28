@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
+import { tickwireSelected } from "./fxapis-readiness.server";
 import {
   attachSlTpToPosition,
   cancelPendingDemoOrder,
@@ -206,6 +207,9 @@ export function dailyLossLimitAmount(
 export async function runTickwireWorkerCycle(
   ...args: Parameters<typeof runSingleTickwireCycle>
 ): Promise<WorkerCycleResult> {
+  if (!tickwireSelected(args[1] ?? process.env) || !tickwireSelected(process.env)) {
+    return { status: "IDLE", summary: "Tickwire worker disabled by the selected provider." };
+  }
   // The timer and the Start button share one worker id, so the DB lease alone cannot separate them.
   if (cycleRunning) return { status: "LEASE_HELD", summary: "A cycle is already running." };
   cycleRunning = true;
@@ -923,7 +927,9 @@ async function runSingleTickwireCycle(
           : "SELL"
         : null;
 
-    if (!regime.allowNewEntries) {
+    if (entryPolicyBlock || entryPolicyBlockReason) {
+      trendBlock = entryPolicyBlock || entryPolicyBlockReason;
+    } else if (!regime.allowNewEntries) {
       trendBlock = regime.reason;
     } else if (aiBrainState) {
       const midPrice = priceRes.ok ? (priceRes.price.bid + priceRes.price.ask) / 2 : candles[candles.length - 1].close;
@@ -1141,9 +1147,9 @@ async function runSingleTickwireCycle(
       .join(" · ");
     const tdTag = allowedScans[0]?.topDown?.perTf.length ? ` | ${allowedScans[0].topDown.line}` : "";
     const summary = policyBlocked
-      ? `New entries paused: ${policyBlocked}${tdTag}`
+      ? `New entries paused: ${policyBlocked} AI analysis was not requested for the blocked entry.${tdTag}`
       : entryPolicyBlockReason
-        ? `New entries paused: ${entryPolicyBlockReason}${tdTag}`
+        ? `New entries paused: ${entryPolicyBlockReason} AI analysis was not requested for the blocked entry.${tdTag}`
         : trendBlocked
           ? `New entries paused: ${trendBlocked}${tdTag}`
           : `Scanning ${listSummary}${tdTag} [${modeTag}, ${Number.isFinite(globalOrderLimit) ? `${globalOrderLimit} max orders` : "no order limit"}]: waiting for a validated AI entry decision.`;
@@ -1678,6 +1684,7 @@ export function ensureTickwireWorkerLoop(
   pool: pg.Pool,
   env: Record<string, string | undefined> = process.env,
 ): void {
+  if (!tickwireSelected(env) || !tickwireSelected(process.env)) return;
   if (!shutdownHooked) {
     shutdownHooked = true;
     const stopAndRelease = () => {
