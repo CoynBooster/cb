@@ -1,380 +1,321 @@
-import { createHash, randomUUID } from "node:crypto";
-import type pg from "pg";
-import { z } from "zod";
-import {
-  getTickwireSession,
-  recordTickwireEvent,
-  TICKWIRE_LEDGER_DDL,
-  updateTickwireSession,
-} from "./tickwire-ledger.server";
-import type { SanitizedTickwireWebhookEvent } from "./tickwire-webhook.server";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
-type Env = Record<string, string | undefined>;
-type Queryable = Pick<pg.Pool, "query">;
-const BASE = "https://api.tickwire.io";
+import { getSessionSecret } from "./supabase-admin.server";
 
-export const TICKWIRE_ACCOUNTS_DDL = `CREATE TABLE IF NOT EXISTS public.cb_tickwire_selected_account (
-  id integer PRIMARY KEY CHECK (id=1),
-  account_id text NOT NULL,
-  login text NOT NULL,
-  server text NOT NULL,
-  updated_at timestamptz NOT NULL DEFAULT now());
-ALTER TABLE public.cb_tickwire_selected_account ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cb_tickwire_selected_account FROM anon, authenticated;
-CREATE TABLE IF NOT EXISTS public.cb_tickwire_webhook_events (
-  event_id text PRIMARY KEY,
-  event_type text NOT NULL,
-  account_id text,
-  summary text NOT NULL,
-  processed boolean NOT NULL DEFAULT false,
-  deliveries integer NOT NULL DEFAULT 1,
-  received_at timestamptz NOT NULL DEFAULT now());
-ALTER TABLE public.cb_tickwire_webhook_events ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.cb_tickwire_webhook_events FROM anon, authenticated;`;
+// Same protected session cookie as the rest of the Coyn Booster site.
+const SESSION_COOKIE = "cbf_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 
-/**
- * Environment for the SELECTED account. Every ledger table is keyed by account id + login + server,
- * so each account gets its own session, orders, settings, certificates and lease.
- * Database errors are thrown: never fall back to a different account.
- */
-export async function resolveTickwireEnv(pool: Queryable, env: Env = process.env): Promise<Env> {
-  const result = await pool.query(
-    "SELECT account_id, login, server FROM public.cb_tickwire_selected_account WHERE id=1",
-  );
-  const row = result.rows[0];
-  if (!row?.account_id) return { ...env };
-  return {
-    ...env,
-    TICKWIRE_ACCOUNT_ID: row.account_id,
-    CB_TICKWIRE_EXPECTED_LOGIN: row.login,
-    CB_TICKWIRE_EXPECTED_SERVER: row.server,
-  };
-}
-
-export class AccountError extends Error {
-  constructor(
-    message: string,
-    readonly status = 409,
-    readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-  }
-}
-
-async function call(
-  env: Env,
-  keyMode: "read" | "manage",
-  path: string,
-  fetcher: typeof fetch,
-  init: { method?: string; body?: unknown; idempotencyKey?: string } = {},
-): Promise<{ status: number; body: any }> {
-  const key = (keyMode === "manage" ? env.TICKWIRE_TRADING_API_KEY : env.TICKWIRE_API_KEY || env.TICKWIRE_TRADING_API_KEY)?.trim();
-  if (!key) {
-    throw new AccountError(
-      keyMode === "manage"
-        ? "Add TICKWIRE_TRADING_API_KEY (a full tw_live_ key) in Render to manage accounts."
-        : "Add TICKWIRE_API_KEY (tw_ro_) in Render to read accounts.",
-      503,
-    );
-  }
-  try {
-    const response = await fetcher(`${BASE}${path}`, {
-      method: init.method || "GET",
-      headers: {
-        ...(keyMode === "manage" ? { "X-API-Key": key } : { "auth-token": key }),
-        accept: "application/json",
-        ...(init.body ? { "content-type": "application/json" } : {}),
-        ...(init.idempotencyKey ? { "Idempotency-Key": init.idempotencyKey } : {}),
-      },
-      ...(init.body ? { body: JSON.stringify(init.body) } : {}),
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
-    });
-    return { status: response.status, body: await response.json().catch(() => null) };
-  } catch {
-    throw new AccountError("Tickwire could not be reached. Nothing was changed here; check the account list before retrying.", 502);
-  }
-}
-
-const ok = (status: number) => status >= 200 && status < 300;
-const accountPath = (id: string) => `/users/current/accounts/${encodeURIComponent(id)}`;
-export const accountIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-
-export type TickwireAccountSummary = {
-  id: string;
-  name: string;
-  holderName: string | null;
+export interface TickwireAccountConnection {
+  accountId: string;
+  brokerLabel: string;
   login: string;
   server: string;
-  platform: string;
-  state: string;
-  connectionStatus: string;
-  selected: boolean;
-  kind: "demo" | "live" | "unknown";
-  currency: string | null;
+  currency: string;
+  leverage: number | null;
   balance: number | null;
   equity: number | null;
   freeMargin: number | null;
-};
+  margin: number | null;
+  platform: string;
+  type: string;
+  name: string;
+  verifiedAt: string;
+  active: boolean;
+  connectionStatus: "CONNECTED" | "RECONNECT_REQUIRED" | "DISCONNECTED";
+  allowLive: false;
+}
 
-async function listRaw(env: Env, fetcher: typeof fetch): Promise<any[]> {
-  const res = await call(env, "read", "/users/current/accounts?limit=100", fetcher);
-  const items = Array.isArray(res.body) ? res.body : res.body?.items;
-  if (!ok(res.status) || !Array.isArray(items)) {
-    throw new AccountError(`Tickwire did not return the account list (HTTP ${res.status}).`, 502);
+export interface TickwireAccountSnapshot {
+  account: {
+    id: string;
+    login: string | number;
+    server: string;
+    name?: string;
+    broker?: string;
+    currency?: string;
+    leverage?: number;
+    balance?: number;
+    equity?: number;
+    margin?: number;
+    freeMargin?: number;
+    platform?: string;
+    type?: string;
+    tradeMode?: string;
+    connectionStatus?: string;
+  } | null;
+  positions: Array<Record<string, unknown>>;
+  positionsComplete?: boolean;
+  orders?: Array<Record<string, unknown>>;
+  deals?: Array<Record<string, unknown>>;
+  checkedAt: string;
+}
+
+interface TickwireEnvelope<T> {
+  ok?: boolean;
+  data?: T;
+  error?: string | { message?: string; code?: string };
+  message?: string;
+}
+
+function config() {
+  const baseUrl = (process.env.TICKWIRE_API_URL || "https://api.tickwire.io").replace(/\/+$/, "");
+  const apiKey = process.env.TICKWIRE_API_KEY || "";
+  const masterAccountId = process.env.TICKWIRE_MASTER_ACCOUNT_ID || "";
+  return { baseUrl, apiKey, masterAccountId };
+}
+
+export function tickwireConfigured(): boolean {
+  const { apiKey, masterAccountId } = config();
+  return Boolean(apiKey && masterAccountId);
+}
+
+async function tickwireRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  opts: { authToken?: string; masterManage?: boolean } = {},
+): Promise<T> {
+  const { baseUrl, apiKey } = config();
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body) headers.set("Content-Type", "application/json");
+  if (opts.authToken) {
+    headers.set("auth-token", opts.authToken);
+    headers.delete("X-API-Key");
+  } else {
+    headers.set("X-API-Key", apiKey);
+    if (opts.masterManage) headers.set("auth-token", apiKey);
   }
-  return items;
-}
-
-export async function listAccounts(pool: Queryable, env: Env, fetcher: typeof fetch = fetch): Promise<TickwireAccountSummary[]> {
-  const [items, selected] = await Promise.all([listRaw(env, fetcher), resolveTickwireEnv(pool, env)]);
-  return Promise.all(
-    items.map(async (item) => {
-      const id = String(item._id ?? item.id);
-      const summary: TickwireAccountSummary = {
-        id,
-        name: String(item.name || item.login || id),
-        holderName: null,
-        login: String(item.login ?? ""),
-        server: String(item.server ?? ""),
-        platform: String(item.platform ?? ""),
-        state: String(item.state ?? "UNKNOWN"),
-        connectionStatus: String(item.connectionStatus ?? "UNKNOWN"),
-        selected: id === selected.TICKWIRE_ACCOUNT_ID,
-        kind: "unknown",
-        currency: null,
-        balance: null,
-        equity: null,
-        freeMargin: null,
-      };
-      if (summary.connectionStatus !== "CONNECTED") return summary;
-      const info = await call(env, "read", `${accountPath(id)}/account-information`, fetcher).catch(() => null);
-      if (info && ok(info.status) && info.body) {
-        const type = String(info.body.type || "");
-        summary.kind = type === "ACCOUNT_TRADE_MODE_DEMO" ? "demo" : type === "ACCOUNT_TRADE_MODE_REAL" ? "live" : "unknown";
-        summary.holderName = typeof info.body.name === "string" && info.body.name.trim() ? info.body.name.trim() : null;
-        summary.currency = typeof info.body.currency === "string" ? info.body.currency : null;
-        summary.balance = typeof info.body.balance === "number" ? info.body.balance : null;
-        summary.equity = typeof info.body.equity === "number" ? info.body.equity : null;
-        summary.freeMargin = typeof info.body.freeMargin === "number" ? info.body.freeMargin : null;
-      }
-      return summary;
-    }),
-  );
-}
-
-export const newAccountSchema = z
-  .object({
-    name: z.string().trim().min(1).max(60).optional(),
-    login: z.string().trim().regex(/^[0-9]{3,20}$/),
-    password: z.string().min(1).max(128),
-    server: z.string().trim().regex(/^[A-Za-z0-9 ._()-]{3,128}$/),
-  })
-  .strict();
-
-/** The password goes straight to Tickwire. It is never stored, logged or returned by Coyn Booster. */
-export async function addAccount(env: Env, input: z.infer<typeof newAccountSchema>, fetcher: typeof fetch = fetch) {
-  const existing = (await listRaw(env, fetcher)).find(
-    (item) => String(item.login) === input.login && item.server === input.server,
-  );
-  if (existing) throw new AccountError("That login and server is already in your Tickwire list. Select it instead.");
-  const res = await call(env, "manage", "/users/current/accounts", fetcher, {
-    method: "POST",
-    idempotencyKey: `cb-add-${createHash("sha256").update(`${input.login}|${input.server}|${Math.floor(Date.now() / 600_000)}`).digest("hex").slice(0, 32)}`,
-    body: {
-      name: input.name || `MT5 ${input.login}`,
-      login: input.login,
-      password: input.password,
-      server: input.server,
-      platform: "mt5",
-    },
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
   });
-  if (!ok(res.status)) {
-    const reason = String(res.body?.message || "").split(input.password).join("•••").slice(0, 200);
-    throw new AccountError(`Tickwire did not add the account (HTTP ${res.status}). ${reason}`, res.status >= 500 ? 502 : 409);
+  const text = await response.text();
+  let body: TickwireEnvelope<T> | T | null = null;
+  try {
+    body = text ? (JSON.parse(text) as TickwireEnvelope<T> | T) : null;
+  } catch {
+    body = null;
   }
-  return { id: String(res.body?.id ?? ""), state: String(res.body?.state ?? "") };
+  if (!response.ok) {
+    const env = body as TickwireEnvelope<T> | null;
+    const detail =
+      typeof env?.error === "string"
+        ? env.error
+        : env?.error?.message || env?.message || `Tickwire HTTP ${response.status}`;
+    throw new Error(detail.slice(0, 220));
+  }
+  if (body && typeof body === "object" && "data" in body && (body as TickwireEnvelope<T>).data !== undefined) {
+    return (body as TickwireEnvelope<T>).data as T;
+  }
+  return body as T;
 }
 
-/** Read-only exposure check that also works on live accounts. Null when it cannot be read. */
-export async function readExposure(env: Env, id: string, fetcher: typeof fetch = fetch) {
+function base64url(input: string | Buffer): string {
+  return Buffer.from(input).toString("base64url");
+}
+
+function sign(payload: string): string {
+  return createHmac("sha256", getSessionSecret()).update(payload).digest("base64url");
+}
+
+export interface TickwireSessionPayload {
+  userId: string;
+  accountId: string;
+  exp: number;
+}
+
+export function createTickwireSessionToken(userId: string, accountId: string): string {
+  const payload = base64url(JSON.stringify({ userId, accountId, exp: Date.now() + SESSION_TTL_SECONDS * 1000 }));
+  return `${payload}.${sign(payload)}`;
+}
+
+export function verifyTickwireSessionToken(token: string | undefined | null): TickwireSessionPayload | null {
+  if (!token) return null;
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return null;
+  const expected = sign(payload);
+  const a = Buffer.from(signature);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const [positions, orders] = await Promise.all([
-      call(env, "read", `${accountPath(id)}/positions`, fetcher),
-      call(env, "read", `${accountPath(id)}/orders`, fetcher),
-    ]);
-    if (!ok(positions.status) || !ok(orders.status) || !Array.isArray(positions.body) || !Array.isArray(orders.body)) return null;
-    return { positions: positions.body.length, pendingOrders: orders.body.length };
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as TickwireSessionPayload;
+    if (!parsed?.userId || !parsed?.accountId || typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
-async function assertSafeToLeave(pool: pg.Pool, env: Env, confirmOpenPositions: boolean, fetcher: typeof fetch) {
-  const id = env.TICKWIRE_ACCOUNT_ID?.trim();
-  if (!id || !env.CB_TICKWIRE_EXPECTED_LOGIN || !env.CB_TICKWIRE_EXPECTED_SERVER) return;
-  await pool.query(TICKWIRE_LEDGER_DDL);
-  if ((await getTickwireSession(pool, "owner", env)).running) {
-    throw new AccountError("Press Stop Bot first. The bot is still running on the selected account.");
+export function readSessionCookie(cookieHeader: string | null, name = SESSION_COOKIE): string | undefined {
+  if (!cookieHeader) return undefined;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
   }
-  if (confirmOpenPositions) return;
-  const exposure = await readExposure(env, id, fetcher);
-  if (exposure && exposure.positions === 0 && exposure.pendingOrders === 0) return;
-  const what = exposure
-    ? `The current account has ${exposure.positions} open trade(s) and ${exposure.pendingOrders} pending order(s).`
-    : "Open trades on the current account could not be checked.";
-  throw new AccountError(
-    `${what} Nothing will be closed. They stay with your broker, the bot stops managing them (no trailing stop or target), and pending orders can still fill.`,
-    409,
-    { needsConfirmation: true },
-  );
+  return undefined;
 }
 
-export async function selectAccount(
-  pool: pg.Pool,
-  env: Env,
-  id: string,
-  confirmOpenPositions = false,
-  fetcher: typeof fetch = fetch,
-) {
-  const item = (await listRaw(env, fetcher)).find((entry) => String(entry._id ?? entry.id) === id);
-  if (!item) throw new AccountError("That account is not in your Tickwire list.", 404);
-  if (!item.login || !item.server) throw new AccountError("Tickwire has no login and server for that account yet.");
-  const current = await resolveTickwireEnv(pool, env);
-  if (current.TICKWIRE_ACCOUNT_ID !== id) await assertSafeToLeave(pool, current, confirmOpenPositions, fetcher);
-  const next = {
-    ...env,
-    TICKWIRE_ACCOUNT_ID: id,
-    CB_TICKWIRE_EXPECTED_LOGIN: String(item.login),
-    CB_TICKWIRE_EXPECTED_SERVER: String(item.server),
-  };
-  // Switching never starts a bot: the new account always begins stopped.
-  if (current.TICKWIRE_ACCOUNT_ID !== id) {
-    await pool.query(TICKWIRE_LEDGER_DDL);
-    await updateTickwireSession(pool, "owner", () => ({ running: false }), next);
-  }
-  await pool.query(
-    `INSERT INTO public.cb_tickwire_selected_account(id, account_id, login, server) VALUES(1,$1,$2,$3)
-     ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id, login=excluded.login, server=excluded.server, updated_at=now()`,
-    [id, String(item.login), String(item.server)],
-  );
-  return next;
+export function readTickwireTokenFromCookieHeader(cookieHeader: string | null): string | undefined {
+  const raw = readSessionCookie(cookieHeader, "cb_tw_token");
+  return raw ? verifyTickwireSessionToken(raw) ? raw : undefined : undefined;
 }
 
-/** "Disconnect" stops the hosted terminal (undeploy). It never closes trades or deletes the account. */
-export async function setAccountDeployment(
-  pool: pg.Pool,
-  env: Env,
-  id: string,
-  action: "deploy" | "undeploy",
-  confirmOpenPositions = false,
-  fetcher: typeof fetch = fetch,
-) {
-  if (action === "undeploy") {
-    const current = await resolveTickwireEnv(pool, env);
-    if (current.TICKWIRE_ACCOUNT_ID === id) {
-      await assertSafeToLeave(pool, current, confirmOpenPositions, fetcher);
-    } else if (!confirmOpenPositions) {
-      const exposure = await readExposure(env, id, fetcher);
-      if (!exposure || exposure.positions > 0 || exposure.pendingOrders > 0) {
-        throw new AccountError("That account may have open trades or pending orders. Disconnecting does not close them.", 409, { needsConfirmation: true });
+export async function getTickwireCurrentAccount(authToken: string): Promise<TickwireAccountSnapshot> {
+  const { masterAccountId } = config();
+  const raw = await tickwireRequest<Record<string, unknown>>(
+    `/users/current/accounts/${encodeURIComponent(masterAccountId)}`,
+    {},
+    { authToken },
+  );
+  const source = (raw && typeof raw === "object" && "account" in raw && raw.account && typeof raw.account === "object"
+    ? (raw.account as Record<string, unknown>)
+    : raw) || {};
+  const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+  const positionsRaw = Array.isArray(source.positions)
+    ? source.positions
+    : Array.isArray((raw as Record<string, unknown>)?.positions)
+      ? ((raw as Record<string, unknown>).positions as unknown[])
+      : [];
+  const account: TickwireAccountSnapshot["account"] = source.id || source.login
+    ? {
+        id: String(source.id || masterAccountId),
+        login: (source.login as string | number) ?? "",
+        server: String(source.server || source.serverName || ""),
+        name: str(source.name),
+        broker: str(source.broker) || str(source.company),
+        currency: str(source.currency) || "USD",
+        leverage: num(source.leverage),
+        balance: num(source.balance),
+        equity: num(source.equity),
+        margin: num(source.margin),
+        freeMargin: num(source.freeMargin) ?? num(source.marginFree),
+        platform: str(source.platform) || "mt5",
+        type: str(source.type) || str(source.tradeMode) || "ACCOUNT_TRADE_MODE_DEMO",
+        tradeMode: str(source.tradeMode) || str(source.type),
+        connectionStatus: str(source.connectionStatus) || str(source.state),
       }
-    }
+    : null;
+  return {
+    account,
+    positions: positionsRaw.filter((p): p is Record<string, unknown> => Boolean(p && typeof p === "object")),
+    positionsComplete: source.positionsComplete !== false,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+export function isPinnedMt5Demo(
+  snapshot: TickwireAccountSnapshot,
+  expected: { login: string | number; server: string },
+): { ok: boolean; reason?: string } {
+  const acct = snapshot.account;
+  if (!acct) return { ok: false, reason: "MT5 account details are not available yet." };
+  const platform = String(acct.platform || "mt5").toLowerCase();
+  const mode = String(acct.type || acct.tradeMode || "").toUpperCase();
+  const loginOk = String(acct.login) === String(expected.login);
+  const serverOk = String(acct.server) === String(expected.server);
+  if (platform !== "mt5") return { ok: false, reason: `Platform ${platform} is not MT5.` };
+  if (mode !== "ACCOUNT_TRADE_MODE_DEMO") {
+    return { ok: false, reason: `Only MT5 demo accounts are allowed (reported mode: ${mode || "unknown"}).` };
   }
-  const res = await call(env, "manage", `${accountPath(id)}/${action}`, fetcher, {
+  if (!loginOk || !serverOk) {
+    return { ok: false, reason: "Account login/server does not match the pinned demo account." };
+  }
+  return { ok: true };
+}
+
+export function toTickwireConnection(
+  userId: string,
+  snapshot: TickwireAccountSnapshot,
+  brokerLabel: string,
+): TickwireAccountConnection | null {
+  const a = snapshot.account;
+  if (!a) return null;
+  const pin = isPinnedMt5Demo(snapshot, { login: a.login, server: a.server });
+  return {
+    accountId: String(a.id),
+    brokerLabel: brokerLabel || a.broker || "MT5 Demo",
+    login: String(a.login),
+    server: a.server,
+    currency: a.currency || "USD",
+    leverage: a.leverage ?? null,
+    balance: a.balance ?? null,
+    equity: a.equity ?? null,
+    freeMargin: a.freeMargin ?? null,
+    margin: a.margin ?? null,
+    platform: a.platform || "mt5",
+    type: a.type || "",
+    name: a.name || "",
+    verifiedAt: snapshot.checkedAt,
+    active: pin.ok,
+    connectionStatus: pin.ok ? "CONNECTED" : "RECONNECT_REQUIRED",
+    allowLive: false,
+  };
+}
+
+export async function connectTickwireAccount(input: {
+  userId: string;
+  login: string;
+  password: string;
+  server: string;
+  brokerLabel: string;
+  brokerCode?: string;
+}): Promise<{ token: string; connection: TickwireAccountConnection; snapshot: TickwireAccountSnapshot }> {
+  const { baseUrl, masterAccountId } = config();
+  if (!masterAccountId) throw new Error("Tickwire master account is not configured on the server.");
+  const response = await fetch(`${baseUrl}/users/current/accounts/${encodeURIComponent(masterAccountId)}/connect`, {
     method: "POST",
-    idempotencyKey: `cb-${action}-${randomUUID()}`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-API-Key": config().apiKey,
+      "auth-token": config().apiKey,
+    },
+    body: JSON.stringify({
+      login: input.login,
+      password: input.password,
+      server: input.server,
+      platform: "mt5",
+    }),
+    signal: AbortSignal.timeout(45_000),
   });
-  if (!ok(res.status)) throw new AccountError(`Tickwire did not ${action === "deploy" ? "connect" : "disconnect"} the account (HTTP ${res.status}).`, 502);
+  const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!response.ok) {
+    const msg =
+      (body && typeof body.message === "string" && body.message) ||
+      (body && typeof body.error === "string" && body.error) ||
+      `Broker connection failed (HTTP ${response.status}).`;
+    throw new Error(msg.slice(0, 240));
+  }
+  const tokenCandidate =
+    (typeof body?.token === "string" && body.token) ||
+    (typeof (body?.data as Record<string, unknown> | undefined)?.token === "string"
+      ? String((body?.data as Record<string, unknown>).token)
+      : "") ||
+    (typeof (body?.auth as Record<string, unknown> | undefined)?.token === "string"
+      ? String((body?.auth as Record<string, unknown>).token)
+      : "");
+  if (!tokenCandidate) {
+    throw new Error("Broker did not return a session token for this login.");
+  }
+  const snapshot = await getTickwireCurrentAccount(tokenCandidate);
+  const pin = isPinnedMt5Demo(snapshot, { login: input.login, server: input.server });
+  if (!pin.ok) {
+    throw new Error(pin.reason || "Account is not an approved MT5 demo account.");
+  }
+  const connection = toTickwireConnection(input.userId, snapshot, input.brokerLabel);
+  if (!connection) throw new Error("Could not read MT5 account details.");
+  const sessionToken = createTickwireSessionToken(input.userId, connection.accountId);
+  return { token: sessionToken, connection, snapshot };
 }
 
-export function publicWebhookUrl(env: Env): string | null {
-  const base = (env.RENDER_EXTERNAL_URL || env.APP_URL || "").trim();
-  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/.*)?$/.test(base) || /replit\.dev|localhost/.test(base)) return null;
-  return `${new URL(base).origin}/api/tickwire-webhook`;
+export async function fetchTickwirePositions(token: string): Promise<Record<string, unknown>[]> {
+  const snap = await getTickwireCurrentAccount(token);
+  return snap.positions;
 }
 
-/** Registers (or re-keys) this site's webhook with the secret already stored on the server. */
-export async function activateWebhook(env: Env, fetcher: typeof fetch = fetch) {
-  const url = publicWebhookUrl(env);
-  const secret = env.TICKWIRE_WEBHOOK_SECRET?.trim() || "";
-  if (!url) throw new AccountError("Run this from your live Render website (APP_URL must be its https address).");
-  if (secret.length < 16) throw new AccountError("Add TICKWIRE_WEBHOOK_SECRET (16 or more random characters) in Render first.");
-  const existing = await call(env, "manage", "/v1/webhooks", fetcher);
-  const hooks: any[] = Array.isArray(existing.body)
-    ? existing.body
-    : existing.body?.data ?? existing.body?.webhooks ?? existing.body?.items;
-  if (!ok(existing.status) || !Array.isArray(hooks)) throw new AccountError(`Tickwire did not list webhooks (HTTP ${existing.status}).`, 502);
-  const matches = hooks.filter((hook) => hook.url === url);
-  const step = (path: string, body?: unknown, method = "POST") =>
-    call(env, "manage", path, fetcher, {
-      method,
-      body,
-      ...(method === "POST" ? { idempotencyKey: `cb-hook-${randomUUID()}` } : {}),
-    });
-  // The provider's error text, never our secret.
-  const fail = (res: { status: number; body: any }, what: string) => {
-    const reason = [res.body?.code, res.body?.message].filter((v) => typeof v === "string").join(": ").split(secret).join("•••").slice(0, 200);
-    return new AccountError(`Tickwire did not ${what} (HTTP ${res.status}). ${reason}`, 502);
-  };
-  if (matches.length === 0) {
-    const created = await step("/v1/webhooks", { url, secret });
-    if (!ok(created.status)) throw fail(created, "accept the webhook");
-    return { url, updated: false };
-  }
-  // An endpoint made in the Tickwire dashboard may already use this secret: then nothing needs changing.
-  for (const hook of matches) {
-    const revealed = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/reveal-secret`, undefined, "GET");
-    if (ok(revealed.status) && [revealed.body?.secret, revealed.body?.standardSecret].includes(secret)) {
-      if (hook.active === false) {
-        const enabled = await step(`/v1/webhooks/${encodeURIComponent(hook.id)}/enable`);
-        if (!ok(enabled.status)) throw fail(enabled, "re-enable the webhook");
-      }
-      return { url, updated: false };
-    }
-  }
-  const first = encodeURIComponent(matches[0].id);
-  const rotated = await step(`/v1/webhooks/${first}/rotate-secret`, { secret, overlapHours: 0 });
-  if (!ok(rotated.status)) {
-    throw fail(rotated, "change the secret. In Render, set TICKWIRE_WEBHOOK_SECRET to the secret Tickwire shows for this endpoint");
-  }
-  await step(`/v1/webhooks/${first}/enable`);
-  // The provider responses contain the secret, so only the URL is returned.
-  return { url, updated: true };
-}
-
-/** Safe to repeat: the event id de-duplicates retries, and a failed run is processed again. */
-export async function processWebhookEvent(
-  pool: pg.Pool,
-  env: Env,
-  event: SanitizedTickwireWebhookEvent,
-): Promise<{ duplicate: boolean }> {
-  const summary = [event.eventType, event.status].filter(Boolean).join(" · ").slice(0, 300);
-  const inserted = await pool.query(
-    `INSERT INTO public.cb_tickwire_webhook_events(event_id, event_type, account_id, summary) VALUES($1,$2,$3,$4)
-     ON CONFLICT(event_id) DO UPDATE SET deliveries=public.cb_tickwire_webhook_events.deliveries+1
-     RETURNING processed`,
-    [event.eventId, event.eventType, event.accountId, summary],
-  );
-  if (inserted.rows[0]?.processed) return { duplicate: true };
-  const selected = await resolveTickwireEnv(pool, env);
-  if (event.accountId && event.accountId === selected.TICKWIRE_ACCOUNT_ID && selected.CB_TICKWIRE_EXPECTED_LOGIN) {
-    await pool.query(TICKWIRE_LEDGER_DDL);
-    if (event.eventType === "trade.outcome_unknown") {
-      const reason = "Tickwire could not confirm an order. Bot stopped: check MT5, then reconcile.";
-      await updateTickwireSession(pool, "webhook", () => ({ running: false, unknownReconcileRequired: true, lastReason: reason, lastSignalSummary: reason }), selected);
-    }
-    await recordTickwireEvent(pool, null, "webhook", event.eventType, summary, `hook-${event.eventId}` as ReturnType<typeof randomUUID>, selected);
-  }
-  await pool.query("UPDATE public.cb_tickwire_webhook_events SET processed=true WHERE event_id=$1", [event.eventId]);
-  return { duplicate: false };
-}
-
-export async function listWebhookEvents(pool: Queryable) {
-  const result = await pool.query(
-    `SELECT event_type AS "type", summary, deliveries, processed, received_at AS "receivedAt"
-     FROM public.cb_tickwire_webhook_events ORDER BY received_at DESC LIMIT 10`,
-  );
-  return result.rows;
-}
+export type FetchLike = typeof fetch;
