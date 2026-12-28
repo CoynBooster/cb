@@ -914,7 +914,6 @@ async function runSingleTickwireCycle(
         Math.abs(midPrice - cached.priceAtCall) >= atr * 0.5 ||
         lastBarTime !== cached.barTime;
 
-
       const freshValuation =
         valuationPriceRes.ok &&
         typeof valuationPriceRes.price.timeMs === "number" &&
