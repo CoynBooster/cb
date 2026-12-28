@@ -67,6 +67,7 @@ import {
   resolveTickwireEnv,
   selectAccount,
   setAccountDeployment,
+  tickwireAccountBindingConflict,
   TICKWIRE_ACCOUNTS_DDL,
 } from "./tickwire-accounts.server";
 import { ensureTickwireStream } from "./tickwire-stream.server";
@@ -239,13 +240,36 @@ async function tickwireAccountRoutes(request: Request, path: string, env: Record
       .safeParse(body);
     if (!input.success) return json({ error: "Choose an account." }, 400);
     const { accountId, confirmOpenPositions } = input.data;
+    const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+    if (configuredAccountId && accountId !== configuredAccountId) {
+      return json({
+        error: "Select only the Tickwire account currently configured by the server. Synchronize the account binding first.",
+        errorCode: "ACCOUNT_BINDING_CONFLICT",
+      }, 409);
+    }
     if (action === "select") {
       await selectAccount(database(), process.env, accountId, confirmOpenPositions);
       await superviseTickwireStream();
       return json({ ok: true });
     }
-    if (action === "connect" || action === "disconnect") {
-      await setAccountDeployment(database(), process.env, accountId, action === "connect" ? "deploy" : "undeploy", confirmOpenPositions);
+    if (action === "connect") {
+      const nextEnv = await selectAccount(database(), process.env, accountId, confirmOpenPositions);
+      await setAccountDeployment(database(), nextEnv, accountId, "deploy", confirmOpenPositions);
+      await superviseTickwireStream();
+      return json({ ok: true });
+    }
+    if (action === "disconnect") {
+      const resolved = await resolveTickwireEnv(database(), process.env);
+      const conflict = tickwireAccountBindingConflict(process.env, resolved);
+      if (conflict) return json({
+        error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before disconnecting.",
+        errorCode: "ACCOUNT_BINDING_CONFLICT",
+      }, 409);
+      if (accountId !== resolved.TICKWIRE_ACCOUNT_ID) return json({
+        error: "The requested account changed before disconnect. Recheck the selected account and retry.",
+        errorCode: "ACCOUNT_BINDING_CONFLICT",
+      }, 409);
+      await setAccountDeployment(database(), resolved, accountId, "undeploy", confirmOpenPositions);
       return json({ ok: true });
     }
     return json({ error: "Not found." }, 404);
@@ -263,7 +287,23 @@ export async function startTickwireDemoEngine(
   options?: { verifiedSymbol?: string | null; workspaceFlow?: boolean },
 ): Promise<Response> {
   try {
-
+        const bindingConflict = tickwireAccountBindingConflict(process.env, twEnv);
+        if (bindingConflict) {
+          return json({
+            error: "The server-configured Tickwire account and the selected workspace account do not match. Synchronize the account binding before starting.",
+            errorCode: "ACCOUNT_BINDING_CONFLICT",
+          }, 409);
+        }
+        const latestResolvedEnv = await resolveTickwireEnv(database(), process.env);
+        if (
+          tickwireAccountBindingConflict(process.env, latestResolvedEnv) ||
+          latestResolvedEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID
+        ) {
+          return json({
+            error: "The Tickwire account changed while Start was being prepared. Recheck the account binding and retry.",
+            errorCode: "ACCOUNT_BINDING_CONFLICT",
+          }, 409);
+        }
         await database().query(TICKWIRE_LEDGER_DDL);
         const current = await getTickwireSession(database(), owner, twEnv);
         const cfg = getTickwireExecutionConfigStatus(twEnv, current, { verifiedSymbol: options?.verifiedSymbol });
@@ -436,7 +476,7 @@ export async function startTickwireDemoEngine(
           protectedProfitFloor: 0,
           lastReconciledAt: new Date().toISOString(),
           lastReason: `Started Tickwire demo worker (${riskMode}, ${pairKeys.join(", ") || symbol}, target ${profitTargetUsd > 0 ? `$${profitTargetUsd}` : "off"}).`,
-        }), twEnv);
+        }), latestResolvedEnv);
         await recordTickwireEvent(database(), owner, "owner", "WORKER_STARTED", saved.lastReason!, undefined, twEnv);
         await acquireOrRenewTickwireLease(database(), getProcessWorkerId(), 120_000, saved.lastReason ?? "Demo worker started.", twEnv).catch(() => {});
         ensureTickwireWorkerLoop(database(), process.env);
@@ -682,30 +722,50 @@ export async function siteApi(request: Request): Promise<Response> {
         });
       }
       if (path === "/api/cb/owner/tickwire-engine/close-all" && request.method === "POST") {
+        const latestEnv = await resolveTickwireEnv(database(), process.env);
+        const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+        if (bindingConflict) return json({
+          error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before closing trades.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
+        if (latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) return json({
+          error: "The selected Tickwire account changed. Recheck the account binding before closing trades.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
         await database().query(TICKWIRE_LEDGER_DDL);
-        const flatten = await flattenAllDemoPositions(twEnv, `manual-closeall-${Date.now()}`, fetch, true);
+        const flatten = await flattenAllDemoPositions(latestEnv, `manual-closeall-${Date.now()}`, fetch, true);
         const cleanDetail = flatten.ok
           ? flatten.message
           : flatten.message.replace(/^Kill switch engaged locally,\s*but\s*/i, "Broker close-all timed out: ");
         const msg = `Close All Trades: ${cleanDetail}`;
-        await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg, undefined, twEnv);
+        await recordTickwireEvent(database(), owner, "owner", "MANUAL_CLOSE_ALL", msg, undefined, latestEnv);
         const saved = await updateTickwireSession(database(), owner, () => ({
           lastSignalSummary: msg,
           lastReason: msg,
-        }), twEnv);
+        }), latestEnv);
         return json({ ok: flatten.ok, message: cleanDetail, session: saved });
       }
       if (path === "/api/cb/owner/tickwire-engine/accept-demo" && request.method === "POST") {
+        const latestEnv = await resolveTickwireEnv(database(), process.env);
+        const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+        if (bindingConflict) return json({
+          error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before running the demo acceptance test.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
+        if (latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) return json({
+          error: "The selected Tickwire account changed. Recheck the account binding before running the demo acceptance test.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
         await database().query(TICKWIRE_LEDGER_DDL);
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        const cfg = getTickwireExecutionConfigStatus(twEnv);
+        const cfg = getTickwireExecutionConfigStatus(latestEnv);
         const symbol =
           typeof body.symbol === "string" && cfg.symbols.includes(body.symbol.trim())
             ? body.symbol.trim()
             : cfg.symbols[0] || "XAUUSD";
-        const result = await runBrokerDemoAcceptanceTest(twEnv, database(), owner, symbol);
-        const session = await getTickwireSession(database(), owner, twEnv);
-        const nextConfig = getTickwireExecutionConfigStatus(twEnv, session);
+        const result = await runBrokerDemoAcceptanceTest(latestEnv, database(), owner, symbol);
+        const session = await getTickwireSession(database(), owner, latestEnv);
+        const nextConfig = getTickwireExecutionConfigStatus(latestEnv, session);
         if (!result.ok) {
           return json({ error: result.message, errorCode: result.errorCode, steps: result.steps, session, config: nextConfig }, 409);
         }
@@ -713,7 +773,15 @@ export async function siteApi(request: Request): Promise<Response> {
       }
       if (path === "/api/cb/owner/tickwire-engine/start" && request.method === "POST") {
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        return startTickwireDemoEngine(owner, twEnv, body);
+        const latestEnv = await resolveTickwireEnv(database(), process.env);
+        const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+        if (bindingConflict || latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) {
+          return json({
+            error: "The selected Tickwire account changed. Recheck the account binding before starting.",
+            errorCode: "ACCOUNT_BINDING_CONFLICT",
+          }, 409);
+        }
+        return startTickwireDemoEngine(owner, latestEnv, body);
       }
       if (path === "/api/cb/owner/tickwire-engine/preferences" && request.method === "POST") {
         await database().query(TICKWIRE_LEDGER_DDL);
@@ -832,27 +900,37 @@ export async function siteApi(request: Request): Promise<Response> {
         return stopTickwireDemoEngine(owner, twEnv);
       }
       if (path === "/api/cb/owner/tickwire-engine/flatten" && request.method === "POST") {
+        const latestEnv = await resolveTickwireEnv(database(), process.env);
+        const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+        if (bindingConflict) return json({
+          error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before flattening.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
+        if (latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) return json({
+          error: "The selected Tickwire account changed. Recheck the account binding before flattening.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
         await database().query(TICKWIRE_LEDGER_DDL);
-        stopTickwireWorkerLoop(database(), twEnv);
-        const current = await getTickwireSession(database(), owner, twEnv);
-        const cfg = getTickwireExecutionConfigStatus(twEnv, current);
+        stopTickwireWorkerLoop(database(), latestEnv);
+        const current = await getTickwireSession(database(), owner, latestEnv);
+        const cfg = getTickwireExecutionConfigStatus(latestEnv, current);
         if (!cfg.tradingKeyConfigured) {
           const message = "Tickwire entries stopped locally, but TICKWIRE_TRADING_API_KEY is not configured. Manage open positions in MT5.";
           const saved = await updateTickwireSession(database(), owner, () => ({
             running: false, killSwitchActive: true, lastReason: message,
-          }), twEnv);
-          await recordTickwireEvent(database(), owner, "owner", "FLATTEN_UNAVAILABLE", message, undefined, twEnv);
+          }), latestEnv);
+          await recordTickwireEvent(database(), owner, "owner", "FLATTEN_UNAVAILABLE", message, undefined, latestEnv);
           return json({ error: message, errorCode: "TRADING_KEY_MISSING", session: saved }, 409);
         }
-        const flatten = await flattenAllDemoPositions(twEnv, String(Date.now()), fetch, true);
+        const flatten = await flattenAllDemoPositions(latestEnv, String(Date.now()), fetch, true);
         const saved = await updateTickwireSession(database(), owner, () => ({
           running: false,
           killSwitchActive: true,
           unknownReconcileRequired: !flatten.ok,
           lastReason: flatten.message,
-        }), twEnv);
-        await recordTickwireEvent(database(), owner, "owner", flatten.ok ? "FLATTEN_VERIFIED" : "FLATTEN_INCOMPLETE", flatten.message, undefined, twEnv);
-        const lease = await getTickwireLease(database(), twEnv);
+        }), latestEnv);
+        await recordTickwireEvent(database(), owner, "owner", flatten.ok ? "FLATTEN_VERIFIED" : "FLATTEN_INCOMPLETE", flatten.message, undefined, latestEnv);
+        const lease = await getTickwireLease(database(), latestEnv);
         return json({ ok: flatten.ok, flatten, session: saved, lease }, flatten.ok ? 200 : 502);
       }
       if (path === "/api/cb/owner/tickwire-engine/reconcile" && request.method === "POST") {
@@ -1443,6 +1521,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
       canControlBroker: false,
       canManageAccounts: false,
       notice: "Demo broker execution on this server is managed by the verified owner. Your AI model choices are saved to your account.",
+      accountBindingConflict: null,
       models: modelsDto,
       account: null,
       accounts: [],
@@ -1456,6 +1535,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
   }
 
   const twEnv = await selectedTickwireEnv();
+  const accountBindingConflict = tickwireAccountBindingConflict(process.env, twEnv);
   const [accountsRaw, session, execReview] = await Promise.all([
     getCachedTickwireAccounts(pool, twEnv),
     getTickwireSession(pool, owner, twEnv),
@@ -1519,6 +1599,7 @@ async function buildWorkspaceState(owner: string, siteOwner: boolean, permanentO
     canControlBroker: true,
     canManageAccounts: permanentOwner,
     notice: null,
+    accountBindingConflict,
     models: modelsDto,
     account: accountDto ? { ...accountDto, broker: rec?.ok ? rec.account?.broker ?? null : accountDto.broker, margin: rec?.ok && rec.account ? rec.account.margin : null } : null,
     accounts: accountsRaw.map(toAccountDto),
@@ -1624,6 +1705,14 @@ async function handleWorkspaceRoutes(
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const action = String(body.action ?? "");
       try {
+        if (action === "syncEnvironmentAccount") {
+          const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+          if (!configuredAccountId) return json({ error: "TICKWIRE_ACCOUNT_ID is not configured on the server." }, 503);
+          await selectAccount(pool, process.env, configuredAccountId, false);
+          await clearMemberVerifiedSymbol(pool, owner, "symbol");
+          accountSummaryCache.clear();
+          return json({ ok: true, accountId: configuredAccountId, message: "The workspace binding now matches the new server-configured Tickwire account." });
+        }
         if (action === "addAndConnect" || action === "add") {
           const parsed = newAccountSchema.safeParse({
             ...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
@@ -1640,20 +1729,31 @@ async function handleWorkspaceRoutes(
             accountId = added.id || "";
           }
           if (!accountId) return json({ error: "Tickwire did not return an account ID after adding the login." }, 502);
+          const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+          if (configuredAccountId && accountId !== configuredAccountId) {
+            return json({
+              error: "The Tickwire account ID returned by Tickwire does not match the server-configured replacement account.",
+              errorCode: "ACCOUNT_BINDING_CONFLICT",
+            }, 409);
+          }
           // selectAccount enforces MT5 DEMO identity before any deployment or bot session switch.
-          await selectAccount(pool, process.env, accountId, Boolean(body.confirmOpenPositions));
+          const nextEnv = await selectAccount(pool, process.env, accountId, Boolean(body.confirmOpenPositions));
           await saveMemberWorkflowStep(pool, owner, "symbol");
           if (action === "add") return json({ ok: true, accountId, message: "Demo account added and selected." });
-          await setAccountDeployment(pool, process.env, accountId, "deploy", Boolean(body.confirmOpenPositions));
+          await setAccountDeployment(pool, nextEnv, accountId, "deploy", Boolean(body.confirmOpenPositions));
           accountSummaryCache.clear();
           return json({ ok: true, accountId, message: "Connecting to MT5 demo terminal…" });
         }
         if (action === "connect") {
           const accountId = accountIdSchema.safeParse(String(body.accountId ?? ""));
           if (!accountId.success) return json({ error: "Choose a valid account." }, 400);
+          const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+          if (configuredAccountId && accountId.data !== configuredAccountId) {
+            return json({ error: "Synchronize the workspace to the server-configured Tickwire account before connecting.", errorCode: "ACCOUNT_BINDING_CONFLICT" }, 409);
+          }
           // Re-verify MT5 DEMO identity + update binding; never deploy a real account.
-          await selectAccount(pool, process.env, accountId.data, Boolean(body.confirmOpenPositions));
-          await setAccountDeployment(pool, process.env, accountId.data, "deploy", Boolean(body.confirmOpenPositions));
+          const nextEnv = await selectAccount(pool, process.env, accountId.data, Boolean(body.confirmOpenPositions));
+          await setAccountDeployment(pool, nextEnv, accountId.data, "deploy", Boolean(body.confirmOpenPositions));
           await saveMemberWorkflowStep(pool, owner, "symbol");
           accountSummaryCache.clear();
           return json({ ok: true, message: "Connecting to MT5 demo terminal…" });
@@ -1661,6 +1761,10 @@ async function handleWorkspaceRoutes(
         if (action === "select") {
           const accountId = accountIdSchema.safeParse(String(body.accountId ?? ""));
           if (!accountId.success) return json({ error: "Choose a valid account." }, 400);
+          const configuredAccountId = process.env.TICKWIRE_ACCOUNT_ID?.trim() || "";
+          if (configuredAccountId && accountId.data !== configuredAccountId) {
+            return json({ error: "Synchronize the workspace to the server-configured Tickwire account before selecting.", errorCode: "ACCOUNT_BINDING_CONFLICT" }, 409);
+          }
           await selectAccount(pool, process.env, accountId.data, Boolean(body.confirmOpenPositions));
           await clearMemberVerifiedSymbol(pool, owner, "symbol");
           accountSummaryCache.clear();
@@ -1670,8 +1774,23 @@ async function handleWorkspaceRoutes(
           const accounts = await getCachedTickwireAccounts(pool, twEnv);
           const target = String(body.accountId ?? "") || accounts.find((a) => a.selected)?.id || "";
           if (!accountIdSchema.safeParse(target).success) return json({ error: "No connected account to disconnect." }, 400);
-          await stopTickwireDemoEngine(owner, twEnv);
-          await setAccountDeployment(pool, process.env, target, "undeploy", Boolean(body.confirmOpenPositions));
+          const latestEnv = await resolveTickwireEnv(pool, process.env);
+          const conflict = tickwireAccountBindingConflict(process.env, latestEnv);
+          if (conflict) return json({
+            error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before disconnecting.",
+            errorCode: "ACCOUNT_BINDING_CONFLICT",
+          }, 409);
+          if (target !== latestEnv.TICKWIRE_ACCOUNT_ID) return json({
+            error: "The requested account changed before disconnect. Recheck the selected account and retry.",
+            errorCode: "ACCOUNT_BINDING_CONFLICT",
+          }, 409);
+          const targetSummary = accounts.find((a) => a.id === target);
+          if (!targetSummary || targetSummary.kind !== "demo") return json({
+            error: "Only a verified MT5 demo account can be disconnected through this workspace.",
+            errorCode: "DEMO_ACCOUNT_REQUIRED",
+          }, 409);
+          await stopTickwireDemoEngine(owner, latestEnv);
+          await setAccountDeployment(pool, latestEnv, target, "undeploy", Boolean(body.confirmOpenPositions));
           await clearMemberVerifiedSymbol(pool, owner, "connect");
           accountSummaryCache.clear();
           return json({ ok: true, message: "Disconnected. Any open broker positions were left open in MT5 — close them in MT5 if you want them closed." });
@@ -1729,12 +1848,22 @@ async function handleWorkspaceRoutes(
     }
 
     if (path === "/api/cb/workspace/accept-demo" && request.method === "POST") {
+      const latestEnv = await resolveTickwireEnv(pool, process.env);
+      const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+      if (bindingConflict) return json({
+        error: "The server-configured and selected Tickwire accounts do not match. Synchronize the account binding before running the demo acceptance test.",
+        errorCode: "ACCOUNT_BINDING_CONFLICT",
+      }, 409);
+      if (latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) return json({
+        error: "The selected Tickwire account changed. Recheck the account binding before running the demo acceptance test.",
+        errorCode: "ACCOUNT_BINDING_CONFLICT",
+      }, 409);
       const wf = await loadMemberWorkflow(pool, owner);
-      const session = await getTickwireSession(pool, owner, twEnv);
+      const session = await getTickwireSession(pool, owner, latestEnv);
       if (session.running) return json({ error: "Stop the bot before running the 1-trade demo safety check." }, 409);
       if (!wf.verifiedSymbol) return json({ error: "Verify and confirm a symbol first." }, 400);
-      const result = await runBrokerDemoAcceptanceTest(twEnv, pool, owner, wf.verifiedSymbol, fetch, 800, { allowBrokerVerifiedSymbol: true });
-      return json({ ok: result.ok, steps: result.steps, message: result.message, errorCode: result.errorCode ?? null, session: await getTickwireSession(pool, owner, twEnv) }, result.ok ? 200 : 409);
+      const result = await runBrokerDemoAcceptanceTest(latestEnv, pool, owner, wf.verifiedSymbol, fetch, 800, { allowBrokerVerifiedSymbol: true });
+      return json({ ok: result.ok, steps: result.steps, message: result.message, errorCode: result.errorCode ?? null, session: await getTickwireSession(pool, owner, latestEnv) }, result.ok ? 200 : 409);
     }
 
     if (path === "/api/cb/workspace/stop" && request.method === "POST") {
@@ -1743,6 +1872,13 @@ async function handleWorkspaceRoutes(
 
     if (path === "/api/cb/workspace/start" && request.method === "POST") {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const bindingConflict = tickwireAccountBindingConflict(process.env, twEnv);
+      if (bindingConflict) {
+        return json({
+          error: "The server-configured Tickwire account and the selected workspace account do not match. Stop the bot and synchronize the account binding before starting.",
+          errorCode: "ACCOUNT_BINDING_CONFLICT",
+        }, 409);
+      }
       const wf = await loadMemberWorkflow(pool, owner);
       const currentSession = await getTickwireSession(pool, owner, twEnv);
       if (currentSession.running) return json({ error: "The bot is already running.", errorCode: "SESSION_RUNNING" }, 409);
@@ -1755,7 +1891,13 @@ async function handleWorkspaceRoutes(
         async start(controller) {
           const send = (event: StartupStreamEvent) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
           try {
-            const rec = await reconcileDemoAccount(twEnv);
+            const latestEnv = await resolveTickwireEnv(pool, process.env);
+            const bindingConflict = tickwireAccountBindingConflict(process.env, latestEnv);
+            if (bindingConflict || latestEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID) {
+              send({ type: "done", started: false, message: "The selected Tickwire account changed. Synchronize the account binding before starting.", errorCode: "ACCOUNT_BINDING_CONFLICT" });
+              return;
+            }
+            const rec = await reconcileDemoAccount(latestEnv);
             if (!rec.ok || !rec.account) {
               send({ type: "step", step: "broker_connect", label: "Connecting to MT5 server", status: "failed", detail: rec.message } satisfies StartupStepEvent);
               send({ type: "done", started: false, message: rec.message, errorCode: rec.errorCode });
@@ -1776,7 +1918,7 @@ async function handleWorkspaceRoutes(
               detail: `Balance ${rec.account.balance.toFixed(2)} ${rec.account.currency} · Equity ${rec.account.equity.toFixed(2)} ${rec.account.currency} · Free margin ${rec.account.freeMargin.toFixed(2)}`,
             });
 
-            const verified = await verifyExactBrokerSymbol(twEnv, verifiedSymbol);
+            const verified = await verifyExactBrokerSymbol(latestEnv, verifiedSymbol);
             if (!verified.ok) {
               send({ type: "step", step: "market_data", label: "Loading market data", status: "failed", detail: verified.message });
               send({ type: "done", started: false, message: verified.message });
@@ -1802,7 +1944,7 @@ async function handleWorkspaceRoutes(
               send({ type: "step", step: "ai_models", label: "Checking AI model readiness", status: "warning", detail: why });
             }
 
-            const startRes = await startTickwireDemoEngine(owner, twEnv, { profitTargetUsd }, { verifiedSymbol, workspaceFlow: true });
+            const startRes = await startTickwireDemoEngine(owner, latestEnv, { profitTargetUsd }, { verifiedSymbol, workspaceFlow: true });
             const data = (await startRes.json().catch(() => ({}))) as { error?: string; errorCode?: string; session?: { running?: boolean } };
             if (startRes.ok && data.session?.running === true) {
               send({ type: "step", step: "engine_online", label: "Trading engine online", status: "passed", detail: "Demo session confirmed running. Auto lot and risk gates active." });

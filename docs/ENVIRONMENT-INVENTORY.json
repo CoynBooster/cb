@@ -44,12 +44,16 @@
   ],
   "BASE_URL": [
     "artifacts/coyn-booster/src/components/cb/AnimatedMascot.tsx",
+    "artifacts/coyn-booster/src/components/cb/BotFlowWorkspace.tsx",
     "artifacts/coyn-booster/src/components/cb/CBMemberPages.tsx",
     "artifacts/coyn-booster/src/components/cb/CertificateShowcase.tsx",
     "artifacts/coyn-booster/src/components/cb/ClerkAppProvider.tsx",
     "artifacts/coyn-booster/src/components/cb/MemberWorkspace.tsx",
+    "artifacts/coyn-booster/src/components/cb/ModelProviderMark.tsx",
+    "artifacts/coyn-booster/src/components/cb/SiteAuthForm.tsx",
     "artifacts/coyn-booster/src/components/cb/certificateExport.ts",
     "artifacts/coyn-booster/src/components/cb/shared.tsx",
+    "artifacts/coyn-booster/src/components/cb/views.tsx",
     "artifacts/mockup-sandbox/src/App.tsx"
   ],
   "CB_BOT_WORKER_ENABLED": [
@@ -299,8 +303,7 @@
     "artifacts/coyn-booster/src/lib/telegram.server.ts"
   ],
   "TICKWIRE_ACCOUNT_ID": [
-    "artifacts/coyn-booster/src/lib/site-api.server.ts",
-    "artifacts/coyn-booster/src/routes/api/tickwire-webhook.ts"
+    "artifacts/coyn-booster/src/lib/site-api.server.ts"
   ],
   "TICKWIRE_TRADING_API_KEY": [
     "artifacts/coyn-booster/src/lib/site-api.server.ts"

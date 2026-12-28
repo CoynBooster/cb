@@ -51,6 +51,16 @@ export async function resolveTickwireEnv(pool: Queryable, env: Env = process.env
   };
 }
 
+export function tickwireAccountBindingConflict(
+  configuredEnv: Env,
+  resolvedEnv: Env,
+): { configuredAccountId: string; selectedAccountId: string } | null {
+  const configured = configuredEnv.TICKWIRE_ACCOUNT_ID?.trim() || "";
+  const selected = resolvedEnv.TICKWIRE_ACCOUNT_ID?.trim() || "";
+  if (!configured || !selected || configured === selected) return null;
+  return { configuredAccountId: configured, selectedAccountId: selected };
+}
+
 export class AccountError extends Error {
   constructor(
     message: string,
@@ -276,6 +286,10 @@ export async function setAccountDeployment(
   confirmOpenPositions = false,
   fetcher: typeof fetch = fetch,
 ) {
+  const info = await call(env, "read", `${accountPath(id)}/account-information`, fetcher);
+  if (!ok(info.status) || !info.body || info.body.platform !== "mt5" || info.body.type !== "ACCOUNT_TRADE_MODE_DEMO") {
+    throw new AccountError("Demo accounts only. Real-money MT5 accounts or unverified account types cannot be deployed or disconnected.", 403);
+  }
   if (action === "undeploy") {
     const current = await resolveTickwireEnv(pool, env);
     if (current.TICKWIRE_ACCOUNT_ID === id) {

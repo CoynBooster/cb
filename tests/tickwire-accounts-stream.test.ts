@@ -7,6 +7,7 @@ import {
   publicWebhookUrl,
   resolveTickwireEnv,
   selectAccount,
+  tickwireAccountBindingConflict,
 } from "../artifacts/coyn-booster/src/lib/tickwire-accounts.server";
 import { tickwireAccountRef } from "../artifacts/coyn-booster/src/lib/tickwire-ledger.server";
 import { TickwireStream } from "../artifacts/coyn-booster/src/lib/tickwire-stream.server";
@@ -140,6 +141,23 @@ function provider(positions: unknown[] = []) {
   };
   return { calls, fetcher };
 }
+
+test("server and saved Tickwire account bindings must match before bot startup", () => {
+  assert.deepEqual(
+    tickwireAccountBindingConflict(
+      { TICKWIRE_ACCOUNT_ID: "acc-new" },
+      { TICKWIRE_ACCOUNT_ID: "acc-old" },
+    ),
+    { configuredAccountId: "acc-new", selectedAccountId: "acc-old" },
+  );
+  assert.equal(
+    tickwireAccountBindingConflict(
+      { TICKWIRE_ACCOUNT_ID: "acc-new" },
+      { TICKWIRE_ACCOUNT_ID: "acc-new" },
+    ),
+    null,
+  );
+});
 
 test("switching is refused while running, warns about open trades, and never closes them", async () => {
   const running: Record<string, any> = { [tickwireAccountRef(env)]: { running: true, brokerDemoAcceptedAt: "2026-12-01T00:00:00Z" } };

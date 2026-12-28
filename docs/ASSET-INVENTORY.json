@@ -1,13 +1,13 @@
 [
   {
     "path": "artifacts/coyn-booster/public/apple-touch-icon-v2.png",
-    "bytes": 34123,
-    "sha256": "b0dbc68e1d17936a82c8bb94cfa0e801a2e4d2353c3a95f55c70ec98dfec9be0"
+    "bytes": 5325,
+    "sha256": "8db6e416b69c407d3b2c204951f6449d5c6ccc7de40679b5613ec1ed9a66d58b"
   },
   {
     "path": "artifacts/coyn-booster/public/apple-touch-icon.png",
-    "bytes": 20619,
-    "sha256": "b4c09f124d24255fc111c635743452d0dfbf935cded5b74170ee7cc5b311b5fd"
+    "bytes": 5325,
+    "sha256": "8db6e416b69c407d3b2c204951f6449d5c6ccc7de40679b5613ec1ed9a66d58b"
   },
   {
     "path": "artifacts/coyn-booster/public/coyn-booster-coin-3d.png",
@@ -23,6 +23,11 @@
     "path": "artifacts/coyn-booster/public/coyn-booster-face-coin.png",
     "bytes": 2468943,
     "sha256": "15d7c68632fb68fb11ac24a0947fe130fc2d029d450d64bb6cf45366a32876a9"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/coyn-booster-logo-blue.svg",
+    "bytes": 2834,
+    "sha256": "2d7d1291ef2af1226c112c3837af6c5740fbf1466d645a3b7d1a81acad5ac426"
   },
   {
     "path": "artifacts/coyn-booster/public/coyn-booster-mark-red.svg",
@@ -41,28 +46,43 @@
   },
   {
     "path": "artifacts/coyn-booster/public/coyn-booster-social-v1.png",
-    "bytes": 653351,
-    "sha256": "f5192a37c622b899125a276c361088343d0469c6ffcaa8179e97e2df9236e765"
+    "bytes": 36932,
+    "sha256": "1a2d9c30d2376b48388e02b3717e95b7ed700659b4328bf0659afd4ecb2eb714"
   },
   {
     "path": "artifacts/coyn-booster/public/favicon-v2.ico",
-    "bytes": 15086,
-    "sha256": "9e8846b1a79281311abeea1adccb8eeb16c221c2bced61bcae5672ee77decbb5"
+    "bytes": 16049,
+    "sha256": "613f5265e60fac918ad7b40dcb639d6ab16c5e81d79bcf8851cea1bb31e1e5da"
   },
   {
     "path": "artifacts/coyn-booster/public/favicon.ico",
-    "bytes": 12817,
-    "sha256": "d5c6d01023b5e86ebe2c0732c8ef44ac95586a7ce04ec67ff99b2d23c5424cee"
+    "bytes": 16049,
+    "sha256": "613f5265e60fac918ad7b40dcb639d6ab16c5e81d79bcf8851cea1bb31e1e5da"
   },
   {
     "path": "artifacts/coyn-booster/public/icon-192.png",
-    "bytes": 38328,
-    "sha256": "1153e3c2995f6a08333ef3374e9c5036132631b41bac6f6338bca9fc39013a5b"
+    "bytes": 5705,
+    "sha256": "533a118a382e8e7b2ecb05aee409fb5be62de12a934efe5fe8ea11dd896ae6ff"
   },
   {
     "path": "artifacts/coyn-booster/public/icon-512.png",
-    "bytes": 233290,
-    "sha256": "57389dffe7a1a5cbc02970ff92d901fe1015ece830e817894f9dced6777ebab1"
+    "bytes": 17497,
+    "sha256": "d1e7b6fc0c0c3d1884b97ff517324ca91557f07767f7b3decd29ec67bb72200c"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/model-providers/claude.svg",
+    "bytes": 1936,
+    "sha256": "5119ef950a0d648b3fd62865791e73f07f32e18ddab84e4f21160f8c641c0f5f"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/model-providers/gemini.svg",
+    "bytes": 416,
+    "sha256": "d2c84d8c4fc3410a911b93352a2cc1da24fff8c2a6bb5768423a5d25f3b9e93d"
+  },
+  {
+    "path": "artifacts/coyn-booster/public/model-providers/openai.svg",
+    "bytes": 1585,
+    "sha256": "5cfb761d9532e49cf26008a287df7a781647aa9cf6044b7c62f4f626fb74f850"
   },
   {
     "path": "artifacts/coyn-booster/public/paystack.webp",

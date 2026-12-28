@@ -156,6 +156,10 @@ export interface WorkspaceStateDto {
   canControlBroker: boolean;
   canManageAccounts: boolean;
   notice: string | null;
+  accountBindingConflict?: {
+    configuredAccountId: string;
+    selectedAccountId: string;
+  } | null;
   models: {
     primaryModelId: string | null;
     reviewerModelIds: string[];

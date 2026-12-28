@@ -52,7 +52,7 @@ import {
   getTradePolicy,
   type TradePolicy,
 } from "./execution-mode.server";
-import { resolveTickwireEnv } from "./tickwire-accounts.server";
+import { resolveTickwireEnv, tickwireAccountBindingConflict } from "./tickwire-accounts.server";
 import { getTickwireStream, type StreamTimeframe } from "./tickwire-stream.server";
 import { brokerLotProblem, computeAutoLot, estimateStopRiskAmount } from "./normalize-broker-lot";
 
@@ -223,8 +223,31 @@ async function runSingleTickwireCycle(
   fetcher: typeof fetch = fetch,
   nowMs = Date.now(),
 ): Promise<WorkerCycleResult> {
+  const latestEnv = await resolveTickwireEnv(pool, process.env).catch(() => null);
+  if (!latestEnv) {
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "IDLE", summary: "Worker stopped: selected account binding could not be read." };
+  }
+  if (
+    tickwireAccountBindingConflict(process.env, latestEnv) ||
+    latestEnv.TICKWIRE_ACCOUNT_ID !== env.TICKWIRE_ACCOUNT_ID ||
+    latestEnv.CB_TICKWIRE_EXPECTED_LOGIN !== env.CB_TICKWIRE_EXPECTED_LOGIN ||
+    latestEnv.CB_TICKWIRE_EXPECTED_SERVER !== env.CB_TICKWIRE_EXPECTED_SERVER
+  ) {
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return { status: "IDLE", summary: "Worker stopped: account binding changed. Synchronize the account before restarting." };
+  }
   const session = await getTickwireSession(pool, "worker", env);
   const cfg = getTickwireExecutionConfigStatus(env, session);
+
+  const bindingConflict = tickwireAccountBindingConflict(process.env, env);
+  if (bindingConflict) {
+    await releaseTickwireLease(pool, workerId, env).catch(() => {});
+    return {
+      status: "IDLE",
+      summary: "Worker stopped: server-configured and resolved Tickwire accounts do not match. Synchronize the account binding before restarting.",
+    };
+  }
 
   if (!session.running || !cfg.autonomousExecutionReady) {
     await releaseTickwireLease(pool, workerId, env).catch(() => {});

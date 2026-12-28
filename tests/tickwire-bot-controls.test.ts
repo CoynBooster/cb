@@ -26,6 +26,9 @@ function fakePool(session: Record<string, unknown>, switches: Record<string, unk
     events: [] as string[],
     async query(sql: string, params: any[] = []) {
       db.sql.push(sql);
+      if (/SELECT account_id, login, server/.test(sql)) {
+        return { rows: [{ account_id: "acc_demo_fixture", login: "486509839", server: "Exness-MT5Trial10" }] };
+      }
       if (/SELECT state FROM public\.cb_tickwire_account_sessions/.test(sql)) return { rows: [{ state: db.state }] };
       if (/INSERT INTO public\.cb_tickwire_account_sessions/.test(sql)) db.state = JSON.parse(params[1]);
       if (/INSERT INTO public\.cb_target_certificates/.test(sql)) db.certificates.push(params);

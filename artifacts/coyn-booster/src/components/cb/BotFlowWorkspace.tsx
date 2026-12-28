@@ -268,6 +268,24 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
     return data;
   }
 
+  async function syncEnvironmentAccount() {
+    if (previewState) {
+      setNotice("Layout preview only — no account binding is changed.");
+      return;
+    }
+    setBrokerBusy(true);
+    setNotice(null);
+    try {
+      const data = await brokerAction({ action: "syncEnvironmentAccount" });
+      setNotice(data.message || "The Tickwire account binding was synchronized.");
+      await loadState(false, true);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "The Tickwire account binding could not be synchronized.");
+    } finally {
+      setBrokerBusy(false);
+    }
+  }
+
   async function connectBroker(event: React.FormEvent) {
     if (previewState) { setNotice("Layout preview only — no broker, AI provider or order action is called."); return; }
     event.preventDefault();
@@ -744,15 +762,27 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
               </div>
               <ModelChipsRow state={state} />
 
+              {state.accountBindingConflict && (
+                <div className="mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5" role="alert">
+                  <p className="text-xs font-bold text-amber-200">Tickwire account binding mismatch</p>
+                  <p className="mt-1 text-[11px] leading-4 text-amber-100/80">
+                    The server is configured for a different Tickwire account than the saved workspace selection. Starting is blocked until the binding is synchronized safely.
+                  </p>
+                  {state.canManageAccounts && (
+                    <button
+                      type="button"
+                      disabled={brokerBusy}
+                      onClick={() => void syncEnvironmentAccount()}
+                      className="mt-3 min-h-10 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 text-xs font-bold text-amber-100 hover:bg-amber-400/20 disabled:opacity-50"
+                    >
+                      {brokerBusy ? "Synchronizing…" : "Synchronize configured account"}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {!brokerConnected ? (
                 <form onSubmit={(e) => void connectBroker(e)} className="mt-5 space-y-3.5">
-                  <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#050d1a] p-3.5">
-                    <BrokerLogo broker={detectBrokerName(loginInput, serverInput)} server={serverInput} size="md" />
-                    <div>
-                      <p className="text-sm font-semibold text-white">MT5 Demo Broker</p>
-                      <p className="text-[11px] text-slate-400">Logo auto-detects from broker/server. Real-money accounts are blocked server-side.</p>
-                    </div>
-                  </div>
                   <label className="block text-xs font-medium text-slate-300">
                     MT5 account number
                     <input
@@ -1035,6 +1065,25 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
                 </p>
               </div>
 
+              {state.accountBindingConflict && (
+                <div className="mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4" role="alert">
+                  <p className="text-xs font-bold text-amber-200">Tickwire account binding mismatch</p>
+                  <p className="mt-1 text-[11px] leading-4 text-amber-100/80">
+                    Starting is blocked until the saved workspace account matches the server-configured replacement account.
+                  </p>
+                  {state.canManageAccounts && (
+                    <button
+                      type="button"
+                      disabled={brokerBusy}
+                      onClick={() => void syncEnvironmentAccount()}
+                      className="mt-3 min-h-11 rounded-xl border border-amber-300/40 bg-amber-400/15 px-4 text-xs font-bold text-amber-100 hover:bg-amber-400/20 disabled:opacity-50"
+                    >
+                      {brokerBusy ? "Synchronizing…" : "Synchronize configured account"}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Readiness & real 1-trade demo safety check — backend safety checks only */}
               {(!state.bot.brokerDemoAccepted || state.bot.safetyReviewCount > 0) && (
                 <div className="mt-4 rounded-2xl border border-amber-400/25 bg-amber-500/[0.06] p-4 text-xs text-amber-50">
@@ -1076,7 +1125,7 @@ export function BotFlowWorkspace({ onSignOut, previewState }: { onSignOut: () =>
 
               <button
                 type="button"
-                disabled={botBusy}
+                disabled={botBusy || Boolean(state.accountBindingConflict)}
                 onClick={() => void startBotWithRealSteps()}
                 className="mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 py-3.5 text-base font-bold text-[#031020] shadow-[0_12px_32px_-10px_rgba(56,189,248,0.7)] transition hover:brightness-110 disabled:opacity-50"
               >

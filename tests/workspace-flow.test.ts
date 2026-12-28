@@ -79,6 +79,9 @@ function makeWorkerHarness(accountId: string, aiReply: "BUY" | "MALFORMED" | nul
   const db = {
     state: sessionState,
     async query(sql: string, params: unknown[] = []) {
+      if (/SELECT account_id, login, server/.test(sql)) {
+        return { rows: [{ account_id: accountId, login: "778899", server: "Weltrade-Demo" }] };
+      }
       if (/SELECT state FROM public\.cb_tickwire_account_sessions/.test(sql)) return { rows: [{ state: db.state }] };
       if (/INSERT INTO public\.cb_tickwire_account_sessions/.test(sql)) {
         db.state = JSON.parse(String(params[1])) as Record<string, unknown>;
@@ -252,8 +255,24 @@ test("BotFlowWorkspace uses strong blue branding, black-on-light loss pills, cle
   assert.ok(src.includes('disabled={selectedCount === 0 || savingModels}'));
   assert.ok(!src.includes("Gemini Hydrogen"));
   assert.ok(!src.includes("Lifetime"));
+  assert.ok(!src.includes("MT5 Demo Broker"), "Broker identity must not appear before account verification");
   assert.ok(!/\$75|\$150|\$300|\$350/.test(src));
   assert.ok(!src.includes("VpsConnection") && !src.includes("reset-kill-switch") && !src.includes("TickwireDemoExecutionPanel"));
+});
+
+test("all bot-start surfaces reject an account binding mismatch", () => {
+  const src = readFileSync(new URL("../artifacts/coyn-booster/src/lib/site-api.server.ts", import.meta.url), "utf8");
+  const flow = readFileSync(new URL("../artifacts/coyn-booster/src/components/cb/BotFlowWorkspace.tsx", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../artifacts/coyn-booster/src/lib/tickwire-worker.server.ts", import.meta.url), "utf8");
+  assert.ok(src.includes('errorCode: "ACCOUNT_BINDING_CONFLICT"'));
+  assert.ok(src.includes("tickwireAccountBindingConflict(process.env, twEnv)"));
+  assert.ok(src.includes("latestResolvedEnv.TICKWIRE_ACCOUNT_ID !== twEnv.TICKWIRE_ACCOUNT_ID"));
+  assert.ok(worker.includes("tickwireAccountBindingConflict(process.env, env)"));
+  assert.ok(src.includes('path === "/api/cb/workspace/accept-demo"'));
+  assert.ok(src.includes('path === "/api/cb/owner/tickwire-engine/close-all"'));
+  assert.ok(src.includes('path === "/api/cb/owner/tickwire-engine/flatten"'));
+  assert.ok(flow.includes("Boolean(state.accountBindingConflict)"));
+  assert.ok(flow.includes("Synchronize configured account"));
 });
 
 test("incremental NDJSON startup parser handles split network chunks and never invents ticks on bad lines", async () => {
