@@ -41,10 +41,10 @@ test("Admin Portal separates administration sections and wires clickable AdminHe
     "Overview",
     "Users & Accounts",
     "Subscriptions",
-    "The Bot & Policies",
-    "Connections & Monitor",
-    "Website Config",
-    "AI status",
+    "Risk & Execution Settings",
+    "Broker Connection",
+    "Website Settings",
+    "AI Models & API Keys",
     "Support",
   ]) {
     assert.ok(tabsBlock.includes(`label: "${label}"`), `missing admin tab ${label}`);
@@ -84,48 +84,21 @@ test("server boot and read-only tickwire GET never auto-start the trading bot", 
   assert.equal(loopCalls, 1, "ensureTickwireWorkerLoop should only be called on explicit Start");
 });
 
-test("HFT Fast Market mode detects confirmed pullback continuation while still blocking counter-trend M15 entries", async () => {
-  const { evaluateDeterministicM1Signal, trendAlignmentBlockReason } = await import(
-    "../artifacts/coyn-booster/src/lib/tickwire-worker.server"
-  );
-  const nowSec = Math.floor(Date.now() / 60_000) * 60;
-  const candles = Array.from({ length: 24 }, (_, i) => {
-    const base = 50000 + i * 20;
-    return { time: nowSec - (24 - i) * 60, open: base, high: base + 18, low: base - 10, close: base + 12 };
-  });
-  // Pullback bar touching EMA(5), then bullish resume bar closing above EMA(5) & prior bar high
-  const last = candles[candles.length - 1];
-  const prev = candles[candles.length - 2];
-  prev.open = 50430;
-  prev.close = 50410;
-  prev.high = 50435;
-  prev.low = 50395;
-  last.open = 50410;
-  last.low = 50400;
-  last.high = 50470;
-  last.close = 50465;
-
-  const sig = evaluateDeterministicM1Signal(candles, "RANGE_MEAN_REVERSION", {
-    executionMode: "hft_tick",
-    atr: 40,
-  });
-  assert.ok(sig && sig.side === "BUY", "expected BUY signal in hft_tick mode");
-
-  const rising = (count: number, stepSec: number) =>
-    Array.from({ length: count }, (_, i) => {
-      const base = 49000 + i * 50;
-      return { time: nowSec - (count - i) * stepSec, open: base, high: base + 40, low: base - 15, close: base + 35 };
-    });
-  const m5 = rising(30, 300);
-  const m15 = rising(15, 900);
-  assert.equal(
-    trendAlignmentBlockReason(sig, candles, m5, m15, (nowSec + 10) * 1000, "hft_tick"),
-    null,
-  );
-  assert.match(
-    trendAlignmentBlockReason({ ...sig, side: "SELL" }, candles, m5, m15, (nowSec + 10) * 1000, "hft_tick") || "",
-    /opposes the M15/,
-  );
+test("worker routes demo decisions through validated AI Brain schema with no legacy signal fallback", async () => {
+  const { runAiBrainDecision } = await import("../artifacts/coyn-booster/src/lib/ai-brain.server");
+  const baseSnap = {
+    symbol: "FX Vol 20", timeframe: "M5", observedAtMs: Date.now(),
+    quote: { bid: 100, ask: 100.2, spreadPoints: 20, timeMs: Date.now(), fresh: true },
+    candles: Array.from({ length: 8 }, (_, i) => ({ time: Math.floor(Date.now() / 1000) - (8 - i) * 300, open: 100, high: 101, low: 99, close: 100.5 })),
+    contractSpec: { digits: 2, tickSize: 0.01, tickValue: 0.01, volumeMin: 0.01, volumeMax: 10, volumeStep: 0.01 },
+    account: { currency: "USD", balance: 500, equity: 500, freeMargin: 500, demoMode: true },
+    openPositions: [], robotState: "READY_DEMO",
+  };
+  const now = Date.now();
+  const transport: typeof fetch = async () => Response.json({ model: "openai/gpt-5.5", choices: [{ message: { content: JSON.stringify({ decision: "BUY", symbol: "WRONG_SYMBOL", timeframe: "M5", reason: "Cross-symbol contamination test payload.", confidence: 80, stopLoss: 99, takeProfit: 102, timestampMs: now, expiresAtMs: now + 20000, invalidation: "invalid" }) } }] });
+  const res = await runAiBrainDecision({ snapshot: baseSnap, selection: { enabled: true, primaryModelId: "openai/gpt-5.5", reviewerModelIds: [], modelRoles: {}, reviewMode: "primary_only", dailySpendCapUsd: 2, monthlySpendCapUsd: 20, lowBalanceWarnUsd: 1, requestTimeoutMs: 5000, maxRetries: 0 }, usage: { dailySpendUsd: 0, monthlySpendUsd: 0, reportedBalanceUsd: null, callsToday: 0 }, env: { OPENROUTER_API_KEY: "sk-or-unit-test-key" }, transport, nowMs: now });
+  assert.equal(res.decision, "WAIT", "wrong-symbol AI output must never authorize a trade");
+  assert.equal(res.usedLegacyStrategy, false);
 });
 
 test("quickScalpProfitTargetUsd scales with lot size, Exness SVG is centered, and RouterLab uses compact candles + 30s timeout", async () => {

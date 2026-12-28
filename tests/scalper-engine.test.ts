@@ -5,16 +5,8 @@ import {
   evaluateProfitVault,
   evaluateTwoStageTrail,
 } from "../artifacts/coyn-booster/src/lib/scalper-engine/profit-vault";
-import {
-  evaluateMarketRegime,
-  resolveSessionWindow,
-} from "../artifacts/coyn-booster/src/lib/scalper-engine/regime-gatekeeper";
+import { computeSpreadSessionGate } from "../artifacts/coyn-booster/src/lib/entry-gates";
 import { evaluatePreTradeHook } from "../artifacts/coyn-booster/src/lib/scalper-engine/pre-trade-hook";
-import {
-  createSandboxState,
-  flattenAllSandboxPositions,
-  stepSandboxEngine,
-} from "../artifacts/coyn-booster/src/lib/scalper-engine/sandbox-engine";
 
 test("Profit Vault locks 60% of High-Water Mark peak profit and triggers auto-flatten on floor breach", () => {
   const now = Date.UTC(2026, 11, 23, 13, 0, 0);
@@ -122,61 +114,27 @@ test("Two-Stage Trailing Protection moves SL monotonically through Stage 1 Break
   assert.equal(pullback.nextStopLoss, 3592.25);
 });
 
-test("Regime Gatekeeper enforces SAST/UTC sessions, pauses wide spreads/spikes, and routes range vs breakout", () => {
-  const overlapUtc = Date.UTC(2026, 11, 23, 13, 30, 0); // 15:30 SAST
-  assert.equal(resolveSessionWindow(overlapUtc).session, "LONDON_NEW_YORK_OVERLAP");
-  assert.equal(resolveSessionWindow(overlapUtc).sastHour, 15);
-
-  const breakout = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 40,
-    atr: 1.8,
-    baselineAtr: 1.6,
-    adx: 32,
-    timestampUtcMs: overlapUtc,
-    enforceSessionWindow: true,
-  });
-  assert.equal(breakout.regime, "BREAKOUT_MOMENTUM");
-  assert.equal(breakout.allowNewEntries, true);
-  assert.equal(breakout.recommendedStrategy, "MOMENTUM_CONTINUATION");
-
-  const range = evaluateMarketRegime({
-    spreadPoints: 18,
-    maxSpreadPoints: 40,
-    atr: 1.4,
-    baselineAtr: 1.6,
-    adx: 17,
-    timestampUtcMs: overlapUtc,
-    enforceSessionWindow: true,
-  });
-  assert.equal(range.regime, "MEAN_REVERSION_RANGE");
-  assert.equal(range.recommendedStrategy, "MEAN_REVERSION_SWEEP");
-
-  const wideSpread = evaluateMarketRegime({
-    spreadPoints: 65,
-    maxSpreadPoints: 40,
-    atr: 1.8,
-    baselineAtr: 1.6,
-    adx: 32,
-    timestampUtcMs: overlapUtc,
-    enforceSessionWindow: true,
-  });
-  assert.equal(wideSpread.regime, "PAUSED_SPREAD_OR_SPIKE");
+test("Deterministic entry gate enforces trading sessions and spread ceilings without strategy routing", () => {
+  const overlapUtc = Date.UTC(2026, 11, 23, 13, 30, 0);
+  const baseSwitches = { sessionFilter: true, sessionLondon: true, sessionNewYork: true, sessionTokyo: false, sessionSydney: false };
+  const ready = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 40, spreadFilterEnabled: true, nowMs: overlapUtc, switches: baseSwitches });
+  assert.equal(ready.allowNewEntries, true);
+  assert.equal(ready.regime, "AI_READY");
+  const wideSpread = computeSpreadSessionGate({ spreadPoints: 65, spreadLimit: 40, spreadFilterEnabled: true, nowMs: overlapUtc, switches: baseSwitches });
   assert.equal(wideSpread.allowNewEntries, false);
+  assert.equal(wideSpread.regime, "PAUSED_SPREAD");
+  const asian06Utc = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const londonOnly = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 40, spreadFilterEnabled: true, nowMs: asian06Utc, switches: baseSwitches });
+  assert.equal(londonOnly.allowNewEntries, false);
+  assert.equal(londonOnly.regime, "PAUSED_SESSION");
+  const bypass24h = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 40, spreadFilterEnabled: true, nowMs: asian06Utc, switches: { ...baseSwitches, sessionFilter: false } });
+  assert.equal(bypass24h.allowNewEntries, true);
 });
 
 test("Fail-closed Pre-Trade Hook enforces hard SL, Low-Risk no-stacking, and High-Risk multiplier cap", () => {
   const now = Date.UTC(2026, 11, 23, 13, 0, 0);
   const vault = evaluateProfitVault(createProfitVaultState(1000), 1000, 0, now);
-  const regime = evaluateMarketRegime({
-    spreadPoints: 20,
-    maxSpreadPoints: 40,
-    atr: 1.5,
-    baselineAtr: 1.5,
-    adx: 30,
-    timestampUtcMs: now,
-    enforceSessionWindow: true,
-  });
+  const regime = computeSpreadSessionGate({ spreadPoints: 20, spreadLimit: 40, spreadFilterEnabled: true, nowMs: now, switches: { sessionFilter: false } });
 
   // Missing SL must be denied
   const noSl = evaluatePreTradeHook({
@@ -281,29 +239,4 @@ test("Fail-closed Pre-Trade Hook enforces hard SL, Low-Risk no-stacking, and Hig
     maxOpenPositions: Number.POSITIVE_INFINITY,
   });
   assert.equal(hardPositionCeiling.code, "MAX_POSITIONS_REACHED");
-});
-
-test("Sandbox engine executes breakout trailing, rapid basket mode, and Emergency Flatten All deterministically", () => {
-  let state = createSandboxState({
-    symbol: "XAUUSD",
-    startingBalance: 1000,
-    riskMode: "HIGH_RISK_BASKET",
-    scenario: "BREAKOUT_SPIKE",
-    profitLockRatio: 0.6,
-  });
-  state = { ...state, running: true };
-
-  for (let i = 0; i < 16; i += 1) {
-    state = stepSandboxEngine(state);
-  }
-  assert.ok(state.logs.some((l) => l.kind === "ENTRY"), "expected at least one sandbox entry");
-  assert.ok(
-    state.logs.some((l) => l.kind === "TRAIL" || l.kind === "BASKET_CLOSE" || l.kind === "CLOSE"),
-    "expected trailing or basket close protection activity",
-  );
-
-  const flattened = flattenAllSandboxPositions(state, "test emergency stop", true);
-  assert.equal(flattened.positions.length, 0);
-  assert.equal(flattened.running, false);
-  assert.equal(flattened.killSwitchActive, true);
 });

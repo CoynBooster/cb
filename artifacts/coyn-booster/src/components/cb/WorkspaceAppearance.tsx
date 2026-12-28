@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Palette, Check } from "lucide-react";
+import { Check, Palette } from "lucide-react";
 import { normalizeWorkspaceTheme, readWorkspaceTheme, saveWorkspaceTheme, WORKSPACE_THEME_KEY, type WorkspaceTheme } from "../../lib/workspace-theme";
 
 const EVENT = "cb-workspace-theme-change";
 export function useWorkspaceAppearance() {
-  // Stable blue SSR default matching the updated Coyn Booster identity; browser preference loads after hydration.
   const [theme, setTheme] = useState<WorkspaceTheme>("blue");
   const [saved, setSaved] = useState(true);
   useEffect(() => {
@@ -19,26 +18,27 @@ export function useWorkspaceAppearance() {
     return () => { window.removeEventListener(EVENT, local); window.removeEventListener("storage", remote); };
   }, []);
   function choose(next: WorkspaceTheme) {
-    setTheme(next);
-    try { setSaved(saveWorkspaceTheme(window.localStorage, next)); } catch { setSaved(false); }
-    window.dispatchEvent(new CustomEvent(EVENT, { detail: next }));
+    const blue = normalizeWorkspaceTheme(next);
+    setTheme(blue);
+    try { setSaved(saveWorkspaceTheme(window.localStorage, blue)); } catch { setSaved(false); }
+    window.dispatchEvent(new CustomEvent(EVENT, { detail: blue }));
   }
-  return { theme, choose, saved, className: `cw-shell cw-theme-${theme === "brand" ? "red" : "blue"} cw-clean-workspace` };
+  return { theme, choose, saved, className: "cw-shell cw-theme-blue cw-clean-workspace" };
 }
 
 export function WorkspaceAppearance({ theme, choose, saved }: Pick<ReturnType<typeof useWorkspaceAppearance>, "theme" | "choose" | "saved">) {
+  void choose;
   return <details className="cw-appearance">
-    <summary aria-label="Change colour theme"><Palette size={18} /><span className="cw-theme-label">Theme</span></summary>
+    <summary aria-label="Brand colour theme"><Palette size={18} /><span className="cw-theme-label">Theme</span></summary>
     <div className="cw-appearance-popover">
-      <strong>Colour theme</strong>
-      <p>Your preference on this browser. Trading settings stay unchanged.</p>
+      <strong>Coyn Booster Blue</strong>
+      <p>Strong blue brand theme is standard across header, login, dashboard and logo surfaces.</p>
       <div role="group" aria-label="Workspace colour theme">
-        {([['blue', 'Ocean Blue', 'Blue & midnight (default)'], ['brand', 'Crimson Classic', 'Crimson & charcoal']] as const).map(([value, label, description]) =>
-          <button key={value} type="button" aria-pressed={theme === value} onClick={() => choose(value)}>
-            <span className={`cw-theme-swatch cw-theme-swatch-${value}`} aria-hidden="true" />
-            <span><strong>{label}</strong><small>{description}</small></span>
-            {theme === value && <Check size={17} aria-hidden="true" />}
-          </button>)}
+        <button type="button" aria-pressed={theme === "blue"} onClick={() => {}}>
+          <span className="cw-theme-swatch cw-theme-swatch-blue" aria-hidden="true" />
+          <span><strong>Ocean Blue</strong><small>Brand standard · active</small></span>
+          {theme === "blue" && <Check size={17} aria-hidden="true" />}
+        </button>
       </div>
       {!saved && <p role="status">Applied for this visit. Browser storage is unavailable.</p>}
     </div>

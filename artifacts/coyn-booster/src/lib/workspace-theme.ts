@@ -2,7 +2,9 @@
 export type WorkspaceTheme = "brand" | "blue";
 export const WORKSPACE_THEME_KEY = "cb-workspace-theme-v2";
 export function normalizeWorkspaceTheme(value: unknown): WorkspaceTheme {
-  return value === "brand" ? "brand" : "blue";
+  // Strong blue is the confirmed brand standard everywhere; legacy "brand" (red) values migrate to blue.
+  void value;
+  return "blue";
 }
 export function readWorkspaceTheme(storage: Pick<Storage, "getItem">): WorkspaceTheme {
   try { return normalizeWorkspaceTheme(storage.getItem(WORKSPACE_THEME_KEY)); }

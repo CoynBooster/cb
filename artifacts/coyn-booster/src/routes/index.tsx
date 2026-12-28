@@ -18,6 +18,17 @@ function CBPublicRoute() {
     if (isLoaded && isSignedIn) void siteLandingPath().then((to) => navigate({ to, replace: true }));
   }, [isLoaded, isSignedIn, navigate]);
 
+  if (loading || user) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#040a14] px-4">
+        <div className="flex flex-col items-center gap-4">
+          <img src="/coyn-booster-logo-blue.svg" alt="Coyn Booster" className="h-16 w-16 rounded-2xl" />
+          <p className="text-sm font-medium text-sky-200">Opening your workspace…</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <CBPublicEntry
       onSignIn={() => void navigate({ to: "/sign-in" })}

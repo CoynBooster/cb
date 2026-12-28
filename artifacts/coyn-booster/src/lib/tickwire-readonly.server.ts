@@ -172,11 +172,11 @@ export async function checkTickwireReadOnly(
     String(info.login) === config.expectedLogin &&
     info.server === config.expectedServer &&
     typeof info.broker === "string" &&
-    info.broker.toLowerCase().includes("exness");
+    info.broker.trim().length > 0;
   if (!accountVerified)
     return safeFailure(
       "ACCOUNT_BINDING_MISMATCH",
-      "The returned account did not match the configured Exness demo account.",
+      "The returned account did not match the configured MT5 demo account.",
       config.symbols,
     );
 
