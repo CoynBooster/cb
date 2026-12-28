@@ -1217,10 +1217,10 @@ export function MemberWorkspace({
           {section === "dashboard" && (
             <div className="space-y-5 cb-fade-in">
               {/* STEP 1 / 2: ACCOUNT CONNECTION OR CONNECTED ACCOUNT CARD */}
-              <section className="cb-account-card rounded-3xl border border-red-500/30 border-t-2 border-t-red-600 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-4 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.45)] sm:p-5">
+              <section className="cb-account-card rounded-3xl border border-sky-500/25 border-t-2 border-t-sky-400 bg-gradient-to-b from-[#0b1b33] via-[#0b1322] to-[#060c16] p-4 shadow-[0_24px_70px_-32px_rgba(14,165,233,0.35)] sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-red-400">Trading Account</p>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-sky-300">Trading Account</p>
                     <h1 className="font-display text-lg font-black tracking-tight text-white sm:text-xl">
                       {ownerUsesTickwire || ((w || account.accountNumber) && !switchingAccount)
                         ? "Connected Account"
@@ -1265,7 +1265,7 @@ export function MemberWorkspace({
                 {!ownerUsesTickwire && (w || account.accountNumber) && !switchingAccount && (
                   <section aria-label="Trading account summary" className="mt-4 space-y-3">
                     {/* Combined Broker + Server Identity Block */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-gradient-to-b from-[#160b0f] via-[#0f0d12] to-[#0a0a0e] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-gradient-to-b from-[#0b1b33] via-[#0b1322] to-[#0a0a0e] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                       <div className="flex min-w-0 items-center gap-3">
                         <BrokerLogo broker={broker} server={w?.server || account.server} size="lg" />
                         <div className="min-w-0">
@@ -1286,7 +1286,7 @@ export function MemberWorkspace({
                       <button
                         type="button"
                         disabled={botRunning || workerBusy}
-                        className="shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/50 hover:text-white disabled:opacity-40"
+                        className="shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-sky-400/50 hover:text-white disabled:opacity-40"
                         onClick={() => {
                           setPassword("");
                           setSwitchingAccount(true);
@@ -1339,9 +1339,9 @@ export function MemberWorkspace({
                           </dt>
                           <dd className={`mt-1.5 break-words font-mono text-base font-extrabold tabular-nums sm:text-lg ${
                             label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) > 0
-                              ? "text-emerald-300"
+                              ? "text-sky-300"
                               : label === "Floating P&L" && displayedSnapshot && (displayedSnapshot.floatingProfit ?? 0) < 0
-                                ? "text-red-300"
+                                ? "cb-loss-pill"
                                 : "text-white"
                           }`}>
                             {value}
@@ -1411,7 +1411,7 @@ export function MemberWorkspace({
                               value={serverSearch}
                               onChange={(e) => setServerSearch(e.target.value)}
                               placeholder={`Search ${activeBrokerEntry?.name || broker} servers...`}
-                              className="h-11 w-full rounded-xl border border-white/15 bg-black/80 pl-9 pr-3 text-sm text-white outline-none focus:border-red-500"
+                              className="h-11 w-full rounded-xl border border-white/15 bg-black/80 pl-9 pr-3 text-sm text-white outline-none focus:border-sky-400/70"
                             />
                           </div>
                         </label>
@@ -1443,7 +1443,7 @@ export function MemberWorkspace({
                             onChange={(e) => setServer(e.target.value)}
                             placeholder="e.g. Exness-MT5Trial10"
                             autoComplete="off"
-                            className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 font-mono text-sm text-white outline-none focus:border-red-500"
+                            className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 font-mono text-sm text-white outline-none focus:border-sky-400/70"
                           />
                         </label>
                       </div>
@@ -1461,7 +1461,7 @@ export function MemberWorkspace({
                           inputMode="numeric"
                           placeholder="e.g. 2709839"
                           autoComplete="off"
-                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-sky-400/70"
                         />
                       </label>
 
@@ -1477,7 +1477,7 @@ export function MemberWorkspace({
                             } catch {}
                           }}
                           placeholder="e.g. Demo Main"
-                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-red-500"
+                          className="h-11 rounded-xl border border-white/15 bg-black/80 px-3 text-sm text-white outline-none focus:border-sky-400/70"
                         />
                       </label>
                     </div>
@@ -1494,7 +1494,7 @@ export function MemberWorkspace({
                           maxLength={128}
                           placeholder={passwordReady ? "Enter MT5 password" : "Account sign-in unavailable"}
                           autoComplete="new-password"
-                          className="h-11 w-full rounded-xl border border-white/15 bg-black/80 pl-3 pr-11 text-sm text-white outline-none focus:border-red-500"
+                          className="h-11 w-full rounded-xl border border-white/15 bg-black/80 pl-3 pr-11 text-sm text-white outline-none focus:border-sky-400/70"
                         />
                         <button
                           type="button"
@@ -1566,7 +1566,7 @@ export function MemberWorkspace({
                 className={`cb-bot-card relative overflow-hidden rounded-3xl border border-t-2 bg-[#050507] p-4 transition sm:p-5 ${
                   botRunning
                     ? "border-emerald-500/45 border-t-emerald-500 shadow-[0_0_32px_-12px_rgba(16,185,129,0.45)]"
-                    : "border-red-500/35 border-t-red-600 shadow-[0_24px_70px_-32px_rgba(220,38,38,0.35)]"
+                    : "border-sky-500/25 border-t-sky-400 shadow-[0_24px_70px_-32px_rgba(14,165,233,0.3)]"
                 }`}
               >
                 <div className="relative z-10 space-y-4">
@@ -1655,7 +1655,7 @@ export function MemberWorkspace({
                                 if (pairDraftSymbol.trim().length >= 2) void detectBrokerMinLot(pairDraftSymbol);
                               }}
                               placeholder="Add pair (e.g. BTCUSD, XAUUSD)"
-                              className="h-10 w-full rounded-xl border border-white/15 bg-black/80 pl-9 pr-3 text-xs font-semibold text-white outline-none focus:border-red-500/70"
+                              className="h-10 w-full rounded-xl border border-white/15 bg-black/80 pl-9 pr-3 text-xs font-semibold text-white outline-none focus:border-sky-400/70"
                             />
                           </div>
                           <button
@@ -1678,14 +1678,14 @@ export function MemberWorkspace({
                               value={pairDraftLot}
                               onChange={(e) => setPairDraftLot(e.target.value)}
                               placeholder="Lot"
-                              className="h-10 w-20 shrink-0 rounded-xl border border-white/15 bg-black/80 px-2.5 font-mono text-xs font-bold text-white outline-none focus:border-red-500"
+                              className="h-10 w-20 shrink-0 rounded-xl border border-white/15 bg-black/80 px-2.5 font-mono text-xs font-bold text-white outline-none focus:border-sky-400/70"
                             />
                           )}
                           <select
                             aria-label="Trades to open per setup"
                             value={pairDraftOrders}
                             onChange={(e) => setPairDraftOrders(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
-                            className="h-10 shrink-0 rounded-xl border border-white/15 bg-black/80 px-2.5 text-xs font-bold text-white outline-none focus:border-red-500"
+                            className="h-10 shrink-0 rounded-xl border border-white/15 bg-black/80 px-2.5 text-xs font-bold text-white outline-none focus:border-sky-400/70"
                           >
                             {[1, 2, 3, 5, 10, 20, 30, 50, 100, 200].map((n) => (
                               <option key={n} value={n}>
@@ -1724,7 +1724,7 @@ export function MemberWorkspace({
                               setPairDraftSymbol("");
                               setDetectedSpec(null);
                             }}
-                            className="h-10 shrink-0 rounded-xl border border-red-500/60 bg-red-600/25 px-3.5 text-xs font-extrabold text-white transition hover:bg-red-600/40 disabled:opacity-40"
+                            className="h-10 shrink-0 rounded-xl border border-sky-400/60 bg-sky-500/25 px-3.5 text-xs font-extrabold text-white transition hover:bg-sky-500/40 disabled:opacity-40"
                           >
                             {detectedSpec?.loading ? "…" : "+ Add"}
                           </button>
@@ -1801,7 +1801,7 @@ export function MemberWorkspace({
                                     }
                                     persistPairConfig({ ...pairConfig, [pairName]: { ...cfg, lot: next, auto: false } });
                                   }}
-                                  className="h-8 w-20 rounded-lg border border-white/15 bg-black px-2 font-mono text-xs font-bold text-white outline-none focus:border-red-500 disabled:opacity-55"
+                                  className="h-8 w-20 rounded-lg border border-white/15 bg-black px-2 font-mono text-xs font-bold text-white outline-none focus:border-sky-400/70 disabled:opacity-55"
                                 />
                               )}
 
@@ -1815,7 +1815,7 @@ export function MemberWorkspace({
                                     [pairName]: { ...cfg, orders: Math.max(1, Math.min(200, Number(e.target.value) || 1)) },
                                   })
                                 }
-                                className="h-8 rounded-lg border border-white/15 bg-black px-2 text-[11px] font-bold text-zinc-200 outline-none focus:border-red-500 disabled:opacity-55"
+                                className="h-8 rounded-lg border border-white/15 bg-black px-2 text-[11px] font-bold text-zinc-200 outline-none focus:border-sky-400/70 disabled:opacity-55"
                               >
                                 {[1, 2, 3, 5, 10, 20, 30, 50, 100, 200].map((n) => (
                                   <option key={n} value={n}>
@@ -1884,7 +1884,7 @@ export function MemberWorkspace({
                               try { window.localStorage.setItem(`cb-target-v1:${user.id}`, e.target.value); } catch {}
                             }}
                             placeholder="Set your goal (0 = off)"
-                            className="h-10 rounded-xl border border-white/15 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-red-500/70 disabled:opacity-55"
+                            className="h-10 rounded-xl border border-white/15 bg-black/70 px-3 text-sm font-semibold text-white outline-none focus:border-sky-400/70 disabled:opacity-55"
                           />
                         </label>
                         <button
@@ -2014,7 +2014,7 @@ export function MemberWorkspace({
                             setResetBusy(false);
                           }
                         }}
-                        className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-zinc-300 transition hover:border-red-500/50 hover:text-white disabled:opacity-50"
+                        className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-zinc-300 transition hover:border-sky-400/50 hover:text-white disabled:opacity-50"
                       >
                         {resetBusy ? "Resetting..." : "Reset Stats"}
                       </button>
@@ -2166,7 +2166,7 @@ export function MemberWorkspace({
           {/* DEDICATED CERTIFICATES VIEW */}
           {section === "certificates" && (
             <div className="space-y-5 cb-fade-in">
-              <section className="rounded-3xl border border-red-500/30 border-t-2 border-t-red-600 bg-gradient-to-b from-[#17090d] via-[#0e0d11] to-[#0a0a0d] p-5">
+              <section className="rounded-3xl border border-sky-500/25 border-t-2 border-t-sky-400 bg-gradient-to-b from-[#0b1b33] via-[#0b1322] to-[#060c16] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-red-400">Verified Trading Milestones</p>
@@ -2525,7 +2525,7 @@ function ProfileCard({
             value={name}
             maxLength={48}
             onChange={(e) => setName(e.target.value)}
-            className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+            className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-sky-400/70"
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -2630,7 +2630,7 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
               minLength={5}
               maxLength={120}
               placeholder="Subject (5–120 characters)"
-              className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-red-500"
+              className="h-11 w-full rounded-xl border border-white/15 bg-black px-3.5 text-sm text-white outline-none focus:border-sky-400/70"
             />
             <textarea
               value={description}
@@ -2640,7 +2640,7 @@ function SupportCard({ preview, onBack }: { preview: boolean; onBack: () => void
               maxLength={4000}
               rows={4}
               placeholder="Describe your setup or question..."
-              className="w-full rounded-xl border border-white/15 bg-black p-3.5 text-sm text-white outline-none focus:border-red-500"
+              className="w-full rounded-xl border border-white/15 bg-black p-3.5 text-sm text-white outline-none focus:border-sky-400/70"
             />
             <button
               type="submit"
